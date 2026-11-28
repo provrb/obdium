@@ -553,14 +553,14 @@ impl OBD {
         if let Err(error) = setup {
             let error = map_serial_error(error);
             if matches!(&error, Error::NoConnection) {
-                self.connection = None;
+                self.disconnect();
             }
             return Err(error);
         }
 
         cmd.push(b'\r');
         if let Err(error) = stream.write_all(&cmd) {
-            self.connection = None;
+            self.disconnect();
             return Err(Error::AdapterReadWriteError(error.to_string()));
         }
 
@@ -779,7 +779,7 @@ impl OBD {
             Err(error) => {
                 // Without a validated prompt boundary, the next reply cannot be
                 // attributed safely. Require an explicit reconnect; never retry.
-                self.connection = None;
+                self.disconnect();
                 return Err(error);
             }
         };
@@ -1407,6 +1407,57 @@ mod serial_prompt_tests {
         assert_eq!(obd.get_protocol_number(), 0);
         assert!(obd.elm_version.is_none());
         assert!(!obd.freeze_frame_query);
+    }
+
+    #[test]
+    fn transport_failures_clear_session_metadata() {
+        for failure in ["setup", "write", "read"] {
+            let (mut obd, state) = fixture_obd(FixtureState {
+                scripted_replies: initialization_replies(b"OK\r>"),
+                ..Default::default()
+            });
+            obd.initialize_protocol(ProtocolSelection::try_from(7).unwrap(), 7)
+                .unwrap();
+            obd.query_freeze_frame(true);
+            assert_eq!(obd.protocol, 7);
+            assert!(obd.elm_version.is_some());
+            assert!(obd.freeze_frame_query);
+
+            match failure {
+                "setup" => {
+                    {
+                        let mut state = state.lock().unwrap();
+                        state.fail_clear = true;
+                        state.device_removed = true;
+                    }
+                    assert!(matches!(
+                        obd.send_command(&mut Command::new_at(b"ATI")),
+                        Err(Error::NoConnection)
+                    ));
+                }
+                "write" => {
+                    state.lock().unwrap().fail_write = true;
+                    assert!(matches!(
+                        obd.send_command(&mut Command::new_at(b"ATI")),
+                        Err(Error::AdapterReadWriteError(_))
+                    ));
+                }
+                "read" => {
+                    obd.send_command(&mut Command::new_at(b"ATI")).unwrap();
+                    state.lock().unwrap().pending = VecDeque::from(*b"ELM");
+                    assert!(matches!(
+                        obd.get_at_response(),
+                        Err(Error::AdapterReadWriteError(_))
+                    ));
+                }
+                _ => unreachable!(),
+            }
+
+            assert!(!obd.is_connected(), "{failure}");
+            assert_eq!(obd.protocol, 0, "{failure}");
+            assert!(obd.elm_version.is_none(), "{failure}");
+            assert!(!obd.freeze_frame_query, "{failure}");
+        }
     }
 
     #[test]
