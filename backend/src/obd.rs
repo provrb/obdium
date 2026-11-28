@@ -548,12 +548,16 @@ impl OBD {
             return Ok(());
         }
 
-        stream
+        let setup = stream
             .set_timeout(ADAPTER_IDLE_TIMEOUT)
-            .map_err(map_serial_error)?;
-        stream
-            .clear(serialport::ClearBuffer::All)
-            .map_err(map_serial_error)?;
+            .and_then(|()| stream.clear(serialport::ClearBuffer::All));
+        if let Err(error) = setup {
+            let error = map_serial_error(error);
+            if matches!(&error, Error::NoConnection) {
+                self.connection = None;
+            }
+            return Err(error);
+        }
 
         cmd.push(b'\r');
         if let Err(error) = stream.write_all(&cmd) {
@@ -1206,6 +1210,7 @@ mod serial_prompt_tests {
         timeout: Duration,
         fail_timeout: bool,
         fail_clear: bool,
+        device_removed: bool,
         fail_write: bool,
         eof_when_empty: bool,
         scripted_replies: VecDeque<Vec<u8>>,
@@ -1242,10 +1247,12 @@ mod serial_prompt_tests {
             let mut state = self.state.lock().unwrap();
             state.events.push("timeout");
             if state.fail_timeout {
-                return Err(serialport::Error::new(
-                    serialport::ErrorKind::Unknown,
-                    "fixture setup failure",
-                ));
+                let kind = if state.device_removed {
+                    serialport::ErrorKind::NoDevice
+                } else {
+                    serialport::ErrorKind::Unknown
+                };
+                return Err(serialport::Error::new(kind, "fixture setup failure"));
             }
             state.timeout = timeout;
             Ok(())
@@ -1278,10 +1285,12 @@ mod serial_prompt_tests {
             let mut state = self.state.lock().unwrap();
             state.events.push("clear");
             if state.fail_clear {
-                return Err(serialport::Error::new(
-                    serialport::ErrorKind::Unknown,
-                    "fixture clear failure",
-                ));
+                let kind = if state.device_removed {
+                    serialport::ErrorKind::NoDevice
+                } else {
+                    serialport::ErrorKind::Unknown
+                };
+                return Err(serialport::Error::new(kind, "fixture clear failure"));
             }
             state.pending.clear();
             Ok(())
@@ -1796,6 +1805,7 @@ mod serial_prompt_tests {
         let state = state.lock().unwrap();
         assert_eq!(state.events, ["timeout"]);
         assert!(state.written.is_empty());
+        assert!(obd.is_connected());
     }
 
     #[test]
@@ -1812,6 +1822,37 @@ mod serial_prompt_tests {
         let state = state.lock().unwrap();
         assert_eq!(state.events, ["timeout", "clear"]);
         assert!(state.written.is_empty());
+        assert!(obd.is_connected());
+    }
+
+    #[test]
+    fn device_removed_during_setup_invalidates_connection() {
+        for fail_timeout in [true, false] {
+            let (mut obd, state) = fixture_obd(FixtureState {
+                fail_timeout,
+                fail_clear: !fail_timeout,
+                device_removed: true,
+                ..Default::default()
+            });
+
+            assert!(matches!(
+                obd.send_command(&mut Command::new_at(b"ATI")),
+                Err(Error::NoConnection)
+            ));
+            assert!(!obd.is_connected());
+            assert!(matches!(
+                obd.send_command(&mut Command::new_at(b"ATI")),
+                Err(Error::NoConnection)
+            ));
+            let state = state.lock().unwrap();
+            let expected: &[&str] = if fail_timeout {
+                &["timeout"]
+            } else {
+                &["timeout", "clear"]
+            };
+            assert_eq!(state.events.as_slice(), expected);
+            assert!(state.written.is_empty());
+        }
     }
 
     #[test]
