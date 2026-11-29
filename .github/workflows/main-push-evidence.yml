@@ -1,0 +1,51 @@
+name: Main push evidence
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  evidence:
+    name: Verify exact main push runs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Read actual push CI results
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          current_main() {
+            gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha'
+          }
+          test "$(current_main)" = "$BASE_SHA"
+          echo "Checking main push CI for $BASE_SHA"
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs" \
+            -f head_sha="$BASE_SHA" -f event=push -f branch=main \
+            -F per_page=100 --paginate --jq '.workflow_runs[]' > "$RUNNER_TEMP/main-runs.jsonl"
+          jq -s --arg sha "$BASE_SHA" '
+            [.[] | select(.head_sha == $sha and .head_branch == "main" and .event == "push")] as $runs
+            | [".github/workflows/ci.yml", ".github/workflows/house-rules.yml"]
+            | map(. as $path | {path: $path, run: (
+                [$runs[] | select(.path == $path)] | sort_by(.id, .run_attempt) | last
+              )})
+            | map({path, id: .run.id, attempt: .run.run_attempt,
+                   head_sha: .run.head_sha, event: .run.event,
+                   status: .run.status, conclusion: .run.conclusion})
+          ' "$RUNNER_TEMP/main-runs.jsonl" > "$RUNNER_TEMP/main-evidence.json"
+          cat "$RUNNER_TEMP/main-evidence.json"
+          jq -e --arg sha "$BASE_SHA" '
+            length == 2 and all(.[]; (.id | type) == "number" and
+              .head_sha == $sha and .event == "push" and
+              .status == "completed" and .conclusion == "success")
+          ' "$RUNNER_TEMP/main-evidence.json" > /dev/null
+          test "$(current_main)" = "$BASE_SHA"
+          echo "Verified both main push workflows on $BASE_SHA"
