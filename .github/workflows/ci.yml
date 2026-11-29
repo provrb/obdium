@@ -106,3 +106,5 @@ jobs:
           find frontend -type f \( -name '*.js' -o -name '*.mjs' \) -print0 | xargs -0 -r -n 1 node --check
       - name: Graph measurement regression tests
         run: node --test frontend/tests/graph-samples.test.mjs frontend/tests/connection-lifecycle.test.mjs
+      - name: DTC clear safety regressions
+        run: node --test frontend/tests/dtc-clear-safety.test.mjs
