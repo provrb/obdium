@@ -62,6 +62,8 @@ pub enum Error {
         "Error occured during I/O operation via serial communication. Error details (if any): {0}"
     )]
     AdapterReadWriteError(String),
+    #[error("Adapter reply exceeded the idle read timeout")]
+    ReplyIdleTimeout,
     #[error("Adapter reply exceeded the total receive deadline")]
     ReplyDeadlineExceeded,
 }
@@ -75,6 +77,14 @@ const ADAPTER_REPLY_DEADLINE: Duration = Duration::from_secs(5);
 fn map_serial_error(error: serialport::Error) -> Error {
     if error.kind() == serialport::ErrorKind::NoDevice {
         Error::NoConnection
+    } else {
+        Error::AdapterReadWriteError(error.to_string())
+    }
+}
+
+fn map_read_error(error: std::io::Error) -> Error {
+    if error.kind() == std::io::ErrorKind::TimedOut {
+        Error::ReplyIdleTimeout
     } else {
         Error::AdapterReadWriteError(error.to_string())
     }
@@ -128,8 +138,7 @@ fn read_serial_prompt(port: &mut dyn SerialPort, until: u8) -> Result<String, Er
                 port.set_timeout(remaining).map_err(map_serial_error)?;
                 timeout = remaining;
             }
-            port.read(buffer)
-                .map_err(|error| Error::AdapterReadWriteError(error.to_string()))
+            port.read(buffer).map_err(map_read_error)
         },
     )
 }
@@ -139,11 +148,7 @@ fn read_prompt<R: Read + ?Sized>(reader: &mut R, until: u8) -> Result<String, Er
     read_prompt_with_deadline(
         until,
         || Duration::ZERO,
-        |buffer, _| {
-            reader
-                .read(buffer)
-                .map_err(|error| Error::AdapterReadWriteError(error.to_string()))
-        },
+        |buffer, _| reader.read(buffer).map_err(map_read_error),
     )
 }
 
@@ -947,7 +952,7 @@ impl OBD {
         let response = if self.replay_requests {
             self.get_recorded_response(&request)
         } else {
-            self.get_at_response().unwrap_or(Response::no_data())
+            self.get_at_response()?
         };
 
         if self.record_requests {
@@ -1121,6 +1126,7 @@ mod serial_prompt_tests {
         device_removed: bool,
         fail_write: bool,
         eof_when_empty: bool,
+        reply_override: Option<Vec<u8>>,
     }
 
     #[derive(Clone)]
@@ -1258,7 +1264,11 @@ mod serial_prompt_tests {
             }
             state.written.extend_from_slice(buffer);
             // Simulate an adapter whose reply is already queued when write returns.
-            state.pending.extend(b"ELM327 v1.5\r>".iter().copied());
+            let reply = state
+                .reply_override
+                .clone()
+                .unwrap_or_else(|| b"ELM327 v1.5\r>".to_vec());
+            state.pending.extend(reply);
             Ok(buffer.len())
         }
 
@@ -1465,7 +1475,7 @@ mod serial_prompt_tests {
         state.lock().unwrap().pending = VecDeque::from(*b"ELM");
         assert!(matches!(
             obd.get_at_response(),
-            Err(Error::AdapterReadWriteError(_))
+            Err(Error::ReplyIdleTimeout)
         ));
         assert!(!obd.is_connected());
 
@@ -1515,6 +1525,45 @@ mod serial_prompt_tests {
     }
 
     #[test]
+    fn protocol_name_preserves_read_timeout_and_invalid_frame() {
+        for eof_when_empty in [false, true] {
+            let (mut obd, state) = fixture_obd(FixtureState {
+                reply_override: Some(b"PARTIAL".to_vec()),
+                eof_when_empty,
+                ..Default::default()
+            });
+            let error = obd.get_protocol_name().unwrap_err();
+            if eof_when_empty {
+                assert!(matches!(error, Error::InvalidResponse));
+            } else {
+                assert!(matches!(error, Error::ReplyIdleTimeout));
+            }
+            assert!(!obd.is_connected());
+            assert_eq!(state.lock().unwrap().written, b"AT DP\r");
+            assert!(matches!(obd.get_protocol_name(), Err(Error::NoConnection)));
+        }
+    }
+
+    #[test]
+    fn protocol_name_returns_complete_reply_without_disconnect() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            reply_override: Some(b"ISO 15765-4 CAN\r>".to_vec()),
+            ..Default::default()
+        });
+        assert_eq!(obd.get_protocol_name().unwrap(), "ISO 15765-4 CAN");
+        assert!(obd.is_connected());
+        assert_eq!(state.lock().unwrap().written, b"AT DP\r");
+    }
+
+    #[test]
+    fn non_timeout_io_error_retains_generic_error() {
+        assert!(matches!(
+            map_read_error(io::Error::new(io::ErrorKind::BrokenPipe, "fixture")),
+            Error::AdapterReadWriteError(_)
+        ));
+    }
+
+    #[test]
     fn immediate_reply_is_preserved_until_prompt() {
         let mut reader = Cursor::new(b"41 0C 1A F8\r>next");
         let result = read_prompt(&mut reader, b'>').expect("complete reply");
@@ -1551,7 +1600,7 @@ mod serial_prompt_tests {
         let mut reader = BrokenReader { first: true };
         assert!(matches!(
             read_prompt(&mut reader, b'>'),
-            Err(Error::AdapterReadWriteError(_))
+            Err(Error::ReplyIdleTimeout)
         ));
     }
 
