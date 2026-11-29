@@ -1,11 +1,10 @@
-use serialport::ErrorKind::{Io, NoDevice};
 use serialport::SerialPort;
 use sqlite::State;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::str::{self, FromStr};
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use thiserror::Error;
 
 use crate::cmd::{Command, CommandType};
@@ -34,10 +33,14 @@ pub enum SensorNumber {
 
 #[derive(Debug, Error)]
 pub enum Error {
+    #[error("Cannot send an empty or whitespace-only adapter command")]
+    EmptyCommand,
     #[error("Failed to establish connection with adapter")]
     ConnectionFailed,
     #[error("Attempted to perform a read/write action via serial connection, but no serial connection to adapter is active")]
     NoConnection,
+    #[error("Adapter could not establish a compatible vehicle protocol")]
+    VehicleProtocolUnavailable,
 
     #[error("Failed to initialize connection via adapter sending command: {0}")]
     InitFailedSendingCommand(String),
@@ -61,6 +64,128 @@ pub enum Error {
         "Error occured during I/O operation via serial communication. Error details (if any): {0}"
     )]
     AdapterReadWriteError(String),
+    #[error("Adapter reply exceeded the idle read timeout")]
+    ReplyIdleTimeout,
+    #[error("Adapter transaction exceeded the total deadline")]
+    ReplyDeadlineExceeded,
+}
+
+// Limit a single adapter reply to avoid unbounded allocation if its prompt is lost.
+// Large/continuous diagnostic streams require a separate framing design.
+const MAX_ADAPTER_REPLY_BYTES: usize = 64 * 1024;
+const ADAPTER_IDLE_TIMEOUT: Duration = Duration::from_secs(1);
+const ADAPTER_REPLY_DEADLINE: Duration = Duration::from_secs(5);
+
+fn map_serial_error(error: serialport::Error) -> Error {
+    if error.kind() == serialport::ErrorKind::NoDevice {
+        Error::NoConnection
+    } else {
+        Error::AdapterReadWriteError(error.to_string())
+    }
+}
+
+fn map_read_error(error: std::io::Error) -> Error {
+    if error.kind() == std::io::ErrorKind::TimedOut {
+        Error::ReplyIdleTimeout
+    } else {
+        Error::AdapterReadWriteError(error.to_string())
+    }
+}
+
+fn write_command_with_deadline(
+    mut bytes: &[u8],
+    mut elapsed: impl FnMut() -> Duration,
+    mut write: impl FnMut(&[u8], Duration) -> Result<usize, Error>,
+) -> Result<(), Error> {
+    while !bytes.is_empty() {
+        let remaining = ADAPTER_REPLY_DEADLINE.saturating_sub(elapsed());
+        if remaining.is_zero() {
+            return Err(Error::ReplyDeadlineExceeded);
+        }
+        let result = write(bytes, remaining.min(ADAPTER_IDLE_TIMEOUT));
+        if elapsed() >= ADAPTER_REPLY_DEADLINE {
+            return Err(Error::ReplyDeadlineExceeded);
+        }
+        let written = result?;
+        if written == 0 || written > bytes.len() {
+            return Err(Error::AdapterReadWriteError(
+                "Invalid serial write progress".into(),
+            ));
+        }
+        bytes = &bytes[written..];
+    }
+    Ok(())
+}
+
+/// Read a complete prompt-terminated reply without clearing or discarding input.
+/// A partial reply is never accepted on EOF, timeout or I/O failure.
+fn read_prompt_with_deadline(
+    until: u8,
+    mut elapsed: impl FnMut() -> Duration,
+    mut read: impl FnMut(&mut [u8], Duration) -> Result<usize, Error>,
+) -> Result<String, Error> {
+    let mut response = String::new();
+    let mut buffer = [0u8; 1];
+
+    loop {
+        let remaining = ADAPTER_REPLY_DEADLINE.saturating_sub(elapsed());
+        if remaining.is_zero() {
+            return Err(Error::ReplyDeadlineExceeded);
+        }
+        let result = read(&mut buffer, remaining.min(ADAPTER_IDLE_TIMEOUT));
+        if elapsed() >= ADAPTER_REPLY_DEADLINE {
+            return Err(Error::ReplyDeadlineExceeded);
+        }
+        match result {
+            Ok(1) => {
+                let byte = buffer[0];
+                if byte == until {
+                    return Ok(response);
+                }
+                if !byte.is_ascii() || response.len() >= MAX_ADAPTER_REPLY_BYTES {
+                    return Err(Error::InvalidResponse);
+                }
+                response.push(char::from(byte));
+            }
+            Ok(_) => return Err(Error::InvalidResponse),
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+// The deadline starts before adapter setup, not at the first read. Driver
+// calls may block beyond their configured timeout; reject late completion,
+// but do not claim this synchronous API can preempt a blocked driver.
+fn read_serial_prompt(
+    port: &mut dyn SerialPort,
+    until: u8,
+    start: Instant,
+) -> Result<String, Error> {
+    let mut timeout = port.timeout();
+    read_prompt_with_deadline(
+        until,
+        || start.elapsed(),
+        |buffer, remaining| {
+            // Avoid reconfiguring the port for every byte while the full idle budget remains.
+            if timeout != remaining {
+                port.set_timeout(remaining).map_err(map_serial_error)?;
+                timeout = remaining;
+            }
+            if start.elapsed() >= ADAPTER_REPLY_DEADLINE {
+                return Err(Error::ReplyDeadlineExceeded);
+            }
+            port.read(buffer).map_err(map_read_error)
+        },
+    )
+}
+
+#[cfg(test)]
+fn read_prompt<R: Read + ?Sized>(reader: &mut R, until: u8) -> Result<String, Error> {
+    read_prompt_with_deadline(
+        until,
+        || Duration::ZERO,
+        |buffer, _| reader.read(buffer).map_err(map_read_error),
+    )
 }
 
 pub enum Service {
@@ -171,6 +296,7 @@ impl Write for DummySerialPort {
 #[derive(Default)]
 pub struct OBD {
     connection: Option<Box<dyn SerialPort>>,
+    transaction_started_at: Option<Instant>,
     elm_version: Option<String>,
     freeze_frame_query: bool,
     protocol: u8,
@@ -237,6 +363,7 @@ impl OBD {
     }
 
     pub fn disconnect(&mut self) {
+        self.transaction_started_at = None;
         if let Some(connection) = self.connection.take() {
             drop(connection);
             self.connection = None;
@@ -400,20 +527,34 @@ impl OBD {
     pub fn read_from_user_input(&mut self) {
         let stdin = std::io::stdin();
         let mut stdout = std::io::stdout();
+        if let Err(error) = self.read_console_input(&mut stdin.lock(), &mut stdout) {
+            eprintln!("Console I/O failed: {error}");
+        }
+    }
+
+    fn read_console_input(
+        &mut self,
+        input: &mut impl std::io::BufRead,
+        output: &mut impl Write,
+    ) -> std::io::Result<()> {
         loop {
-            let mut input = String::new();
-
-            let _ = stdout.write(b"\n> ");
-            let _ = stdout.flush();
-            let _ = stdin.read_line(&mut input);
-
-            let message = input.replace("\n", "").replace("\r", "");
-            if message == "exit" {
+            let mut line = String::new();
+            output.write_all(b"\n> ")?;
+            output.flush()?;
+            if input.read_line(&mut line)? == 0 {
                 break;
             }
 
+            let message = line.replace(['\n', '\r'], "");
+            if message == "exit" {
+                break;
+            }
+            if message.bytes().all(|byte| byte.is_ascii_whitespace()) {
+                continue;
+            }
+
             if self.send_command(&mut Command::new_arb(&message)).is_err() {
-                println!("< error sending message {message}");
+                writeln!(output, "< error sending message {message}")?;
                 continue;
             }
 
@@ -423,16 +564,22 @@ impl OBD {
                 }
 
                 let printable_raw = response.escape_default();
-                println!("< '{printable_raw}'");
+                writeln!(output, "< '{printable_raw}'")?;
             } else {
-                println!("< error receiving response for {message}");
+                writeln!(output, "< error receiving response for {message}")?;
             }
         }
+        Ok(())
     }
 
     pub fn send_command(&mut self, req: &mut Command) -> Result<(), Error> {
-        // We don't need to send a command since we already
-        // know what the respond will be.
+        let mut cmd = req.as_bytes();
+        if cmd.iter().all(u8::is_ascii_whitespace) {
+            return Err(Error::EmptyCommand);
+        }
+
+        self.transaction_started_at = None;
+        // Replay has no physical transaction.
         if self.replay_requests {
             return Ok(());
         }
@@ -442,22 +589,53 @@ impl OBD {
             None => return Err(Error::NoConnection),
         };
 
-        let _ = stream.set_timeout(Duration::from_secs(1));
-        let _ = stream.clear(serialport::ClearBuffer::All);
-
-        let mut cmd = req.as_bytes();
-        if cmd.is_empty() {
-            return Ok(());
+        let start = Instant::now();
+        let setup = (|| {
+            stream
+                .set_timeout(ADAPTER_IDLE_TIMEOUT)
+                .map_err(map_serial_error)?;
+            if start.elapsed() >= ADAPTER_REPLY_DEADLINE {
+                return Err(Error::ReplyDeadlineExceeded);
+            }
+            stream
+                .clear(serialport::ClearBuffer::All)
+                .map_err(map_serial_error)?;
+            if start.elapsed() >= ADAPTER_REPLY_DEADLINE {
+                return Err(Error::ReplyDeadlineExceeded);
+            }
+            Ok(())
+        })();
+        if let Err(error) = setup {
+            if matches!(&error, Error::NoConnection | Error::ReplyDeadlineExceeded) {
+                self.disconnect();
+            }
+            return Err(error);
         }
 
         cmd.push(b'\r');
-        match stream.write_all(&cmd) {
-            Ok(()) => (),
-
-            // Connection dropped
-            Err(_) => self.connection = None,
+        let mut timeout = stream.timeout();
+        let result = write_command_with_deadline(
+            &cmd,
+            || start.elapsed(),
+            |bytes, remaining| {
+                if timeout != remaining {
+                    stream.set_timeout(remaining).map_err(map_serial_error)?;
+                    timeout = remaining;
+                }
+                if start.elapsed() >= ADAPTER_REPLY_DEADLINE {
+                    return Err(Error::ReplyDeadlineExceeded);
+                }
+                stream
+                    .write(bytes)
+                    .map_err(|error| Error::AdapterReadWriteError(error.to_string()))
+            },
+        );
+        if let Err(error) = result {
+            self.disconnect();
+            return Err(error);
         }
 
+        self.transaction_started_at = Some(start);
         Ok(())
     }
 
@@ -657,6 +835,10 @@ impl OBD {
     }
 
     pub(crate) fn read_until(&mut self, until: u8) -> Result<String, Error> {
+        let start = self
+            .transaction_started_at
+            .take()
+            .unwrap_or_else(Instant::now);
         if self.replay_requests {
             return Ok(String::new());
         }
@@ -666,41 +848,34 @@ impl OBD {
             None => return Err(Error::NoConnection),
         };
 
-        port.clear(serialport::ClearBuffer::All)
-            .map_err(|error| match error.kind() {
-                NoDevice => Error::NoConnection,
-                Io(_) => Error::AdapterReadWriteError(error.description),
-                _ => Error::AdapterReadWriteError("unknown i/o error".to_string()),
-            })?;
-
-        let mut buffer = [0u8; 1];
-        let mut response = String::new();
-
-        loop {
-            match port.read(&mut buffer) {
-                Ok(1) => {
-                    let byte = buffer[0];
-                    if byte == until {
-                        break;
-                    }
-
-                    response.push(byte as char);
-                }
-                Ok(0) => std::thread::sleep(std::time::Duration::from_millis(10)),
-                Ok(_) => break,
-                Err(_) => break,
+        // The buffer is cleared before sending a command, never after it.
+        // A fast adapter may already have returned the entire reply.
+        let response = match read_serial_prompt(port.as_mut(), until, start) {
+            Ok(response) => response,
+            Err(error) => {
+                // Without a validated prompt boundary, the next reply cannot be
+                // attributed safely. Require an explicit reconnect; never retry.
+                self.disconnect();
+                return Err(error);
             }
-        }
+        };
 
         if response.contains("UNABLE TO CONNECT") {
-            println!("unable to connect");
-            Err(Error::NoConnection)
+            // A complete prompt proves the adapter replied, not that the vehicle did.
+            // Keep the synchronized serial transport available for explicit follow-up.
+            Err(Error::VehicleProtocolUnavailable)
         } else {
             Ok(response)
         }
     }
 
     pub(crate) fn read_iso_tp_response(&mut self) -> Vec<String> {
+        // Compatibility for the legacy DTC callers until #20 migrates them to
+        // checked per-ECU diagnostic results. Do not use for new read paths.
+        self.read_iso_tp_response_checked().unwrap_or_default()
+    }
+
+    fn read_iso_tp_response_checked(&mut self) -> Result<Vec<String>, Error> {
         // Reference table.
         // Example response that may have multiple frames:
         // (PID 0902 response):
@@ -722,8 +897,11 @@ impl OBD {
         let mut payload = Vec::new();
 
         // Parsing
-        let mut response = self.read_until(b'>').unwrap_or_default();
+        let mut response = self.read_until(b'>')?;
         response = response.replace("SEARCHING...", "");
+        if response.trim() == "NO DATA" {
+            return Err(Error::NoData);
+        }
 
         let ecu_names = OBD::extract_ecu_names(&response);
         OBD::strip_ecu_names(&mut response, ecu_names.as_slice());
@@ -735,17 +913,12 @@ impl OBD {
 
         // Parse each stack frame
 
-        println!("stack frames: {stack_frames:?}");
-        println!();
         for frame in stack_frames {
             let clean = frame.trim();
             let bytes: Vec<&str> = clean.split_whitespace().collect();
             if bytes.len() < 2 {
                 continue;
             }
-            println!("Frame: {frame:?}");
-            println!("Clean: {clean}");
-            println!("Bytes: {bytes:?}");
 
             let pci = match u8::from_str_radix(bytes[0], 16) {
                 Ok(b) => b,
@@ -773,32 +946,35 @@ impl OBD {
                 _ => {}
             }
         }
-        payload
+        Ok(payload)
     }
 
+    /// Compatibility wrapper. Use get_vin_checked to distinguish diagnostic failures.
     pub fn get_vin(&mut self) -> Option<VIN> {
-        match self.send_command(&mut Command::new_pid(b"0902")) {
-            Ok(()) => (),
-            Err(_) => return None,
-        }
+        self.get_vin_checked().ok()
+    }
 
-        // Convert hex payload to ASCII string
+    /// Preserve transport errors and reject invalid VIN bytes without panicking.
+    /// Full per-ECU ISO-TP reassembly validation is tracked separately.
+    pub fn get_vin_checked(&mut self) -> Result<VIN, Error> {
+        self.send_command(&mut Command::new_pid(b"0902"))?;
+        let payload = self.read_iso_tp_response_checked()?;
+
         let mut vin = String::new();
-        for byte in self.read_iso_tp_response().iter().skip(1) {
-            vin.push(
-                u8::from_str_radix(byte, 16)
-                    .map(|s| s as char)
-                    .expect("call to u8::from_str_radix failed on str '{byte}'"),
-            );
+        for byte in payload.iter().skip(1) {
+            if byte.len() != 2 {
+                return Err(Error::InvalidResponse);
+            }
+            let value = u8::from_str_radix(byte, 16).map_err(|_| Error::InvalidResponse)?;
+            if !(value.is_ascii_digit()
+                || (value.is_ascii_uppercase() && !matches!(value, b'I' | b'O' | b'Q')))
+            {
+                return Err(Error::InvalidResponse);
+            }
+            vin.push(char::from(value));
         }
 
-        match VIN::new(&vin) {
-            Ok(vin) => Some(vin),
-            Err(err) => {
-                println!("error when getting vin {vin}. {err}");
-                None
-            }
-        }
+        VIN::new(vin).map_err(|_| Error::InvalidResponse)
     }
 
     pub(crate) fn format_response(response: &str) -> String {
@@ -856,7 +1032,7 @@ impl OBD {
         let response = if self.replay_requests {
             self.get_recorded_response(&request)
         } else {
-            self.get_at_response().unwrap_or(Response::no_data())
+            self.get_at_response()?
         };
 
         if self.record_requests {
@@ -1007,5 +1183,738 @@ impl OBD {
                 Err(Box::new(err))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod serial_prompt_tests {
+    use super::*;
+    use std::io::{self, Cursor};
+
+    use std::collections::VecDeque;
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Default)]
+    struct FixtureState {
+        events: Vec<&'static str>,
+        pending: VecDeque<u8>,
+        written: Vec<u8>,
+        reads: usize,
+        timeout: Duration,
+        fail_timeout: bool,
+        fail_clear: bool,
+        device_removed: bool,
+        fail_write: bool,
+        eof_when_empty: bool,
+        reply_override: Option<Vec<u8>>,
+    }
+
+    #[derive(Clone)]
+    struct FixturePort {
+        state: Arc<Mutex<FixtureState>>,
+    }
+
+    impl SerialPort for FixturePort {
+        fn name(&self) -> Option<String> {
+            Some("fixture".to_string())
+        }
+        fn baud_rate(&self) -> serialport::Result<u32> {
+            Ok(0)
+        }
+        fn data_bits(&self) -> serialport::Result<serialport::DataBits> {
+            Ok(serialport::DataBits::Eight)
+        }
+        fn flow_control(&self) -> serialport::Result<serialport::FlowControl> {
+            Ok(serialport::FlowControl::None)
+        }
+        fn parity(&self) -> serialport::Result<serialport::Parity> {
+            Ok(serialport::Parity::None)
+        }
+        fn stop_bits(&self) -> serialport::Result<serialport::StopBits> {
+            Ok(serialport::StopBits::One)
+        }
+        fn timeout(&self) -> Duration {
+            self.state.lock().unwrap().timeout
+        }
+        fn set_timeout(&mut self, timeout: Duration) -> serialport::Result<()> {
+            let mut state = self.state.lock().unwrap();
+            state.events.push("timeout");
+            if state.fail_timeout {
+                let kind = if state.device_removed {
+                    serialport::ErrorKind::NoDevice
+                } else {
+                    serialport::ErrorKind::Unknown
+                };
+                return Err(serialport::Error::new(kind, "fixture setup failure"));
+            }
+            state.timeout = timeout;
+            Ok(())
+        }
+        fn write_request_to_send(&mut self, _level: bool) -> serialport::Result<()> {
+            Ok(())
+        }
+        fn write_data_terminal_ready(&mut self, _level: bool) -> serialport::Result<()> {
+            Ok(())
+        }
+        fn read_clear_to_send(&mut self) -> serialport::Result<bool> {
+            Ok(true)
+        }
+        fn read_data_set_ready(&mut self) -> serialport::Result<bool> {
+            Ok(true)
+        }
+        fn read_ring_indicator(&mut self) -> serialport::Result<bool> {
+            Ok(false)
+        }
+        fn read_carrier_detect(&mut self) -> serialport::Result<bool> {
+            Ok(false)
+        }
+        fn bytes_to_read(&self) -> serialport::Result<u32> {
+            Ok(0)
+        }
+        fn bytes_to_write(&self) -> serialport::Result<u32> {
+            Ok(0)
+        }
+        fn clear(&self, _buffer: serialport::ClearBuffer) -> serialport::Result<()> {
+            let mut state = self.state.lock().unwrap();
+            state.events.push("clear");
+            if state.fail_clear {
+                let kind = if state.device_removed {
+                    serialport::ErrorKind::NoDevice
+                } else {
+                    serialport::ErrorKind::Unknown
+                };
+                return Err(serialport::Error::new(kind, "fixture clear failure"));
+            }
+            state.pending.clear();
+            Ok(())
+        }
+        fn try_clone(&self) -> serialport::Result<Box<dyn SerialPort>> {
+            Ok(Box::new(self.clone()))
+        }
+        fn set_baud_rate(&mut self, _baud_rate: u32) -> serialport::Result<()> {
+            Ok(())
+        }
+        fn set_data_bits(&mut self, _data_bits: serialport::DataBits) -> serialport::Result<()> {
+            Ok(())
+        }
+        fn set_flow_control(
+            &mut self,
+            _flow_control: serialport::FlowControl,
+        ) -> serialport::Result<()> {
+            Ok(())
+        }
+        fn set_parity(&mut self, _parity: serialport::Parity) -> serialport::Result<()> {
+            Ok(())
+        }
+        fn set_stop_bits(&mut self, _stop_bits: serialport::StopBits) -> serialport::Result<()> {
+            Ok(())
+        }
+        fn set_break(&self) -> serialport::Result<()> {
+            Ok(())
+        }
+        fn clear_break(&self) -> serialport::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Read for FixturePort {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            let mut state = self.state.lock().unwrap();
+            state.reads += 1;
+            if buffer.is_empty() {
+                return Ok(0);
+            }
+            if let Some(byte) = state.pending.pop_front() {
+                buffer[0] = byte;
+                Ok(1)
+            } else if state.eof_when_empty {
+                Ok(0)
+            } else {
+                Err(io::Error::new(io::ErrorKind::TimedOut, "fixture timeout"))
+            }
+        }
+    }
+
+    impl Write for FixturePort {
+        fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+            let mut state = self.state.lock().unwrap();
+            state.events.push("write");
+            if state.fail_write {
+                return Err(io::Error::new(io::ErrorKind::BrokenPipe, "fixture write"));
+            }
+            state.written.extend_from_slice(buffer);
+            // Simulate an adapter whose reply is already queued when write returns.
+            let reply = state
+                .reply_override
+                .clone()
+                .unwrap_or_else(|| b"ELM327 v1.5\r>".to_vec());
+            state.pending.extend(reply);
+            Ok(buffer.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn fixture_obd(state: FixtureState) -> (OBD, Arc<Mutex<FixtureState>>) {
+        let state = Arc::new(Mutex::new(state));
+        let mut obd = OBD::new();
+        obd.connection = Some(Box::new(FixturePort {
+            state: Arc::clone(&state),
+        }));
+        (obd, state)
+    }
+
+    #[test]
+    fn empty_commands_do_not_touch_transport_or_replay() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            pending: VecDeque::from(*b"X"),
+            ..Default::default()
+        });
+        for replay in [false, true] {
+            obd.replay_requests = replay;
+            for mut command in [
+                Command::default(),
+                Command::new_arb(""),
+                Command::new_arb(" \t\r\n"),
+            ] {
+                assert!(matches!(
+                    obd.send_command(&mut command),
+                    Err(Error::EmptyCommand)
+                ));
+            }
+        }
+        obd.replay_requests = false;
+        assert!(obd.is_connected());
+        {
+            let state = state.lock().unwrap();
+            assert!(state.events.is_empty());
+            assert!(state.written.is_empty());
+            assert_eq!(state.reads, 0);
+            assert_eq!(state.pending, VecDeque::from(*b"X"));
+        }
+        obd.send_command(&mut Command::new_at(b"ATI")).unwrap();
+        assert!(obd.get_at_response().is_ok());
+        assert_eq!(state.lock().unwrap().written, b"ATI\r");
+    }
+
+    #[test]
+    fn console_blank_lines_and_eof_do_not_touch_transport() {
+        let (mut obd, state) = fixture_obd(FixtureState::default());
+        let mut output = Vec::new();
+        obd.read_console_input(&mut Cursor::new(b"\n \t\r\n"), &mut output)
+            .unwrap();
+        assert!(obd.is_connected());
+        let state = state.lock().unwrap();
+        assert!(state.events.is_empty());
+        assert!(state.written.is_empty());
+        assert_eq!(state.reads, 0);
+    }
+
+    #[test]
+    fn console_reads_only_the_valid_command_between_blank_lines() {
+        let (mut obd, state) = fixture_obd(FixtureState::default());
+        let mut output = Vec::new();
+        obd.read_console_input(&mut Cursor::new(b"\nATI\r\n\n"), &mut output)
+            .unwrap();
+        assert!(obd.is_connected());
+        let state = state.lock().unwrap();
+        assert_eq!(state.written, b"ATI\r");
+        assert_eq!(state.events, ["timeout", "clear", "write"]);
+        assert_eq!(state.reads, b"ELM327 v1.5\r>".len());
+    }
+
+    #[test]
+    fn console_input_error_terminates_without_adapter_io() {
+        struct BrokenInput;
+        impl Read for BrokenInput {
+            fn read(&mut self, _buffer: &mut [u8]) -> io::Result<usize> {
+                Err(io::Error::new(io::ErrorKind::BrokenPipe, "fixture stdin"))
+            }
+        }
+        let (mut obd, state) = fixture_obd(FixtureState::default());
+        let mut input = io::BufReader::new(BrokenInput);
+        let mut output = Vec::new();
+        let error = obd.read_console_input(&mut input, &mut output).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+        assert!(obd.is_connected());
+        let state = state.lock().unwrap();
+        assert!(state.events.is_empty());
+        assert!(state.written.is_empty());
+        assert_eq!(state.reads, 0);
+    }
+
+    #[test]
+    fn transaction_keeps_reply_queued_during_write() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            pending: VecDeque::from(*b"X"),
+            ..Default::default()
+        });
+
+        obd.send_command(&mut Command::new_at(b"ATI"))
+            .expect("send succeeds");
+        let reply = obd.get_at_response().expect("receive succeeds");
+
+        assert_eq!(reply.raw_response().as_deref(), Some("ELM327 v1.5\r"));
+        let state = state.lock().unwrap();
+        assert_eq!(state.written, b"ATI\r");
+        assert_eq!(state.events, ["timeout", "clear", "write"]);
+        assert!(state.pending.is_empty());
+    }
+
+    #[test]
+    fn timeout_setup_failure_prevents_write() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            fail_timeout: true,
+            ..Default::default()
+        });
+
+        assert!(matches!(
+            obd.send_command(&mut Command::new_at(b"ATI")),
+            Err(Error::AdapterReadWriteError(_))
+        ));
+        let state = state.lock().unwrap();
+        assert_eq!(state.events, ["timeout"]);
+        assert!(state.written.is_empty());
+        assert!(obd.is_connected());
+    }
+
+    #[test]
+    fn clear_failure_prevents_write() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            fail_clear: true,
+            ..Default::default()
+        });
+
+        assert!(matches!(
+            obd.send_command(&mut Command::new_at(b"ATI")),
+            Err(Error::AdapterReadWriteError(_))
+        ));
+        let state = state.lock().unwrap();
+        assert_eq!(state.events, ["timeout", "clear"]);
+        assert!(state.written.is_empty());
+        assert!(obd.is_connected());
+    }
+
+    #[test]
+    fn device_removed_during_setup_invalidates_connection() {
+        for fail_timeout in [true, false] {
+            let (mut obd, state) = fixture_obd(FixtureState {
+                fail_timeout,
+                fail_clear: !fail_timeout,
+                device_removed: true,
+                ..Default::default()
+            });
+
+            assert!(matches!(
+                obd.send_command(&mut Command::new_at(b"ATI")),
+                Err(Error::NoConnection)
+            ));
+            assert!(!obd.is_connected());
+            assert!(matches!(
+                obd.send_command(&mut Command::new_at(b"ATI")),
+                Err(Error::NoConnection)
+            ));
+            let state = state.lock().unwrap();
+            let expected: &[&str] = if fail_timeout {
+                &["timeout"]
+            } else {
+                &["timeout", "clear"]
+            };
+            assert_eq!(state.events.as_slice(), expected);
+            assert!(state.written.is_empty());
+        }
+    }
+
+    #[test]
+    fn failed_write_is_not_success_and_disconnects() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            fail_write: true,
+            ..Default::default()
+        });
+
+        assert!(matches!(
+            obd.send_command(&mut Command::new_at(b"ATI")),
+            Err(Error::AdapterReadWriteError(_))
+        ));
+        assert!(!obd.is_connected());
+        assert!(matches!(
+            obd.send_command(&mut Command::new_at(b"ATI")),
+            Err(Error::NoConnection)
+        ));
+        let state = state.lock().unwrap();
+        assert_eq!(state.events, ["timeout", "clear", "write"]);
+        assert!(state.written.is_empty());
+    }
+
+    #[test]
+    fn partial_writes_share_the_original_deadline() {
+        use std::cell::Cell;
+        let elapsed = Cell::new(ADAPTER_REPLY_DEADLINE - Duration::from_millis(1200));
+        let calls = Cell::new(0);
+        let result = write_command_with_deadline(
+            b"ATI\r",
+            || elapsed.get(),
+            |bytes, timeout| {
+                calls.set(calls.get() + 1);
+                match calls.get() {
+                    1 => {
+                        assert_eq!(bytes, b"ATI\r");
+                        assert_eq!(timeout, ADAPTER_IDLE_TIMEOUT);
+                        elapsed.set(elapsed.get() + Duration::from_millis(1000));
+                        Ok(2)
+                    }
+                    2 => {
+                        assert_eq!(bytes, b"I\r");
+                        assert_eq!(timeout, Duration::from_millis(200));
+                        elapsed.set(ADAPTER_REPLY_DEADLINE);
+                        Ok(bytes.len())
+                    }
+                    _ => panic!("unexpected extra write"),
+                }
+            },
+        );
+        assert!(matches!(result, Err(Error::ReplyDeadlineExceeded)));
+        assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn zero_write_progress_is_an_error_and_is_not_retried() {
+        let mut writes = 0;
+        let result = write_command_with_deadline(
+            b"ATI\r",
+            || Duration::ZERO,
+            |_, _| {
+                writes += 1;
+                Ok(0)
+            },
+        );
+        assert!(matches!(result, Err(Error::AdapterReadWriteError(_))));
+        assert_eq!(writes, 1);
+    }
+
+    #[test]
+    fn read_after_transaction_expiration_never_touches_queued_reply() {
+        let (mut obd, state) = fixture_obd(FixtureState::default());
+        obd.send_command(&mut Command::new_at(b"ATI")).unwrap();
+        assert!(obd.transaction_started_at.is_some());
+        obd.transaction_started_at =
+            Some(Instant::now().checked_sub(ADAPTER_REPLY_DEADLINE).unwrap());
+        let reads_before = state.lock().unwrap().reads;
+        assert!(matches!(
+            obd.get_at_response(),
+            Err(Error::ReplyDeadlineExceeded)
+        ));
+        assert!(!obd.is_connected());
+        assert!(obd.transaction_started_at.is_none());
+        assert_eq!(state.lock().unwrap().reads, reads_before);
+        assert_eq!(state.lock().unwrap().written, b"ATI\r");
+    }
+
+    #[test]
+    fn partial_reply_timeout_invalidates_connection_and_blocks_next_write() {
+        let (mut obd, state) = fixture_obd(FixtureState::default());
+        obd.send_command(&mut Command::new_at(b"ATI")).unwrap();
+        state.lock().unwrap().pending = VecDeque::from(*b"ELM");
+        assert!(matches!(
+            obd.get_at_response(),
+            Err(Error::ReplyIdleTimeout)
+        ));
+        assert!(!obd.is_connected());
+
+        // Simulate the late remainder arriving after the failed transaction.
+        state.lock().unwrap().pending.extend(b"327\r>");
+        assert!(matches!(
+            obd.send_command(&mut Command::new_at(b"ATI")),
+            Err(Error::NoConnection)
+        ));
+        let state = state.lock().unwrap();
+        assert_eq!(state.written, b"ATI\r");
+        assert_eq!(state.events, ["timeout", "clear", "write"]);
+    }
+
+    #[test]
+    fn premature_eof_invalidates_connection() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            eof_when_empty: true,
+            ..Default::default()
+        });
+        obd.send_command(&mut Command::new_at(b"ATI")).unwrap();
+        state.lock().unwrap().pending = VecDeque::from(*b"ELM");
+        assert!(matches!(obd.get_at_response(), Err(Error::InvalidResponse)));
+        assert!(!obd.is_connected());
+    }
+
+    #[test]
+    fn malformed_byte_before_prompt_invalidates_connection() {
+        let (mut obd, state) = fixture_obd(FixtureState::default());
+        obd.send_command(&mut Command::new_at(b"ATI")).unwrap();
+        state.lock().unwrap().pending = VecDeque::from([b'E', 0xff, b'>']);
+        assert!(matches!(obd.get_at_response(), Err(Error::InvalidResponse)));
+        assert!(!obd.is_connected());
+        assert_eq!(state.lock().unwrap().written, b"ATI\r");
+    }
+
+    #[test]
+    fn vehicle_protocol_unavailable_is_not_a_serial_disconnect() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            reply_override: Some(b"SEARCHING...\rUNABLE TO CONNECT\r>".to_vec()),
+            ..Default::default()
+        });
+        obd.send_command(&mut Command::new_pid(b"0100")).unwrap();
+        assert!(matches!(
+            obd.get_pid_response(),
+            Err(Error::VehicleProtocolUnavailable)
+        ));
+        assert!(obd.is_connected());
+        {
+            let state = state.lock().unwrap();
+            assert_eq!(state.written, b"0100\r");
+            assert!(state.pending.is_empty());
+        }
+        state.lock().unwrap().reply_override = None;
+        // Only an explicit, subsequent adapter request is performed.
+        obd.send_command(&mut Command::new_at(b"ATI")).unwrap();
+        assert_eq!(
+            obd.get_at_response().unwrap().formatted_response.as_deref(),
+            Some("ELM327 v1.5")
+        );
+        assert!(obd.is_connected());
+        assert_eq!(state.lock().unwrap().written, b"0100\rATI\r");
+    }
+
+    #[test]
+    fn complete_no_data_reply_keeps_transport_synchronized() {
+        let (mut obd, state) = fixture_obd(FixtureState::default());
+        obd.send_command(&mut Command::new_pid(b"010C")).unwrap();
+        state.lock().unwrap().pending = VecDeque::from(*b"NO DATA\r>");
+        assert!(matches!(obd.get_pid_response(), Err(Error::NoData)));
+        assert!(obd.is_connected());
+        obd.send_command(&mut Command::new_at(b"ATI")).unwrap();
+        assert!(obd.get_at_response().is_ok());
+        assert_eq!(state.lock().unwrap().written, b"010C\rATI\r");
+    }
+
+    #[test]
+    fn checked_vin_preserves_transport_and_no_data_errors() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            reply_override: Some(b"NO DATA\r>".to_vec()),
+            ..Default::default()
+        });
+        assert!(matches!(obd.get_vin_checked(), Err(Error::NoData)));
+        assert!(obd.is_connected());
+        state.lock().unwrap().reply_override = Some(b"PARTIAL".to_vec());
+        assert!(matches!(
+            obd.get_vin_checked(),
+            Err(Error::ReplyIdleTimeout)
+        ));
+        assert!(!obd.is_connected());
+        assert!(matches!(obd.get_vin_checked(), Err(Error::NoConnection)));
+        assert_eq!(state.lock().unwrap().written, b"0902\r0902\r");
+    }
+
+    #[test]
+    fn checked_vin_rejects_non_hex_payload_without_panic() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            reply_override: Some(b"7E8 10 14 49 02 01 GG 42 43\r7E8 21 44 45 46 47 48 4A 4B\r7E8 22 4C 4D 4E 50 52 53 54\r>".to_vec()),
+            ..Default::default()
+        });
+        assert!(matches!(obd.get_vin_checked(), Err(Error::InvalidResponse)));
+        assert!(obd.is_connected());
+        assert_eq!(state.lock().unwrap().written, b"0902\r");
+    }
+
+    #[test]
+    fn checked_vin_rejects_forbidden_ascii_with_valid_hex() {
+        let reply = b"7E8 10 14 49 02 01 49 42 43\r7E8 21 44 45 46 47 48 4A 4B\r7E8 22 4C 4D 4E 50 52 53 54\r>";
+        let (mut obd, state) = fixture_obd(FixtureState {
+            reply_override: Some(reply.to_vec()),
+            ..Default::default()
+        });
+        assert!(matches!(obd.get_vin_checked(), Err(Error::InvalidResponse)));
+        assert!(obd.is_connected());
+        assert_eq!(state.lock().unwrap().written, b"0902\r");
+    }
+
+    #[test]
+    fn checked_vin_accepts_complete_synthetic_ascii_payload() {
+        let reply = b"7E8 10 14 49 02 01 41 42 43\r7E8 21 44 45 46 47 48 4A 4B\r7E8 22 4C 4D 4E 50 52 53 54\r>";
+        let (mut obd, state) = fixture_obd(FixtureState {
+            reply_override: Some(reply.to_vec()),
+            ..Default::default()
+        });
+        let vin = obd.get_vin_checked().unwrap();
+        assert_eq!(vin.get_vin(), "ABCDEFGHJKLMNPRST");
+        assert!(obd.is_connected());
+        assert_eq!(state.lock().unwrap().written, b"0902\r");
+    }
+
+    #[test]
+    fn protocol_name_preserves_read_timeout_and_invalid_frame() {
+        for eof_when_empty in [false, true] {
+            let (mut obd, state) = fixture_obd(FixtureState {
+                reply_override: Some(b"PARTIAL".to_vec()),
+                eof_when_empty,
+                ..Default::default()
+            });
+            let error = obd.get_protocol_name().unwrap_err();
+            if eof_when_empty {
+                assert!(matches!(error, Error::InvalidResponse));
+            } else {
+                assert!(matches!(error, Error::ReplyIdleTimeout));
+            }
+            assert!(!obd.is_connected());
+            assert_eq!(state.lock().unwrap().written, b"AT DP\r");
+            assert!(matches!(obd.get_protocol_name(), Err(Error::NoConnection)));
+        }
+    }
+
+    #[test]
+    fn protocol_name_returns_complete_reply_without_disconnect() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            reply_override: Some(b"ISO 15765-4 CAN\r>".to_vec()),
+            ..Default::default()
+        });
+        assert_eq!(obd.get_protocol_name().unwrap(), "ISO 15765-4 CAN");
+        assert!(obd.is_connected());
+        assert_eq!(state.lock().unwrap().written, b"AT DP\r");
+    }
+
+    #[test]
+    fn non_timeout_io_error_retains_generic_error() {
+        assert!(matches!(
+            map_read_error(io::Error::new(io::ErrorKind::BrokenPipe, "fixture")),
+            Error::AdapterReadWriteError(_)
+        ));
+    }
+
+    #[test]
+    fn immediate_reply_is_preserved_until_prompt() {
+        let mut reader = Cursor::new(b"41 0C 1A F8\r>next");
+        let result = read_prompt(&mut reader, b'>').expect("complete reply");
+        assert_eq!(result, "41 0C 1A F8\r");
+        assert_eq!(reader.position(), b"41 0C 1A F8\r>".len() as u64);
+    }
+
+    #[test]
+    fn incomplete_reply_is_not_success() {
+        let mut reader = Cursor::new(b"41 0C");
+        assert!(matches!(
+            read_prompt(&mut reader, b'>'),
+            Err(Error::InvalidResponse)
+        ));
+    }
+
+    #[test]
+    fn io_error_after_partial_data_is_propagated() {
+        struct BrokenReader {
+            first: bool,
+        }
+        impl Read for BrokenReader {
+            fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+                if self.first {
+                    self.first = false;
+                    buffer[0] = b'4';
+                    Ok(1)
+                } else {
+                    Err(io::Error::new(io::ErrorKind::TimedOut, "fixture timeout"))
+                }
+            }
+        }
+
+        let mut reader = BrokenReader { first: true };
+        assert!(matches!(
+            read_prompt(&mut reader, b'>'),
+            Err(Error::ReplyIdleTimeout)
+        ));
+    }
+
+    #[test]
+    fn reply_size_limit_is_enforced() {
+        let mut bytes = vec![b'A'; MAX_ADAPTER_REPLY_BYTES];
+        bytes.push(b'>');
+        let mut reader = Cursor::new(bytes);
+        let reply = read_prompt(&mut reader, b'>').expect("maximum complete reply");
+        assert_eq!(reply.len(), MAX_ADAPTER_REPLY_BYTES);
+
+        let mut reader = Cursor::new(vec![b'A'; MAX_ADAPTER_REPLY_BYTES + 1]);
+        assert!(matches!(
+            read_prompt(&mut reader, b'>'),
+            Err(Error::InvalidResponse)
+        ));
+    }
+
+    #[test]
+    fn continuously_arriving_bytes_cannot_extend_total_deadline() {
+        use std::cell::Cell;
+        let elapsed = Cell::new(Duration::ZERO);
+        let reads = Cell::new(0);
+        let result = read_prompt_with_deadline(
+            b'>',
+            || elapsed.get(),
+            |buffer, timeout| {
+                assert!(timeout <= ADAPTER_IDLE_TIMEOUT);
+                elapsed.set(elapsed.get() + Duration::from_millis(500));
+                reads.set(reads.get() + 1);
+                buffer[0] = b'A';
+                Ok(1)
+            },
+        );
+        assert!(matches!(result, Err(Error::ReplyDeadlineExceeded)));
+        assert_eq!(reads.get(), 10);
+    }
+
+    #[test]
+    fn final_read_budget_is_clamped_and_late_prompt_is_rejected() {
+        use std::cell::Cell;
+        let elapsed = Cell::new(ADAPTER_REPLY_DEADLINE - Duration::from_millis(200));
+        let result = read_prompt_with_deadline(
+            b'>',
+            || elapsed.get(),
+            |buffer, timeout| {
+                assert_eq!(timeout, Duration::from_millis(200));
+                elapsed.set(ADAPTER_REPLY_DEADLINE);
+                buffer[0] = b'>';
+                Ok(1)
+            },
+        );
+        assert!(matches!(result, Err(Error::ReplyDeadlineExceeded)));
+    }
+
+    #[test]
+    fn prompt_before_deadline_is_accepted() {
+        use std::cell::Cell;
+        let elapsed = Cell::new(ADAPTER_REPLY_DEADLINE - Duration::from_millis(200));
+        let result = read_prompt_with_deadline(
+            b'>',
+            || elapsed.get(),
+            |buffer, timeout| {
+                assert_eq!(timeout, Duration::from_millis(200));
+                elapsed.set(ADAPTER_REPLY_DEADLINE - Duration::from_millis(1));
+                buffer[0] = b'>';
+                Ok(1)
+            },
+        );
+        assert_eq!(result.unwrap(), "");
+    }
+
+    #[test]
+    fn expired_budget_never_starts_another_read() {
+        let result = read_prompt_with_deadline(
+            b'>',
+            || ADAPTER_REPLY_DEADLINE,
+            |_, _| panic!("read must not begin after deadline"),
+        );
+        assert!(matches!(result, Err(Error::ReplyDeadlineExceeded)));
+    }
+
+    #[test]
+    fn non_ascii_reply_is_rejected() {
+        let mut reader = Cursor::new([b'4', 0xff, b'>']);
+        assert!(matches!(
+            read_prompt(&mut reader, b'>'),
+            Err(Error::InvalidResponse)
+        ));
     }
 }
