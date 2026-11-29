@@ -1,0 +1,688 @@
+//! Randomised and exhaustive tests for the trouble-code decoder.
+//!
+//! The reply generators below build ELM327 text the way real adapters print
+//! it (headers, ISO-TP framing, padding, interleaved ECUs, blank lines,
+//! "SEARCHING..."), from a known set of codes. The decoder must give back
+//! exactly that set.
+
+// The copy of the old decoder below is kept verbatim on purpose.
+#![allow(
+    clippy::manual_is_multiple_of,
+    clippy::trim_split_whitespace,
+    clippy::collapsible_str_replace
+)]
+
+use super::*;
+use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::io::{Read, Write};
+use std::time::Duration;
+
+// ---------------------------------------------------------------- helpers
+
+/// Small deterministic PRNG (xorshift64*), so failures are reproducible.
+struct Rng(u64);
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+    fn byte(&mut self) -> u8 {
+        self.next() as u8
+    }
+    fn chance(&mut self, pct: u64) -> bool {
+        self.below(100) < pct
+    }
+}
+
+/// Independent reference formatter (nibble by nibble, per SAE J2012),
+/// deliberately written differently from `TroubleCode::from_bytes`.
+fn reference_code(a: u8, b: u8) -> String {
+    let letter = ['P', 'C', 'B', 'U'][(a >> 6) as usize];
+    let hex = |n: u8| char::from_digit(n as u32, 16).unwrap().to_ascii_uppercase();
+    format!(
+        "{letter}{}{}{}{}",
+        (a >> 4) & 3,
+        hex(a & 0xF),
+        hex(b >> 4),
+        hex(b & 0xF)
+    )
+}
+
+fn random_dtc(rng: &mut Rng) -> (u8, u8) {
+    loop {
+        let (a, b) = (rng.byte(), rng.byte());
+        if (a, b) != (0, 0) {
+            return (a, b);
+        }
+    }
+}
+
+fn hex_line(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|b| format!("{b:02X}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn pad_byte(rng: &mut Rng) -> u8 {
+    [0x00, 0xAA, 0x55, 0xCC, rng.byte()][rng.below(5) as usize]
+}
+
+/// ISO-TP frames (without CAN header) for one payload.
+fn iso_tp_frames(rng: &mut Rng, payload: &[u8], pad: bool) -> Vec<Vec<u8>> {
+    let p = pad_byte(rng);
+    let finish = |mut f: Vec<u8>| {
+        if pad {
+            f.resize(8, p);
+        }
+        f
+    };
+    if payload.len() <= 7 {
+        let mut f = vec![payload.len() as u8];
+        f.extend_from_slice(payload);
+        return vec![finish(f)];
+    }
+    let len = payload.len();
+    let mut frames = vec![{
+        let mut f = vec![0x10 | ((len >> 8) as u8 & 0x0F), len as u8];
+        f.extend_from_slice(&payload[..6]);
+        f
+    }];
+    let mut seq = 1u8;
+    for chunk in payload[6..].chunks(7) {
+        let mut f = vec![0x20 | (seq & 0x0F)];
+        f.extend_from_slice(chunk);
+        frames.push(finish(f));
+        seq = seq.wrapping_add(1);
+    }
+    frames
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Format {
+    Can11,
+    Can29,
+    CanNoHeaders,
+    LegacyHeaders,
+    LegacyNoHeaders,
+}
+
+struct Case {
+    raw: String,
+    expected: BTreeSet<String>,
+}
+
+/// Builds one random ELM327 reply to `reply_svc` (0x43/0x47/0x4A).
+fn random_reply(rng: &mut Rng, format: Format, reply_svc: u8) -> Case {
+    // Header-less formats cannot tell ECUs apart, so real adapters only
+    // produce them sensibly for one ECU.
+    let n_ecus = match format {
+        Format::CanNoHeaders | Format::LegacyNoHeaders => 1,
+        _ => 1 + rng.below(3) as usize,
+    };
+    let mut expected = BTreeSet::new();
+    let mut per_ecu_lines: Vec<VecDeque<String>> = Vec::new();
+
+    for e in 0..n_ecus {
+        // mostly few codes, sometimes a lot (forces >15 consecutive frames)
+        let n_codes = if rng.chance(5) {
+            40 + rng.below(30)
+        } else {
+            rng.below(8)
+        } as usize;
+        let codes: Vec<(u8, u8)> = (0..n_codes).map(|_| random_dtc(rng)).collect();
+        for &(a, b) in &codes {
+            expected.insert(reference_code(a, b));
+        }
+        let pad = rng.chance(50);
+        let mut lines = VecDeque::new();
+
+        match format {
+            Format::Can11 | Format::Can29 | Format::CanNoHeaders => {
+                let mut payload = vec![reply_svc, codes.len() as u8];
+                for &(a, b) in &codes {
+                    payload.extend([a, b]);
+                }
+                match format {
+                    Format::CanNoHeaders if payload.len() <= 7 => {
+                        lines.push_back(hex_line(&payload));
+                    }
+                    Format::CanNoHeaders => {
+                        // ELM format: "00A" then "0: ..." (6 bytes), "1: ..." (7 bytes)...
+                        lines.push_back(format!("{:03X}", payload.len()));
+                        lines.push_back(format!("0: {}", hex_line(&payload[..6])));
+                        for (i, chunk) in payload[6..].chunks(7).enumerate() {
+                            let mut c = chunk.to_vec();
+                            if pad {
+                                c.resize(7, 0x00);
+                            }
+                            lines.push_back(format!("{:X}: {}", (i + 1) % 16, hex_line(&c)));
+                        }
+                    }
+                    _ => {
+                        let header = match format {
+                            Format::Can11 => format!("7E{:X}", 8 + e),
+                            _ => format!("18 DA F1 {:02X}", [0x10, 0x18, 0x1A][e]),
+                        };
+                        for f in iso_tp_frames(rng, &payload, pad) {
+                            lines.push_back(format!("{header} {}", hex_line(&f)));
+                        }
+                    }
+                }
+            }
+            Format::LegacyHeaders | Format::LegacyNoHeaders => {
+                // 3 codes per frame, zero padded, no count byte.
+                let mut slots: Vec<(u8, u8)> = codes.clone();
+                if slots.is_empty() {
+                    slots.push((0, 0));
+                }
+                while slots.len() % 3 != 0 {
+                    slots.push((0, 0));
+                }
+                let header = [
+                    "48 6B".to_string(),
+                    "41 6B".to_string(),
+                    format!("{:02X} F1", 0x80 | 7),
+                ][rng.below(3) as usize]
+                    .clone();
+                for chunk in slots.chunks(3) {
+                    let mut data = vec![reply_svc];
+                    for &(a, b) in chunk {
+                        data.extend([a, b]);
+                    }
+                    lines.push_back(match format {
+                        Format::LegacyHeaders => format!(
+                            "{header} {:02X} {} {:02X}",
+                            0x10 + e as u8,
+                            hex_line(&data),
+                            rng.byte()
+                        ),
+                        _ => hex_line(&data),
+                    });
+                }
+            }
+        }
+        per_ecu_lines.push(lines);
+    }
+
+    // Interleave ECUs randomly, keeping each ECU's own order.
+    let mut out = String::new();
+    if rng.chance(30) {
+        out.push_str("SEARCHING...\r");
+    }
+    loop {
+        let live: Vec<usize> = (0..per_ecu_lines.len())
+            .filter(|&i| !per_ecu_lines[i].is_empty())
+            .collect();
+        if live.is_empty() {
+            break;
+        }
+        let i = live[rng.below(live.len() as u64) as usize];
+        out.push_str(&per_ecu_lines[i].pop_front().unwrap());
+        if rng.chance(50) {
+            out.push(' ');
+        }
+        out.push('\r');
+        if rng.chance(10) {
+            out.push('\r');
+        }
+    }
+    out.push('\r');
+    Case { raw: out, expected }
+}
+
+fn decoded_set(raw: &str, svc: u8) -> BTreeSet<String> {
+    OBD::decode_trouble_codes(raw, svc, svc == 0x4A)
+        .into_iter()
+        .map(|c| c.dtc)
+        .collect()
+}
+
+// ------------------------------------------------------------------ tests
+
+#[test]
+fn every_two_byte_value_formats_correctly() {
+    for a in 0..=255u8 {
+        for b in 0..=255u8 {
+            match TroubleCode::from_bytes(a, b, false) {
+                None => assert_eq!((a, b), (0, 0)),
+                Some(code) => assert_eq!(code.dtc, reference_code(a, b), "bytes {a:02X} {b:02X}"),
+            }
+        }
+    }
+}
+
+#[test]
+fn known_real_world_codes() {
+    // (bytes, code) pairs that appear in OBD documentation / scan tools.
+    let known = [
+        ((0x01, 0x33), "P0133"),
+        ((0x04, 0x20), "P0420"),
+        ((0x03, 0x00), "P0300"),
+        ((0x01, 0x71), "P0171"),
+        ((0x20, 0x96), "P2096"),
+        ((0x34, 0x00), "P3400"),
+        ((0x40, 0x35), "C0035"),
+        ((0x80, 0x01), "B0001"),
+        ((0x90, 0x00), "B1000"),
+        ((0xC1, 0x00), "U0100"),
+        ((0xC4, 0x01), "U0401"),
+        ((0xFF, 0xFF), "U3FFF"),
+    ];
+    for ((a, b), want) in known {
+        assert_eq!(TroubleCode::from_bytes(a, b, false).unwrap().dtc, want);
+    }
+}
+
+#[test]
+fn random_round_trips_all_formats() {
+    let formats = [
+        Format::Can11,
+        Format::Can29,
+        Format::CanNoHeaders,
+        Format::LegacyHeaders,
+        Format::LegacyNoHeaders,
+    ];
+    let mut rng = Rng(0x0BD1_u64.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    let mut per_format = HashMap::new();
+    for i in 0..6000 {
+        let format = formats[i % formats.len()];
+        let svc = [0x43, 0x47, 0x4A][rng.below(3) as usize];
+        let case = random_reply(&mut rng, format, svc);
+        let got = decoded_set(&case.raw, svc);
+        assert_eq!(
+            got, case.expected,
+            "case {i} format {format:?} svc {svc:02X}\nraw: {:?}",
+            case.raw
+        );
+        // and a reply to a different service is never picked up
+        let other = if svc == 0x43 { 0x47 } else { 0x43 };
+        assert!(
+            decoded_set(&case.raw, other).is_empty(),
+            "case {i}: leaked into {other:02X}"
+        );
+        *per_format.entry(format!("{format:?}")).or_insert(0) += 1;
+    }
+    println!("round trips per format: {per_format:?}");
+}
+
+#[test]
+fn truncated_and_garbage_replies_never_panic() {
+    let mut rng = Rng(42);
+    let formats = [
+        Format::Can11,
+        Format::Can29,
+        Format::CanNoHeaders,
+        Format::LegacyHeaders,
+        Format::LegacyNoHeaders,
+    ];
+    let mut ambiguous_misreads = 0;
+    for i in 0..10000 {
+        let case = random_reply(&mut rng, formats[i % formats.len()], 0x43);
+        // cut the reply at a random point, or sprinkle in adapter errors
+        let cut = rng.below(case.raw.len() as u64 + 1) as usize;
+        let mut raw = case.raw[..cut].to_string();
+        if rng.chance(30) {
+            raw.push_str(
+                [
+                    "<DATA ERROR\r",
+                    "BUFFER FULL\r",
+                    "STOPPED\r",
+                    "?\r",
+                    "7E8 2\r",
+                    "7E8 ZZ 43\r",
+                ][rng.below(6) as usize],
+            );
+        }
+        let got = decoded_set(&raw, 0x43);
+        // Known, documented limit: a header-less legacy reply (the app always
+        // turns headers on) cut mid-line, with no complete line left, can be
+        // indistinguishable from a CAN reply. Count those separately.
+        let format = formats[i % formats.len()];
+        let complete_legacy_line_left = raw.split('\r').any(|l| l.split_whitespace().count() == 7);
+        if matches!(format, Format::LegacyNoHeaders) && !complete_legacy_line_left {
+            if !got.is_subset(&case.expected) {
+                ambiguous_misreads += 1;
+            }
+            continue;
+        }
+        // every code it reports must be one that was really sent
+        assert!(
+            got.is_subset(&case.expected),
+            "case {i}: invented codes from {raw:?}"
+        );
+    }
+    println!("header-less legacy replies cut to nothing but a partial line, misread: {ambiguous_misreads} of 2000");
+    for junk in [
+        "",
+        ">",
+        "\r\r\r",
+        "NO DATA",
+        "UNABLE TO CONNECT",
+        "7E8",
+        "7E8 10",
+        "7E8 10 FF 43",
+        "00A\r",
+        "0:",
+    ] {
+        let _ = decoded_set(junk, 0x43);
+    }
+}
+
+// ------------------------------------------------- comparison with old code
+
+/// The decoder as it was before this fix (copied from git history), fed the
+/// same text `read_until` would have returned. Returns code strings.
+fn old_decoder(raw: &str) -> Vec<String> {
+    // --- old OBD::read_iso_tp_response, minus the serial read
+    let mut payload = Vec::new();
+    let mut response = raw.replace("SEARCHING...", "");
+    let ecu_names = OBD::extract_ecu_names(&response);
+    OBD::strip_ecu_names(&mut response, ecu_names.as_slice());
+    let stack_frames: Vec<&str> = response
+        .split('\r')
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    for frame in stack_frames {
+        let bytes: Vec<&str> = frame.trim().split_whitespace().collect();
+        if bytes.len() < 2 {
+            continue;
+        }
+        let pci = match u8::from_str_radix(bytes[0], 16) {
+            Ok(b) => b,
+            Err(_) => continue,
+        };
+        match pci >> 4 {
+            0x0 => {
+                let length = (pci & 0x0F) as usize;
+                if bytes.len() >= 2 + length {
+                    payload.extend(bytes[2..2 + length].iter().map(|&s| s.to_string()));
+                }
+            }
+            0x1 if bytes.len() >= 4 => payload.extend(bytes[4..].iter().map(|&s| s.to_string())),
+            0x2 if !bytes.is_empty() => payload.extend(bytes[1..].iter().map(|&s| s.to_string())),
+            _ => {}
+        }
+    }
+    let response = payload.join("");
+
+    // --- old OBD::decode_trouble_codes
+    let binding = response.replace('\r', "").replace(' ', "");
+    if !binding.contains("43") {
+        return Vec::new();
+    }
+    let sanitized = binding
+        .split("43")
+        .filter_map(|chunk| {
+            if chunk.len() >= 4 {
+                Some(chunk.trim_end_matches("00"))
+            } else {
+                None
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("");
+    let mut codes = Vec::new();
+    for chunk in sanitized.as_bytes().chunks(4) {
+        if chunk.len() != 4 {
+            break;
+        }
+        let s = String::from_utf8_lossy(chunk);
+        let left = u8::from_str_radix(&s[0..2], 16).unwrap_or_default();
+        let right = u8::from_str_radix(&s[2..4], 16).unwrap_or_default();
+        if left == 0 && right == 0 {
+            break;
+        }
+        codes.push(reference_code(left, right));
+    }
+    codes
+}
+
+#[test]
+fn new_decoder_vs_old_on_app_format() {
+    // The app always uses headers on; the Golf (and most 2008+ cars) is CAN 11 bit.
+    let mut rng = Rng(7);
+    let (mut old_ok, mut new_ok, mut total) = (0, 0, 0);
+    let (mut with_1_or_2, mut old_ok_1_or_2) = (0, 0);
+    for _ in 0..3000 {
+        let case = random_reply(&mut rng, Format::Can11, 0x43);
+        if case.expected.is_empty() {
+            continue;
+        }
+        total += 1;
+        let old: BTreeSet<String> = old_decoder(&case.raw).into_iter().collect();
+        if old == case.expected {
+            old_ok += 1;
+        }
+        if decoded_set(&case.raw, 0x43) == case.expected {
+            new_ok += 1;
+        }
+        if case.expected.len() <= 2 {
+            with_1_or_2 += 1;
+            if old == case.expected {
+                old_ok_1_or_2 += 1;
+            }
+        }
+    }
+    println!(
+        "replies with codes: {total}; old decoder correct: {old_ok} ({:.1}%), new decoder correct: {new_ok} ({:.1}%)",
+        100.0 * old_ok as f64 / total as f64,
+        100.0 * new_ok as f64 / total as f64
+    );
+    println!("  of those with only 1-2 codes: {with_1_or_2}, old correct: {old_ok_1_or_2}");
+    assert_eq!(new_ok, total);
+}
+
+// ------------------------------------------- end to end with a fake adapter
+
+/// Fake ELM327: answers scripted requests, delivering replies a few bytes
+/// at a time with read timeouts in between, like a slow real adapter.
+struct FakeElm {
+    replies: HashMap<String, String>,
+    written: Vec<u8>,
+    pending: VecDeque<u8>,
+    tick: u32,
+    log: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl Read for FakeElm {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.tick += 1;
+        if self.pending.is_empty() || self.tick % 3 == 0 {
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "timeout"));
+        }
+        let n = buf.len().min(5).min(self.pending.len());
+        for b in buf.iter_mut().take(n) {
+            *b = self.pending.pop_front().unwrap();
+        }
+        Ok(n)
+    }
+}
+
+impl Write for FakeElm {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        for &b in buf {
+            if b == b'\r' {
+                let cmd = String::from_utf8_lossy(&self.written).to_string();
+                self.log.lock().unwrap().push(cmd.clone());
+                let reply = self
+                    .replies
+                    .get(&cmd)
+                    .cloned()
+                    .unwrap_or_else(|| "?\r\r".into());
+                self.pending.extend(reply.bytes());
+                self.pending.push_back(b'>');
+                self.written.clear();
+            } else {
+                self.written.push(b);
+            }
+        }
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl serialport::SerialPort for FakeElm {
+    fn name(&self) -> Option<String> {
+        Some("FAKE".into())
+    }
+    fn baud_rate(&self) -> serialport::Result<u32> {
+        Ok(38400)
+    }
+    fn data_bits(&self) -> serialport::Result<serialport::DataBits> {
+        Ok(serialport::DataBits::Eight)
+    }
+    fn flow_control(&self) -> serialport::Result<serialport::FlowControl> {
+        Ok(serialport::FlowControl::None)
+    }
+    fn parity(&self) -> serialport::Result<serialport::Parity> {
+        Ok(serialport::Parity::None)
+    }
+    fn stop_bits(&self) -> serialport::Result<serialport::StopBits> {
+        Ok(serialport::StopBits::One)
+    }
+    fn timeout(&self) -> Duration {
+        Duration::from_millis(1)
+    }
+    fn set_timeout(&mut self, _: Duration) -> serialport::Result<()> {
+        Ok(())
+    }
+    fn write_request_to_send(&mut self, _: bool) -> serialport::Result<()> {
+        Ok(())
+    }
+    fn write_data_terminal_ready(&mut self, _: bool) -> serialport::Result<()> {
+        Ok(())
+    }
+    fn read_clear_to_send(&mut self) -> serialport::Result<bool> {
+        Ok(true)
+    }
+    fn read_data_set_ready(&mut self) -> serialport::Result<bool> {
+        Ok(true)
+    }
+    fn read_ring_indicator(&mut self) -> serialport::Result<bool> {
+        Ok(false)
+    }
+    fn read_carrier_detect(&mut self) -> serialport::Result<bool> {
+        Ok(true)
+    }
+    fn bytes_to_read(&self) -> serialport::Result<u32> {
+        Ok(self.pending.len() as u32)
+    }
+    fn bytes_to_write(&self) -> serialport::Result<u32> {
+        Ok(0)
+    }
+    fn clear(&self, _: serialport::ClearBuffer) -> serialport::Result<()> {
+        Ok(())
+    }
+    fn try_clone(&self) -> serialport::Result<Box<dyn serialport::SerialPort>> {
+        Err(serialport::Error::new(
+            serialport::ErrorKind::Unknown,
+            "no clone",
+        ))
+    }
+    fn set_baud_rate(&mut self, _: u32) -> serialport::Result<()> {
+        Ok(())
+    }
+    fn set_data_bits(&mut self, _: serialport::DataBits) -> serialport::Result<()> {
+        Ok(())
+    }
+    fn set_flow_control(&mut self, _: serialport::FlowControl) -> serialport::Result<()> {
+        Ok(())
+    }
+    fn set_parity(&mut self, _: serialport::Parity) -> serialport::Result<()> {
+        Ok(())
+    }
+    fn set_stop_bits(&mut self, _: serialport::StopBits) -> serialport::Result<()> {
+        Ok(())
+    }
+    fn set_break(&self) -> serialport::Result<()> {
+        Ok(())
+    }
+    fn clear_break(&self) -> serialport::Result<()> {
+        Ok(())
+    }
+}
+
+fn fake_obd(replies: &[(&str, &str)]) -> (OBD, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let port = FakeElm {
+        replies: replies
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect(),
+        written: Vec::new(),
+        pending: VecDeque::new(),
+        tick: 0,
+        log: log.clone(),
+    };
+    (OBD::with_port(Box::new(port)), log)
+}
+
+fn names(codes: &[TroubleCode]) -> Vec<String> {
+    codes.iter().map(|c| c.dtc.clone()).collect()
+}
+
+#[test]
+fn end_to_end_real_golf_replies() {
+    // Exactly what the 2013 Golf 2.5 sent on 2026-11-29.
+    let (mut obd, log) = fake_obd(&[
+        (
+            "0101",
+            "7E9 06 41 01 00 04 00 00 \r7E8 06 41 01 00 07 E5 00 \r\r",
+        ),
+        ("03", "7E9 02 43 00 \r7E8 02 43 00 \r\r"),
+        ("07", "7E9 02 47 00 \r7E8 02 47 00 \r\r"),
+        ("0A", "7E9 02 4A 00 \r7E8 02 4A 00 \r\r"),
+    ]);
+    assert!(obd.get_trouble_codes().is_empty());
+    assert!(obd.get_pending_trouble_codes().is_empty());
+    assert!(obd.get_permanant_trouble_codes().is_empty());
+    assert_eq!(*log.lock().unwrap(), ["03", "07", "0A"]);
+}
+
+#[test]
+fn end_to_end_codes_in_transmission_only_and_multi_frame() {
+    // Engine reports 0 codes in 0101; transmission has one. Old code skipped 03.
+    let (mut obd, _) = fake_obd(&[
+        (
+            "0101",
+            "7E8 06 41 01 00 07 E5 00 \r7E9 06 41 01 81 04 00 00 \r\r",
+        ),
+        (
+            "03",
+            "SEARCHING...\r7E8 02 43 00 00 00 00 00 00 \r7E9 04 43 01 07 30 AA AA AA \r\r",
+        ),
+        (
+            "07",
+            "7E8 10 0A 47 04 01 71 01 72 \r7E8 21 03 00 C1 23 00 00 00 \r\r",
+        ),
+        ("0A", "7E9 04 4A 01 07 30 \r\r"),
+    ]);
+    assert_eq!(names(&obd.get_trouble_codes()), ["P0730"]);
+    assert_eq!(
+        names(&obd.get_pending_trouble_codes()),
+        ["P0171", "P0172", "P0300", "U0123"]
+    );
+    let permanent = obd.get_permanant_trouble_codes();
+    assert_eq!(names(&permanent), ["P0730"]);
+    assert!(permanent[0].permanant);
+}
+
+#[test]
+fn end_to_end_random_replies() {
+    let mut rng = Rng(99);
+    for i in 0..200 {
+        let case = random_reply(&mut rng, Format::Can11, 0x43);
+        let (mut obd, _) = fake_obd(&[("03", case.raw.as_str())]);
+        let got: BTreeSet<String> = names(&obd.get_trouble_codes()).into_iter().collect();
+        assert_eq!(got, case.expected, "case {i}: {:?}", case.raw);
+    }
+}

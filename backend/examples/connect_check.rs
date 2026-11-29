@@ -4,7 +4,7 @@
 //!
 //! Args: serial port, baud rate (default 38400), protocol 0-9 (default 6,
 //! ISO 15765-4 CAN 11 bit @500k, which is what a 2008+ VW uses; 0 = automatic).
-//! Prints the protocol, a few live values and the VIN (read only).
+//! Prints live values, then stored / pending / permanent trouble codes (read only).
 use obdium::{Command, OBD};
 
 fn main() {
@@ -36,4 +36,22 @@ fn main() {
         "VIN:      {:?}",
         obd.get_vin().map(|v| v.get_vin().to_string())
     );
+
+    let show = |label: &str, codes: Vec<obdium::diagnostics::TroubleCode>| {
+        let list: Vec<String> = codes
+            .iter()
+            .map(|c| format!("{} ({})", c.dtc, c.description))
+            .collect();
+        println!(
+            "{label:<16} {}",
+            if list.is_empty() {
+                "none".to_string()
+            } else {
+                list.join(", ")
+            }
+        );
+    };
+    show("Stored codes:", obd.get_trouble_codes());
+    show("Pending codes:", obd.get_pending_trouble_codes());
+    show("Permanent codes:", obd.get_permanant_trouble_codes());
 }
