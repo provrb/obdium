@@ -37,6 +37,8 @@ pub enum SensorNumber {
 
 #[derive(Debug, Error)]
 pub enum Error {
+    #[error("Cannot send an empty or whitespace-only adapter command")]
+    EmptyCommand,
     #[error("Failed to establish connection with adapter")]
     ConnectionFailed,
     #[error("Attempted to perform a read/write action via serial connection, but no serial connection to adapter is active")]
@@ -500,20 +502,34 @@ impl OBD {
     pub fn read_from_user_input(&mut self) {
         let stdin = std::io::stdin();
         let mut stdout = std::io::stdout();
+        if let Err(error) = self.read_console_input(&mut stdin.lock(), &mut stdout) {
+            eprintln!("Console I/O failed: {error}");
+        }
+    }
+
+    fn read_console_input(
+        &mut self,
+        input: &mut impl std::io::BufRead,
+        output: &mut impl Write,
+    ) -> std::io::Result<()> {
         loop {
-            let mut input = String::new();
-
-            let _ = stdout.write(b"\n> ");
-            let _ = stdout.flush();
-            let _ = stdin.read_line(&mut input);
-
-            let message = input.replace("\n", "").replace("\r", "");
-            if message == "exit" {
+            let mut line = String::new();
+            output.write_all(b"\n> ")?;
+            output.flush()?;
+            if input.read_line(&mut line)? == 0 {
                 break;
             }
 
+            let message = line.replace(['\n', '\r'], "");
+            if message == "exit" {
+                break;
+            }
+            if message.bytes().all(|byte| byte.is_ascii_whitespace()) {
+                continue;
+            }
+
             if self.send_command(&mut Command::new_arb(&message)).is_err() {
-                println!("< error sending message {message}");
+                writeln!(output, "< error sending message {message}")?;
                 continue;
             }
 
@@ -523,14 +539,20 @@ impl OBD {
                 }
 
                 let printable_raw = response.escape_default();
-                println!("< '{printable_raw}'");
+                writeln!(output, "< '{printable_raw}'")?;
             } else {
-                println!("< error receiving response for {message}");
+                writeln!(output, "< error receiving response for {message}")?;
             }
         }
+        Ok(())
     }
 
     pub fn send_command(&mut self, req: &mut Command) -> Result<(), Error> {
+        let mut cmd = req.as_bytes();
+        if cmd.iter().all(u8::is_ascii_whitespace) {
+            return Err(Error::EmptyCommand);
+        }
+
         // We don't need to send a command since we already
         // know what the respond will be.
         if self.replay_requests {
@@ -541,11 +563,6 @@ impl OBD {
             Some(stream) => stream,
             None => return Err(Error::NoConnection),
         };
-
-        let mut cmd = req.as_bytes();
-        if cmd.is_empty() {
-            return Ok(());
-        }
 
         let setup = stream
             .set_timeout(ADAPTER_IDLE_TIMEOUT)
@@ -1154,6 +1171,7 @@ mod serial_prompt_tests {
         events: Vec<&'static str>,
         pending: VecDeque<u8>,
         written: Vec<u8>,
+        reads: usize,
         timeout: Duration,
         fail_timeout: bool,
         fail_clear: bool,
@@ -1274,6 +1292,7 @@ mod serial_prompt_tests {
     impl Read for FixturePort {
         fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
             let mut state = self.state.lock().unwrap();
+            state.reads += 1;
             if buffer.is_empty() {
                 return Ok(0);
             }
@@ -1527,6 +1546,85 @@ mod serial_prompt_tests {
         ));
         assert_eq!(state.lock().unwrap().written, b"0100\rAT DPN\r");
         assert_eq!(obd.get_protocol_number(), 6);
+    }
+
+    #[test]
+    fn empty_commands_do_not_touch_transport_or_replay() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            pending: VecDeque::from(*b"X"),
+            ..Default::default()
+        });
+        for replay in [false, true] {
+            obd.replay_requests = replay;
+            for mut command in [
+                Command::default(),
+                Command::new_arb(""),
+                Command::new_arb(" \t\r\n"),
+            ] {
+                assert!(matches!(
+                    obd.send_command(&mut command),
+                    Err(Error::EmptyCommand)
+                ));
+            }
+        }
+        obd.replay_requests = false;
+        assert!(obd.is_connected());
+        {
+            let state = state.lock().unwrap();
+            assert!(state.events.is_empty());
+            assert!(state.written.is_empty());
+            assert_eq!(state.reads, 0);
+            assert_eq!(state.pending, VecDeque::from(*b"X"));
+        }
+        obd.send_command(&mut Command::new_at(b"ATI")).unwrap();
+        assert!(obd.get_at_response().is_ok());
+        assert_eq!(state.lock().unwrap().written, b"ATI\r");
+    }
+
+    #[test]
+    fn console_blank_lines_and_eof_do_not_touch_transport() {
+        let (mut obd, state) = fixture_obd(FixtureState::default());
+        let mut output = Vec::new();
+        obd.read_console_input(&mut Cursor::new(b"\n \t\r\n"), &mut output)
+            .unwrap();
+        assert!(obd.is_connected());
+        let state = state.lock().unwrap();
+        assert!(state.events.is_empty());
+        assert!(state.written.is_empty());
+        assert_eq!(state.reads, 0);
+    }
+
+    #[test]
+    fn console_reads_only_the_valid_command_between_blank_lines() {
+        let (mut obd, state) = fixture_obd(FixtureState::default());
+        let mut output = Vec::new();
+        obd.read_console_input(&mut Cursor::new(b"\nATI\r\n\n"), &mut output)
+            .unwrap();
+        assert!(obd.is_connected());
+        let state = state.lock().unwrap();
+        assert_eq!(state.written, b"ATI\r");
+        assert_eq!(state.events, ["timeout", "clear", "write"]);
+        assert_eq!(state.reads, b"ELM327 v1.5\r>".len());
+    }
+
+    #[test]
+    fn console_input_error_terminates_without_adapter_io() {
+        struct BrokenInput;
+        impl Read for BrokenInput {
+            fn read(&mut self, _buffer: &mut [u8]) -> io::Result<usize> {
+                Err(io::Error::new(io::ErrorKind::BrokenPipe, "fixture stdin"))
+            }
+        }
+        let (mut obd, state) = fixture_obd(FixtureState::default());
+        let mut input = io::BufReader::new(BrokenInput);
+        let mut output = Vec::new();
+        let error = obd.read_console_input(&mut input, &mut output).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+        assert!(obd.is_connected());
+        let state = state.lock().unwrap();
+        assert!(state.events.is_empty());
+        assert!(state.written.is_empty());
+        assert_eq!(state.reads, 0);
     }
 
     #[test]
