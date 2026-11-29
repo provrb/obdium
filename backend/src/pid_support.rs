@@ -1,6 +1,7 @@
 //! ECU-specific interpretation of the initial Mode 01 supported-PID bitmap.
 //! These are reported capabilities, not proof that subsequent readings succeed.
 
+use crate::isotp::{parse_elm_classic_can_reply, CanId};
 use crate::protocol::{ObdProtocol, ProtocolEvidence};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,6 +105,90 @@ impl Pid00Inventory {
     }
 }
 
+/// A validated CAN response to Mode 01 PID 20, describing PIDs 21–40 hex.
+#[derive(Debug, PartialEq, Eq)]
+pub struct EcuPid20 {
+    source: EcuSource,
+    bitmap: [u8; 4],
+}
+
+impl EcuPid20 {
+    pub fn source(&self) -> EcuSource {
+        self.source
+    }
+
+    pub fn support(&self, pid: u8) -> PidSupport {
+        if !(0x21..=0x40).contains(&pid) {
+            return PidSupport::Unknown;
+        }
+        let bit = 0x40 - u32::from(pid);
+        if u32::from_be_bytes(self.bitmap) & (1 << bit) != 0 {
+            PidSupport::ReportedSupported
+        } else {
+            PidSupport::ReportedUnsupported
+        }
+    }
+
+    pub fn reports_next_bitmap(&self) -> bool {
+        self.support(0x40) == PidSupport::ReportedSupported
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Pid20Error {
+    UnsupportedProtocol,
+    NoContinuation,
+    InvalidReply,
+    UnexpectedSource,
+    MissingSource,
+}
+
+impl Pid00Inventory {
+    /// Decode a collected PID 20 CAN reply against the initial inventory.
+    /// Caller must establish the same session and transaction boundaries.
+    /// No I/O or automatic dispatch. Missing expected replies are errors,
+    /// not evidence of unsupported PIDs. Legacy frames remain unverified.
+    pub fn decode_can_pid20(&self, raw: &str) -> Result<Vec<EcuPid20>, Pid20Error> {
+        if self.protocol.can_parameters().is_none() {
+            return Err(Pid20Error::UnsupportedProtocol);
+        }
+
+        let expected: Vec<_> = self
+            .ecus
+            .iter()
+            .filter(|ecu| ecu.reports_next_bitmap())
+            .map(EcuPid00::source)
+            .collect();
+        if expected.is_empty() {
+            return Err(Pid20Error::NoContinuation);
+        }
+
+        let replies = parse_elm_classic_can_reply(raw).map_err(|_| Pid20Error::InvalidReply)?;
+        let mut result = Vec::new();
+        for reply in replies {
+            let source = match reply.ecu {
+                CanId::Standard(id) => EcuSource::Can11(id),
+                CanId::Extended(id) => EcuSource::Can29(id),
+            };
+            if !expected.contains(&source) {
+                return Err(Pid20Error::UnexpectedSource);
+            }
+            let [0x41, 0x20, a, b, c, d] = reply.payload.as_slice() else {
+                return Err(Pid20Error::InvalidReply);
+            };
+            result.push(EcuPid20 {
+                source,
+                bitmap: [*a, *b, *c, *d],
+            });
+        }
+        // Shared ISO-TP parser rejects duplicate source replies.
+        if result.len() != expected.len() {
+            return Err(Pid20Error::MissingSource);
+        }
+        Ok(result)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -189,5 +274,98 @@ mod tests {
             assert_eq!(ecu.support(1), PidSupport::ReportedUnsupported);
             assert_eq!(ecu.support(0x21), PidSupport::Unknown);
         }
+    }
+
+    fn two_continuations() -> Pid00Inventory {
+        let report = parse_reported_protocol("A6").unwrap();
+        let raw = "7E8 06 41 00 00 00 00 01\r7E9 06 41 00 00 00 00 01";
+        Pid00Inventory::from_probe(confirm_automatic_probe(report, raw).unwrap())
+    }
+
+    #[test]
+    fn pid20_preserves_separate_can_sources_and_range() {
+        let inventory = two_continuations();
+        let raw = "7E8 06 41 20 80 00 00 01\r7E9 06 41 20 40 00 00 00";
+        let replies = inventory.decode_can_pid20(raw).unwrap();
+        assert_eq!(replies.len(), 2);
+        assert_eq!(replies[0].source(), EcuSource::Can11(0x7E8));
+        assert_eq!(replies[1].source(), EcuSource::Can11(0x7E9));
+        assert_eq!(replies[0].support(0x21), PidSupport::ReportedSupported);
+        assert_eq!(replies[1].support(0x21), PidSupport::ReportedUnsupported);
+        assert_eq!(replies[1].support(0x22), PidSupport::ReportedSupported);
+        assert_eq!(replies[0].support(0x41), PidSupport::Unknown);
+        assert_eq!(replies[0].support(0x20), PidSupport::Unknown);
+        assert!(replies[0].reports_next_bitmap());
+        assert!(!replies[1].reports_next_bitmap());
+    }
+
+    #[test]
+    fn pid20_every_bit_maps_to_the_next_range() {
+        for pid in 0x21..=0x40 {
+            let ecu = EcuPid20 {
+                source: EcuSource::Can11(0x7E8),
+                bitmap: (1u32 << (0x40 - u32::from(pid))).to_be_bytes(),
+            };
+            for other in 0x21..=0x40 {
+                let expected = if other == pid {
+                    PidSupport::ReportedSupported
+                } else {
+                    PidSupport::ReportedUnsupported
+                };
+                assert_eq!(ecu.support(other), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn pid20_rejects_missing_unexpected_and_duplicate_sources() {
+        let inventory = two_continuations();
+        assert_eq!(
+            inventory.decode_can_pid20("7E8 06 41 20 00 00 00 00"),
+            Err(Pid20Error::MissingSource)
+        );
+        assert_eq!(
+            inventory.decode_can_pid20("7EA 06 41 20 00 00 00 00"),
+            Err(Pid20Error::UnexpectedSource)
+        );
+        let duplicate = "7E8 06 41 20 00 00 00 00\r7E8 06 41 20 00 00 00 00";
+        assert_eq!(
+            inventory.decode_can_pid20(duplicate),
+            Err(Pid20Error::InvalidReply)
+        );
+    }
+
+    #[test]
+    fn pid20_rejects_wrong_service_range_and_negative_response() {
+        let inventory = two_continuations();
+        for raw in [
+            "7E8 06 41 00 00 00 00 00",
+            "7E8 06 42 20 00 00 00 00",
+            "7E8 03 7F 01 12",
+            "NO DATA",
+        ] {
+            assert_eq!(
+                inventory.decode_can_pid20(raw),
+                Err(Pid20Error::InvalidReply)
+            );
+        }
+    }
+
+    #[test]
+    fn pid20_requires_continuation_and_preserves_extended_can_identity() {
+        let report = parse_reported_protocol("A9").unwrap();
+        let raw = "18DAF110 06 41 00 00 00 00 01";
+        let inventory = Pid00Inventory::from_probe(confirm_automatic_probe(report, raw).unwrap());
+        let replies = inventory
+            .decode_can_pid20("18DAF110 06 41 20 00 00 00 00")
+            .unwrap();
+        assert_eq!(replies[0].source(), EcuSource::Can29(0x18DAF110));
+
+        let raw = "18DAF110 06 41 00 00 00 00 00";
+        let inventory = Pid00Inventory::from_probe(confirm_automatic_probe(report, raw).unwrap());
+        assert_eq!(
+            inventory.decode_can_pid20("18DAF110 06 41 20 00 00 00 00"),
+            Err(Pid20Error::NoContinuation)
+        );
     }
 }
