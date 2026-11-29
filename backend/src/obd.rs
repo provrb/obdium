@@ -70,7 +70,7 @@ pub enum Error {
     AdapterReadWriteError(String),
     #[error("Adapter reply exceeded the idle read timeout")]
     ReplyIdleTimeout,
-    #[error("Adapter reply exceeded the total receive deadline")]
+    #[error("Adapter transaction exceeded the total deadline")]
     ReplyDeadlineExceeded,
 }
 
@@ -94,6 +94,31 @@ fn map_read_error(error: std::io::Error) -> Error {
     } else {
         Error::AdapterReadWriteError(error.to_string())
     }
+}
+
+fn write_command_with_deadline(
+    mut bytes: &[u8],
+    mut elapsed: impl FnMut() -> Duration,
+    mut write: impl FnMut(&[u8], Duration) -> Result<usize, Error>,
+) -> Result<(), Error> {
+    while !bytes.is_empty() {
+        let remaining = ADAPTER_REPLY_DEADLINE.saturating_sub(elapsed());
+        if remaining.is_zero() {
+            return Err(Error::ReplyDeadlineExceeded);
+        }
+        let result = write(bytes, remaining.min(ADAPTER_IDLE_TIMEOUT));
+        if elapsed() >= ADAPTER_REPLY_DEADLINE {
+            return Err(Error::ReplyDeadlineExceeded);
+        }
+        let written = result?;
+        if written == 0 || written > bytes.len() {
+            return Err(Error::AdapterReadWriteError(
+                "Invalid serial write progress".into(),
+            ));
+        }
+        bytes = &bytes[written..];
+    }
+    Ok(())
 }
 
 /// Read a complete prompt-terminated reply without clearing or discarding input.
@@ -132,8 +157,14 @@ fn read_prompt_with_deadline(
     }
 }
 
-fn read_serial_prompt(port: &mut dyn SerialPort, until: u8) -> Result<String, Error> {
-    let start = Instant::now();
+// The deadline starts before adapter setup, not at the first read. Driver
+// calls may block beyond their configured timeout; reject late completion,
+// but do not claim this synchronous API can preempt a blocked driver.
+fn read_serial_prompt(
+    port: &mut dyn SerialPort,
+    until: u8,
+    start: Instant,
+) -> Result<String, Error> {
     let mut timeout = port.timeout();
     read_prompt_with_deadline(
         until,
@@ -143,6 +174,9 @@ fn read_serial_prompt(port: &mut dyn SerialPort, until: u8) -> Result<String, Er
             if timeout != remaining {
                 port.set_timeout(remaining).map_err(map_serial_error)?;
                 timeout = remaining;
+            }
+            if start.elapsed() >= ADAPTER_REPLY_DEADLINE {
+                return Err(Error::ReplyDeadlineExceeded);
             }
             port.read(buffer).map_err(map_read_error)
         },
@@ -266,6 +300,7 @@ impl Write for DummySerialPort {
 #[derive(Default)]
 pub struct OBD {
     connection: Option<Box<dyn SerialPort>>,
+    transaction_started_at: Option<Instant>,
     elm_version: Option<String>,
     freeze_frame_query: bool,
     protocol: u8,
@@ -343,6 +378,7 @@ impl OBD {
     }
 
     pub fn disconnect(&mut self) {
+        self.transaction_started_at = None;
         self.connection = None;
         self.protocol = 0;
         self.elm_version = None;
@@ -560,8 +596,8 @@ impl OBD {
             return Err(Error::EmptyCommand);
         }
 
-        // We don't need to send a command since we already
-        // know what the respond will be.
+        self.transaction_started_at = None;
+        // Replay has no physical transaction.
         if self.replay_requests {
             return Ok(());
         }
@@ -571,23 +607,53 @@ impl OBD {
             None => return Err(Error::NoConnection),
         };
 
-        let setup = stream
-            .set_timeout(ADAPTER_IDLE_TIMEOUT)
-            .and_then(|()| stream.clear(serialport::ClearBuffer::All));
+        let start = Instant::now();
+        let setup = (|| {
+            stream
+                .set_timeout(ADAPTER_IDLE_TIMEOUT)
+                .map_err(map_serial_error)?;
+            if start.elapsed() >= ADAPTER_REPLY_DEADLINE {
+                return Err(Error::ReplyDeadlineExceeded);
+            }
+            stream
+                .clear(serialport::ClearBuffer::All)
+                .map_err(map_serial_error)?;
+            if start.elapsed() >= ADAPTER_REPLY_DEADLINE {
+                return Err(Error::ReplyDeadlineExceeded);
+            }
+            Ok(())
+        })();
         if let Err(error) = setup {
-            let error = map_serial_error(error);
-            if matches!(&error, Error::NoConnection) {
+            if matches!(&error, Error::NoConnection | Error::ReplyDeadlineExceeded) {
                 self.disconnect();
             }
             return Err(error);
         }
 
         cmd.push(b'\r');
-        if let Err(error) = stream.write_all(&cmd) {
+        let mut timeout = stream.timeout();
+        let result = write_command_with_deadline(
+            &cmd,
+            || start.elapsed(),
+            |bytes, remaining| {
+                if timeout != remaining {
+                    stream.set_timeout(remaining).map_err(map_serial_error)?;
+                    timeout = remaining;
+                }
+                if start.elapsed() >= ADAPTER_REPLY_DEADLINE {
+                    return Err(Error::ReplyDeadlineExceeded);
+                }
+                stream
+                    .write(bytes)
+                    .map_err(|error| Error::AdapterReadWriteError(error.to_string()))
+            },
+        );
+        if let Err(error) = result {
             self.disconnect();
-            return Err(Error::AdapterReadWriteError(error.to_string()));
+            return Err(error);
         }
 
+        self.transaction_started_at = Some(start);
         Ok(())
     }
 
@@ -787,6 +853,10 @@ impl OBD {
     }
 
     pub(crate) fn read_until(&mut self, until: u8) -> Result<String, Error> {
+        let start = self
+            .transaction_started_at
+            .take()
+            .unwrap_or_else(Instant::now);
         if self.replay_requests {
             return Ok(String::new());
         }
@@ -798,7 +868,7 @@ impl OBD {
 
         // The buffer is cleared before sending a command, never after it.
         // A fast adapter may already have returned the entire reply.
-        let response = match read_serial_prompt(port.as_mut(), until) {
+        let response = match read_serial_prompt(port.as_mut(), until, start) {
             Ok(response) => response,
             Err(error) => {
                 // Without a validated prompt boundary, the next reply cannot be
@@ -1736,6 +1806,70 @@ mod serial_prompt_tests {
         let state = state.lock().unwrap();
         assert_eq!(state.events, ["timeout", "clear", "write"]);
         assert!(state.written.is_empty());
+    }
+
+    #[test]
+    fn partial_writes_share_the_original_deadline() {
+        use std::cell::Cell;
+        let elapsed = Cell::new(ADAPTER_REPLY_DEADLINE - Duration::from_millis(1200));
+        let calls = Cell::new(0);
+        let result = write_command_with_deadline(
+            b"ATI\r",
+            || elapsed.get(),
+            |bytes, timeout| {
+                calls.set(calls.get() + 1);
+                match calls.get() {
+                    1 => {
+                        assert_eq!(bytes, b"ATI\r");
+                        assert_eq!(timeout, ADAPTER_IDLE_TIMEOUT);
+                        elapsed.set(elapsed.get() + Duration::from_millis(1000));
+                        Ok(2)
+                    }
+                    2 => {
+                        assert_eq!(bytes, b"I\r");
+                        assert_eq!(timeout, Duration::from_millis(200));
+                        elapsed.set(ADAPTER_REPLY_DEADLINE);
+                        Ok(bytes.len())
+                    }
+                    _ => panic!("unexpected extra write"),
+                }
+            },
+        );
+        assert!(matches!(result, Err(Error::ReplyDeadlineExceeded)));
+        assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn zero_write_progress_is_an_error_and_is_not_retried() {
+        let mut writes = 0;
+        let result = write_command_with_deadline(
+            b"ATI\r",
+            || Duration::ZERO,
+            |_, _| {
+                writes += 1;
+                Ok(0)
+            },
+        );
+        assert!(matches!(result, Err(Error::AdapterReadWriteError(_))));
+        assert_eq!(writes, 1);
+    }
+
+    #[test]
+    fn read_after_transaction_expiration_never_touches_queued_reply() {
+        let (mut obd, state) = fixture_obd(FixtureState::default());
+        obd.send_command(&mut Command::new_at(b"ATI")).unwrap();
+        assert!(obd.transaction_started_at.is_some());
+        obd.transaction_started_at =
+            Some(Instant::now().checked_sub(ADAPTER_REPLY_DEADLINE).unwrap());
+        let reads_before = state.lock().unwrap().reads;
+        assert!(matches!(
+            obd.get_at_response(),
+            Err(Error::ReplyDeadlineExceeded)
+        ));
+        assert!(!obd.is_connected());
+        assert!(obd.transaction_started_at.is_none());
+        assert_eq!(state.lock().unwrap().reads, reads_before);
+        assert_eq!(state.lock().unwrap().written, b"ATI\r");
     }
 
     #[test]
