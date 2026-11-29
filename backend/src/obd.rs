@@ -1954,7 +1954,12 @@ mod serial_prompt_tests {
         for (selection, report, frame, source) in [
             (0, "A6", "7E8 06 41 00 80 00 00 01", EcuSource::Can11(0x7E8)),
             (8, "8", "7E8 06 41 00 80 00 00 01", EcuSource::Can11(0x7E8)),
-            (3, "3", "48 6B 10 41 00 80 00 00 01 85", EcuSource::Legacy(0x10)),
+            (
+                3,
+                "3",
+                "48 6B 10 41 00 80 00 00 01 85",
+                EcuSource::Legacy(0x10),
+            ),
         ] {
             let (mut obd, state) = fixture_obd(FixtureState {
                 scripted_replies: VecDeque::from([
