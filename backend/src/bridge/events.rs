@@ -8,7 +8,7 @@ use super::{
     ConnectPaylod, ConnectionStatus, Dtc, Setting, VehicleInfo, VehicleInfoExtended, ACTIVE_OBD,
 };
 use crate::bridge::{
-    unlisten_events, CustomPid, CUSTOM_PIDS_TRACKED, READINESS_TESTS_LISTENER,
+    retire_if_current, unlisten_events, CustomPid, CUSTOM_PIDS_TRACKED, READINESS_TESTS_LISTENER,
     USER_COMMAND_LISTENER,
 };
 use crate::{connect_obd, track_data, OBD};
@@ -240,16 +240,31 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
             spawn(async move {
                 loop {
                     sleep(Duration::from_secs(1)).await;
-                    let obd = obd_clone.lock().unwrap();
+                    let Ok(obd) = obd_clone.lock() else {
+                        break;
+                    };
+                    // Existing lock order: session OBD, then active slot. A
+                    // superseded watcher must never retire a replacement.
+                    let Ok(mut active) = ACTIVE_OBD.lock() else {
+                        break;
+                    };
+                    if !active
+                        .as_ref()
+                        .is_some_and(|current| Arc::ptr_eq(current, &obd_clone))
+                    {
+                        break;
+                    }
                     if !obd.is_connected() {
-                        do_send_connection_status(
-                            &window_arc_clone,
-                            &obd,
-                            "Connection dropped".to_string(),
-                            false,
-                        );
-                        let mut active = ACTIVE_OBD.lock().unwrap();
-                        *active = None;
+                        // Keep the active slot locked through notification so
+                        // replacement cannot install between check and emit.
+                        if retire_if_current(&mut active, &obd_clone) {
+                            do_send_connection_status(
+                                &window_arc_clone,
+                                &obd,
+                                "Connection dropped".to_string(),
+                                false,
+                            );
+                        }
                         break;
                     }
                 }
