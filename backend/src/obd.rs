@@ -181,6 +181,15 @@ pub struct OBD {
 }
 
 impl OBD {
+    /// Test hook: an `OBD` that talks to the given (fake) serial port.
+    #[cfg(test)]
+    pub(crate) fn with_port(port: Box<dyn SerialPort>) -> Self {
+        Self {
+            connection: Some(port),
+            ..Self::new()
+        }
+    }
+
     pub fn new() -> Self {
         Self {
             requests_path: "./data/requests.json".to_string(),

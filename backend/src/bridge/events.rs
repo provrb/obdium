@@ -343,17 +343,23 @@ pub fn listen_send_dtcs(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
         let mut obd = obd_arc.lock().unwrap();
         std::thread::sleep(Duration::from_secs(1));
 
-        let codes = [obd.get_trouble_codes(), obd.get_permanant_trouble_codes()].concat();
-        println!("codes: {:?}", codes);
+        let groups = [
+            ("STORED", obd.get_trouble_codes()),
+            ("PENDING", obd.get_pending_trouble_codes()),
+            ("PERMANENT", obd.get_permanant_trouble_codes()),
+        ];
+        println!("codes: {:?}", groups);
 
         // create serializable DTC struct from TroubleCode struct
-        let serialized: Vec<Dtc> = codes
+        let serialized: Vec<Dtc> = groups
             .into_iter()
-            .map(|dtc| Dtc {
+            .flat_map(|(status, codes)| codes.into_iter().map(move |dtc| (status, dtc)))
+            .map(|(status, dtc)| Dtc {
                 name: dtc.dtc,
                 category: dtc.category.system_letter().to_string(),
                 description: dtc.description,
                 permanant: dtc.permanant,
+                status: status.to_string(),
                 location: dtc.category.as_str().to_string(),
             })
             .collect();
