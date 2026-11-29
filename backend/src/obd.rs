@@ -43,6 +43,8 @@ pub enum Error {
     ConnectionFailed,
     #[error("Attempted to perform a read/write action via serial connection, but no serial connection to adapter is active")]
     NoConnection,
+    #[error("Adapter could not establish a compatible vehicle protocol")]
+    VehicleProtocolUnavailable,
 
     #[error("Failed to initialize connection via adapter sending command: {0}")]
     InitFailedSendingCommand(String),
@@ -807,8 +809,9 @@ impl OBD {
         };
 
         if response.contains("UNABLE TO CONNECT") {
-            println!("unable to connect");
-            Err(Error::NoConnection)
+            // A complete prompt proves the adapter replied, not that the vehicle did.
+            // Keep the synchronized serial transport available for explicit follow-up.
+            Err(Error::VehicleProtocolUnavailable)
         } else {
             Ok(response)
         }
@@ -1777,6 +1780,36 @@ mod serial_prompt_tests {
         assert!(matches!(obd.get_at_response(), Err(Error::InvalidResponse)));
         assert!(!obd.is_connected());
         assert_eq!(state.lock().unwrap().written, b"ATI\r");
+    }
+
+    #[test]
+    fn vehicle_protocol_unavailable_is_not_a_serial_disconnect() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            scripted_replies: VecDeque::from([
+                b"SEARCHING...\rUNABLE TO CONNECT\r>".to_vec(),
+                b"ELM327 v1.5\r>".to_vec(),
+            ]),
+            ..Default::default()
+        });
+        obd.send_command(&mut Command::new_pid(b"0100")).unwrap();
+        assert!(matches!(
+            obd.get_pid_response(),
+            Err(Error::VehicleProtocolUnavailable)
+        ));
+        assert!(obd.is_connected());
+        {
+            let state = state.lock().unwrap();
+            assert_eq!(state.written, b"0100\r");
+            assert!(state.pending.is_empty());
+        }
+        // Only an explicit, subsequent adapter request is performed.
+        obd.send_command(&mut Command::new_at(b"ATI")).unwrap();
+        assert_eq!(
+            obd.get_at_response().unwrap().formatted_response.as_deref(),
+            Some("ELM327 v1.5")
+        );
+        assert!(obd.is_connected());
+        assert_eq!(state.lock().unwrap().written, b"0100\rATI\r");
     }
 
     #[test]
