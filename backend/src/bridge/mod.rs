@@ -10,6 +10,20 @@ use std::{
 use tauri::{EventId, Listener, WebviewWindow};
 
 pub static ACTIVE_OBD: Lazy<Mutex<Option<Arc<Mutex<OBD>>>>> = Lazy::new(|| Mutex::new(None));
+/// Retire only the owner of the active slot, never an equal-valued replacement.
+/// The caller must hold the slot lock through any associated publication.
+pub(super) fn retire_if_current<T>(slot: &mut Option<Arc<T>>, expected: &Arc<T>) -> bool {
+    if slot
+        .as_ref()
+        .is_some_and(|current| Arc::ptr_eq(current, expected))
+    {
+        *slot = None;
+        true
+    } else {
+        false
+    }
+}
+
 pub static USER_COMMAND_LISTENER: Lazy<Mutex<Option<EventId>>> = Lazy::new(|| Mutex::new(None));
 pub static READINESS_TESTS_LISTENER: Lazy<Mutex<Option<EventId>>> = Lazy::new(|| Mutex::new(None));
 
@@ -151,4 +165,52 @@ struct Dtc {
     name: String,
     permanant: bool,
     location: String,
+}
+
+#[cfg(test)]
+mod session_ownership_tests {
+    use super::retire_if_current;
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn superseded_watcher_cannot_retire_a_replacement() {
+        let old = Arc::new(Mutex::new(42));
+        let replacement = Arc::new(Mutex::new(42));
+        let mut slot = Some(Arc::clone(&replacement));
+        assert!(!retire_if_current(&mut slot, &old));
+        assert!(slot
+            .as_ref()
+            .is_some_and(|active| Arc::ptr_eq(active, &replacement)));
+    }
+
+    #[test]
+    fn current_owner_can_retire_exactly_once() {
+        let current = Arc::new(Mutex::new(42));
+        let mut slot = Some(Arc::clone(&current));
+        assert!(retire_if_current(&mut slot, &current));
+        assert!(slot.is_none());
+        assert!(!retire_if_current(&mut slot, &current));
+    }
+
+    #[test]
+    fn delayed_watcher_after_replacement_cannot_clear_active_slot() {
+        let old = Arc::new(Mutex::new(1));
+        let replacement = Arc::new(Mutex::new(2));
+        let slot = Arc::new(Mutex::new(Some(Arc::clone(&old))));
+        let (resume, wait) = std::sync::mpsc::channel();
+        let worker_slot = Arc::clone(&slot);
+        let watcher = std::thread::spawn(move || {
+            wait.recv().unwrap();
+            let mut slot = worker_slot.lock().unwrap();
+            retire_if_current(&mut slot, &old)
+        });
+        *slot.lock().unwrap() = Some(Arc::clone(&replacement));
+        resume.send(()).unwrap();
+        assert!(!watcher.join().unwrap());
+        assert!(slot
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|active| Arc::ptr_eq(active, &replacement)));
+    }
 }
