@@ -5,9 +5,23 @@ on:
     paths:
       - 'experiments/core-probe/**'
       - 'backend/src/**'
+      - 'backend/Cargo.*'
       - '.github/workflows/core-probe.yml'
       - 'scripts/check-native-deps.sh'
       - 'scripts/tests/test-native-deps.sh'
+      - 'scripts/check-core-manifest.sh'
+      - 'scripts/tests/test-core-manifest.sh'
+  push:
+    branches: [main]
+    paths:
+      - 'experiments/core-probe/**'
+      - 'backend/src/**'
+      - 'backend/Cargo.*'
+      - '.github/workflows/core-probe.yml'
+      - 'scripts/check-native-deps.sh'
+      - 'scripts/tests/test-native-deps.sh'
+      - 'scripts/check-core-manifest.sh'
+      - 'scripts/tests/test-core-manifest.sh'
   workflow_dispatch:
 
 permissions:
@@ -34,6 +48,14 @@ jobs:
       - name: Fast format check
         id: fmt
         run: cargo fmt --all -- --check
+      - name: Compare actual core and desktop dependency declarations
+        working-directory: .
+        shell: bash
+        run: |
+          bash scripts/tests/test-core-manifest.sh
+          cargo metadata --manifest-path backend/Cargo.toml --locked --format-version 1 --no-deps > "$RUNNER_TEMP/desktop-metadata.json"
+          cargo metadata --manifest-path experiments/core-probe/Cargo.toml --locked --format-version 1 --no-deps > "$RUNNER_TEMP/core-metadata.json"
+          bash scripts/check-core-manifest.sh "$RUNNER_TEMP/desktop-metadata.json" "$RUNNER_TEMP/core-metadata.json"
       - name: Capture official format patch
         id: capture
         if: failure() && steps.fmt.outcome == 'failure'
