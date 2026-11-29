@@ -291,9 +291,9 @@ listen("update-dtcs", (event) => {
   dtcList.innerHTML = ``;
 
   for (const troubleCode of dtcs) {
-    const description = troubleCode.permanant
-      ? troubleCode.description + " [PERMANANT CODE]"
-      : troubleCode.description + " [PENDING CODE]";
+    const status =
+      troubleCode.status || (troubleCode.permanant ? "PERMANENT" : "STORED");
+    const description = `${troubleCode.description} [${status} CODE]`;
 
     let dtcRow = document.createElement("div");
     dtcRow.className = "info-row";
