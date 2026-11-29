@@ -2,7 +2,7 @@
 //! These are reported capabilities, not proof that subsequent readings succeed.
 
 use crate::isotp::{parse_elm_classic_can_reply, CanId};
-use crate::protocol::{ObdProtocol, ProtocolEvidence};
+use crate::protocol::{parse_legacy_bitmap_replies, ObdProtocol, ProtocolEvidence};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EcuSource {
@@ -236,22 +236,48 @@ fn decode_range(
     Ok(result)
 }
 
-/// Sequential offline CAN capability collection. Only the caller can establish
-/// that collected replies belong to the same live session and transaction.
+fn decode_legacy_range(
+    protocol: ObdProtocol,
+    base: u8,
+    expected: &[EcuSource],
+    raw: &str,
+) -> Result<Vec<EcuPidRange>, PidRangeError> {
+    if expected.is_empty() {
+        return Err(PidRangeError::NoContinuation);
+    }
+    let probes = parse_legacy_bitmap_replies(protocol, base, raw)
+        .map_err(|_| PidRangeError::InvalidReply)?;
+    let mut result = Vec::new();
+    for probe in probes {
+        let source = EcuSource::Legacy(probe.source);
+        if !expected.contains(&source) {
+            return Err(PidRangeError::UnexpectedSource);
+        }
+        result.push(EcuPidRange {
+            source,
+            base,
+            bitmap: probe.bitmap,
+        });
+    }
+    if result.len() != expected.len() {
+        return Err(PidRangeError::MissingSource);
+    }
+    Ok(result)
+}
+
+/// Sequential offline capability collection for CAN and the five legacy
+/// protocols. Caller must establish same-session transaction provenance.
 /// No transport I/O, automatic polling, or reuse across sessions.
 #[derive(Debug)]
-pub struct CanPidInventory {
+pub struct PidInventory {
     initial: Pid00Inventory,
     ranges: Vec<Vec<EcuPidRange>>,
     next_base: Option<u8>,
     expected: Vec<EcuSource>,
 }
 
-impl CanPidInventory {
-    pub fn new(initial: Pid00Inventory) -> Result<Self, PidRangeError> {
-        if initial.protocol().can_parameters().is_none() {
-            return Err(PidRangeError::UnsupportedProtocol);
-        }
+impl PidInventory {
+    pub fn new(initial: Pid00Inventory) -> Self {
         let expected: Vec<_> = initial
             .ecus()
             .iter()
@@ -259,12 +285,12 @@ impl CanPidInventory {
             .map(EcuPid00::source)
             .collect();
         let next_base = (!expected.is_empty()).then_some(0x20);
-        Ok(Self {
+        Self {
             initial,
             ranges: Vec::new(),
             next_base,
             expected,
-        })
+        }
     }
 
     /// Next permitted discovery PID, not an instruction to dispatch it.
@@ -279,7 +305,12 @@ impl CanPidInventory {
     /// On any failure, leave the existing evidence and next range unchanged.
     pub fn append_reply(&mut self, raw: &str) -> Result<(), PidRangeError> {
         let base = self.next_base.ok_or(PidRangeError::NoContinuation)?;
-        let replies = decode_range(base, &self.expected, raw)?;
+        let protocol = self.initial.protocol();
+        let replies = if protocol.can_parameters().is_some() {
+            decode_range(base, &self.expected, raw)?
+        } else {
+            decode_legacy_range(protocol, base, &self.expected, raw)?
+        };
         let expected: Vec<_> = replies
             .iter()
             .filter(|ecu| ecu.reports_next_bitmap())
@@ -315,6 +346,35 @@ impl CanPidInventory {
             .map(|ecu| ecu.support(pid))
             .find(|support| *support != PidSupport::Unknown)
             .unwrap_or(PidSupport::Unknown)
+    }
+}
+
+/// Preserve the existing CAN-only API and its rejection of legacy protocols.
+#[derive(Debug)]
+pub struct CanPidInventory(PidInventory);
+
+impl CanPidInventory {
+    pub fn new(initial: Pid00Inventory) -> Result<Self, PidRangeError> {
+        if initial.protocol().can_parameters().is_none() {
+            return Err(PidRangeError::UnsupportedProtocol);
+        }
+        Ok(Self(PidInventory::new(initial)))
+    }
+
+    pub fn next_base(&self) -> Option<u8> {
+        self.0.next_base()
+    }
+
+    pub fn expected_sources(&self) -> &[EcuSource] {
+        self.0.expected_sources()
+    }
+
+    pub fn append_reply(&mut self, raw: &str) -> Result<(), PidRangeError> {
+        self.0.append_reply(raw)
+    }
+
+    pub fn support(&self, source: EcuSource, pid: u8) -> PidSupport {
+        self.0.support(source, pid)
     }
 }
 
@@ -564,5 +624,114 @@ mod tests {
             Err(PidRangeError::MissingSource)
         );
         assert_eq!(inventory.expected_sources().len(), 2);
+    }
+
+    #[test]
+    fn legacy_continuation_chain_covers_all_five_protocols() {
+        for (id, initial, first, second) in [
+            (
+                1,
+                "41 6B 10 41 00 00 00 00 01 81",
+                "41 6B 10 41 20 80 00 00 01 75",
+                "41 6B 10 41 40 40 00 00 00 97",
+            ),
+            (
+                2,
+                "48 6B 10 41 00 00 00 00 01 EB",
+                "48 6B 10 41 20 80 00 00 01 1F",
+                "48 6B 10 41 40 40 00 00 00 FD",
+            ),
+            (
+                3,
+                "48 6B 10 41 00 00 00 00 01 05",
+                "48 6B 10 41 20 80 00 00 01 A5",
+                "48 6B 10 41 40 40 00 00 00 84",
+            ),
+            (
+                4,
+                "86 F1 10 41 00 00 00 00 01 C9",
+                "86 F1 10 41 20 80 00 00 01 69",
+                "86 F1 10 41 40 40 00 00 00 48",
+            ),
+            (
+                5,
+                "86 F1 10 41 00 00 00 00 01 C9",
+                "86 F1 10 41 20 80 00 00 01 69",
+                "86 F1 10 41 40 40 00 00 00 48",
+            ),
+        ] {
+            let report = parse_reported_protocol(&format!("A{id}")).unwrap();
+            let evidence = confirm_automatic_probe(report, initial).unwrap();
+            let mut inventory = PidInventory::new(Pid00Inventory::from_probe(evidence));
+            let source = EcuSource::Legacy(0x10);
+            assert_eq!(inventory.next_base(), Some(0x20));
+            inventory.append_reply(first).unwrap();
+            assert_eq!(
+                inventory.support(source, 0x21),
+                PidSupport::ReportedSupported
+            );
+            assert_eq!(inventory.next_base(), Some(0x40));
+            inventory.append_reply(second).unwrap();
+            assert_eq!(
+                inventory.support(source, 0x42),
+                PidSupport::ReportedSupported
+            );
+            assert_eq!(
+                inventory.support(source, 0x41),
+                PidSupport::ReportedUnsupported
+            );
+            assert_eq!(inventory.support(source, 0x61), PidSupport::Unknown);
+            assert_eq!(inventory.next_base(), None);
+        }
+    }
+
+    #[test]
+    fn legacy_continuations_reject_invalid_batches_without_losing_evidence() {
+        let report = parse_reported_protocol("A3").unwrap();
+        let raw = "48 6B 10 41 00 00 00 00 01 05\r48 6B 11 41 00 00 00 00 01 06";
+        let initial = Pid00Inventory::from_probe(confirm_automatic_probe(report, raw).unwrap());
+        let mut inventory = PidInventory::new(initial);
+        let source = EcuSource::Legacy(0x10);
+        for (raw, error) in [
+            (
+                "48 6B 10 41 20 80 00 00 01 A5",
+                PidRangeError::MissingSource,
+            ),
+            ("48 6B 10 41 40 40 00 00 00 84", PidRangeError::InvalidReply),
+            (
+                "48 6B 12 41 20 00 00 00 00 26",
+                PidRangeError::UnexpectedSource,
+            ),
+            (
+                "48 6B 10 41 20 80 00 00 01 A5\r48 6B 10 41 20 80 00 00 01 A5",
+                PidRangeError::InvalidReply,
+            ),
+            ("48 6B 10 41 20 80 00 00 01 00", PidRangeError::InvalidReply),
+        ] {
+            assert_eq!(inventory.append_reply(raw), Err(error));
+            assert_eq!(inventory.next_base(), Some(0x20));
+            assert_eq!(inventory.support(source, 0x21), PidSupport::Unknown);
+        }
+        let raw = "48 6B 10 41 20 80 00 00 01 A5\r48 6B 11 41 20 40 00 00 00 65";
+        inventory.append_reply(raw).unwrap();
+        assert_eq!(inventory.expected_sources(), &[source]);
+        inventory
+            .append_reply("48 6B 10 41 40 40 00 00 00 84")
+            .unwrap();
+        assert_eq!(
+            inventory.support(EcuSource::Legacy(0x11), 0x42),
+            PidSupport::Unknown
+        );
+    }
+
+    #[test]
+    fn legacy_inventory_keeps_can_only_compatibility_guard() {
+        let report = parse_reported_protocol("A3").unwrap();
+        let initial = "48 6B 10 41 00 00 00 00 01 05";
+        let evidence = confirm_automatic_probe(report, initial).unwrap();
+        assert!(matches!(
+            CanPidInventory::new(Pid00Inventory::from_probe(evidence)),
+            Err(PidRangeError::UnsupportedProtocol)
+        ));
     }
 }
