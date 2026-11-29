@@ -870,6 +870,12 @@ impl OBD {
     }
 
     pub(crate) fn read_iso_tp_response(&mut self) -> Vec<String> {
+        // Compatibility for the legacy DTC callers until #20 migrates them to
+        // checked per-ECU diagnostic results. Do not use for new read paths.
+        self.read_iso_tp_response_checked().unwrap_or_default()
+    }
+
+    fn read_iso_tp_response_checked(&mut self) -> Result<Vec<String>, Error> {
         // Reference table.
         // Example response that may have multiple frames:
         // (PID 0902 response):
@@ -891,8 +897,11 @@ impl OBD {
         let mut payload = Vec::new();
 
         // Parsing
-        let mut response = self.read_until(b'>').unwrap_or_default();
+        let mut response = self.read_until(b'>')?;
         response = response.replace("SEARCHING...", "");
+        if response.trim() == "NO DATA" {
+            return Err(Error::NoData);
+        }
 
         let ecu_names = OBD::extract_ecu_names(&response);
         OBD::strip_ecu_names(&mut response, ecu_names.as_slice());
@@ -904,17 +913,12 @@ impl OBD {
 
         // Parse each stack frame
 
-        println!("stack frames: {stack_frames:?}");
-        println!();
         for frame in stack_frames {
             let clean = frame.trim();
             let bytes: Vec<&str> = clean.split_whitespace().collect();
             if bytes.len() < 2 {
                 continue;
             }
-            println!("Frame: {frame:?}");
-            println!("Clean: {clean}");
-            println!("Bytes: {bytes:?}");
 
             let pci = match u8::from_str_radix(bytes[0], 16) {
                 Ok(b) => b,
@@ -942,32 +946,35 @@ impl OBD {
                 _ => {}
             }
         }
-        payload
+        Ok(payload)
     }
 
+    /// Compatibility wrapper. Use get_vin_checked to distinguish diagnostic failures.
     pub fn get_vin(&mut self) -> Option<VIN> {
-        match self.send_command(&mut Command::new_pid(b"0902")) {
-            Ok(()) => (),
-            Err(_) => return None,
-        }
+        self.get_vin_checked().ok()
+    }
 
-        // Convert hex payload to ASCII string
+    /// Preserve transport errors and reject invalid VIN bytes without panicking.
+    /// Full per-ECU ISO-TP reassembly validation is tracked separately.
+    pub fn get_vin_checked(&mut self) -> Result<VIN, Error> {
+        self.send_command(&mut Command::new_pid(b"0902"))?;
+        let payload = self.read_iso_tp_response_checked()?;
+
         let mut vin = String::new();
-        for byte in self.read_iso_tp_response().iter().skip(1) {
-            vin.push(
-                u8::from_str_radix(byte, 16)
-                    .map(|s| s as char)
-                    .expect("call to u8::from_str_radix failed on str '{byte}'"),
-            );
+        for byte in payload.iter().skip(1) {
+            if byte.len() != 2 {
+                return Err(Error::InvalidResponse);
+            }
+            let value = u8::from_str_radix(byte, 16).map_err(|_| Error::InvalidResponse)?;
+            if !(value.is_ascii_digit()
+                || (value.is_ascii_uppercase() && !matches!(value, b'I' | b'O' | b'Q')))
+            {
+                return Err(Error::InvalidResponse);
+            }
+            vin.push(char::from(value));
         }
 
-        match VIN::new(&vin) {
-            Ok(vin) => Some(vin),
-            Err(err) => {
-                println!("error when getting vin {vin}. {err}");
-                None
-            }
-        }
+        VIN::new(vin).map_err(|_| Error::InvalidResponse)
     }
 
     pub(crate) fn format_response(response: &str) -> String {
@@ -1687,6 +1694,60 @@ mod serial_prompt_tests {
         obd.send_command(&mut Command::new_at(b"ATI")).unwrap();
         assert!(obd.get_at_response().is_ok());
         assert_eq!(state.lock().unwrap().written, b"010C\rATI\r");
+    }
+
+    #[test]
+    fn checked_vin_preserves_transport_and_no_data_errors() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            reply_override: Some(b"NO DATA\r>".to_vec()),
+            ..Default::default()
+        });
+        assert!(matches!(obd.get_vin_checked(), Err(Error::NoData)));
+        assert!(obd.is_connected());
+        state.lock().unwrap().reply_override = Some(b"PARTIAL".to_vec());
+        assert!(matches!(
+            obd.get_vin_checked(),
+            Err(Error::ReplyIdleTimeout)
+        ));
+        assert!(!obd.is_connected());
+        assert!(matches!(obd.get_vin_checked(), Err(Error::NoConnection)));
+        assert_eq!(state.lock().unwrap().written, b"0902\r0902\r");
+    }
+
+    #[test]
+    fn checked_vin_rejects_non_hex_payload_without_panic() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            reply_override: Some(b"7E8 10 14 49 02 01 GG 42 43\r7E8 21 44 45 46 47 48 4A 4B\r7E8 22 4C 4D 4E 50 52 53 54\r>".to_vec()),
+            ..Default::default()
+        });
+        assert!(matches!(obd.get_vin_checked(), Err(Error::InvalidResponse)));
+        assert!(obd.is_connected());
+        assert_eq!(state.lock().unwrap().written, b"0902\r");
+    }
+
+    #[test]
+    fn checked_vin_rejects_forbidden_ascii_with_valid_hex() {
+        let reply = b"7E8 10 14 49 02 01 49 42 43\r7E8 21 44 45 46 47 48 4A 4B\r7E8 22 4C 4D 4E 50 52 53 54\r>";
+        let (mut obd, state) = fixture_obd(FixtureState {
+            reply_override: Some(reply.to_vec()),
+            ..Default::default()
+        });
+        assert!(matches!(obd.get_vin_checked(), Err(Error::InvalidResponse)));
+        assert!(obd.is_connected());
+        assert_eq!(state.lock().unwrap().written, b"0902\r");
+    }
+
+    #[test]
+    fn checked_vin_accepts_complete_synthetic_ascii_payload() {
+        let reply = b"7E8 10 14 49 02 01 41 42 43\r7E8 21 44 45 46 47 48 4A 4B\r7E8 22 4C 4D 4E 50 52 53 54\r>";
+        let (mut obd, state) = fixture_obd(FixtureState {
+            reply_override: Some(reply.to_vec()),
+            ..Default::default()
+        });
+        let vin = obd.get_vin_checked().unwrap();
+        assert_eq!(vin.get_vin(), "ABCDEFGHJKLMNPRST");
+        assert!(obd.is_connected());
+        assert_eq!(state.lock().unwrap().written, b"0902\r");
     }
 
     #[test]
