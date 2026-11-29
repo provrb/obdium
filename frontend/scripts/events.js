@@ -9,6 +9,7 @@ import {
   resumeGraphTracking,
 } from "./features.js";
 import { runConnectionQueries } from "./connection-lifecycle.mjs";
+import { replaceReadinessSnapshot, readinessLabels } from "./readiness-state.mjs";
 import {
   saveConnectionConfig,
   updateUnitConversionDropdowns,
@@ -151,6 +152,8 @@ listen("connection-status", async (event) => {
       "CONNECTED THROUGH SERIAL PORT " + serialPort.toUpperCase();
     connectionIcon.src = "/assets/icons/connected.png";
     window.connected = true;
+    replaceReadinessSnapshot([]);
+    document.getElementById("readiness-tests-list").replaceChildren();
     const generation = ++connectionGeneration;
     resumeGraphTracking();
 
@@ -212,6 +215,8 @@ listen("connection-status", async (event) => {
     status.textContent = "NO CONNECTION ESTABLISHED";
     connectionIcon.src = "/assets/icons/not-connected.png";
     window.connected = false;
+    replaceReadinessSnapshot([]);
+    document.getElementById("readiness-tests-list").replaceChildren();
     connectionGeneration++;
     stopGraphTracking();
     recordResponses.disabled = true;
@@ -388,24 +393,30 @@ listen("update-serial-ports", (event) => {
 
 const readinessTests = document.getElementById("readiness-tests-list");
 listen("update-readiness-tests", (event) => {
-  readinessTests.innerHTML = ``;
+  if (!window.connected) return;
+  const tests = replaceReadinessSnapshot(event?.payload);
+  readinessTests.replaceChildren();
 
-  addNotification("READINESS TESTS", "Updated I/M readiness test information.");
-
-  const tests = event.payload;
   for (const test of tests) {
     const testRow = document.createElement("div");
     testRow.className = "info-row";
-    testRow.style = "justify-content: space-between;";
+    testRow.style.justifyContent = "space-between";
+    // Keep markup constant; diagnostic text is untrusted data.
     testRow.innerHTML = `
-<div class="name" id="test-name" style="flex: 2; font-weight: 700; color: #f7f3ff;">TEST: ${test.name}</div>
-    <div class="name" id="test-availability" style="flex: 1; font-size: 0.97rem; font-weight: 500; text-transform: uppercase; color: #d4dadf;">${test.available ? "COMPLETE" : "NOT COMPLETE"}</div>
-      <div class="name" id="test-completeness" style="flex: 1; font-size: 0.97rem; font-weight: 500; text-transform: uppercase; color: #d4dadf;">${test.complete ? "READY" : "NOT READY"}</div>
-
+      <div class="name" id="test-name" style="flex: 2; font-weight: 700; color: #f7f3ff;"></div>
+      <div class="name" id="test-availability" style="flex: 1; font-size: 0.97rem; font-weight: 500; text-transform: uppercase; color: #d4dadf;"></div>
+      <div class="name" id="test-completeness" style="flex: 1; font-size: 0.97rem; font-weight: 500; text-transform: uppercase; color: #d4dadf;"></div>
     `;
-
+    const labels = readinessLabels(test);
+    testRow.querySelector("#test-name").textContent = "TEST: " + test.name;
+    testRow.querySelector("#test-availability").textContent = labels.availability;
+    testRow.querySelector("#test-completeness").textContent = labels.completeness;
     readinessTests.appendChild(testRow);
   }
+
+  addNotification("READINESS TESTS", tests.length
+    ? "Updated I/M readiness test information."
+    : "Readiness information is unavailable.");
 });
 
 listen("update-command-output", (event) => {

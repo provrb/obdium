@@ -110,3 +110,5 @@ jobs:
         run: node --test frontend/tests/dtc-clear-safety.test.mjs
       - name: Freeze-frame safety regressions
         run: node --test frontend/tests/freeze-frame-safety.test.mjs
+      - name: Readiness presentation and export regressions
+        run: node --test frontend/tests/readiness-state.test.mjs
