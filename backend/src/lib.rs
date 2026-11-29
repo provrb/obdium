@@ -5,6 +5,7 @@ pub mod isotp;
 pub mod mid;
 pub mod obd;
 mod pid;
+pub mod pid_collection;
 pub mod pid_support;
 pub mod protocol;
 mod replay;

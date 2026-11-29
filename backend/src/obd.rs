@@ -2022,6 +2022,92 @@ mod serial_prompt_tests {
         assert_eq!(state.lock().unwrap().written, b"0100\r");
     }
 
+    #[test]
+    fn collection_uses_real_serial_boundary_for_can_and_legacy() {
+        use crate::pid_support::{EcuSource, PidSupport};
+
+        for (initial, report, continuation, source) in [
+            (
+                "7E8 06 41 00 00 00 00 01\r>",
+                "A6\r>",
+                "7E8 06 41 20 80 00 00 00\r>",
+                EcuSource::Can11(0x7E8),
+            ),
+            (
+                "48 6B 10 41 00 00 00 00 01 05\r>",
+                "A3\r>",
+                "48 6B 10 41 20 80 00 00 00 A4\r>",
+                EcuSource::Legacy(0x10),
+            ),
+        ] {
+            let (mut obd, state) = fixture_obd(FixtureState {
+                scripted_replies: VecDeque::from([
+                    initial.as_bytes().to_vec(),
+                    report.as_bytes().to_vec(),
+                    continuation.as_bytes().to_vec(),
+                    report.as_bytes().to_vec(),
+                ]),
+                ..Default::default()
+            });
+            let inventory = obd.collect_pid_inventory().unwrap();
+            assert_eq!(
+                inventory.support(source, 0x21),
+                PidSupport::ReportedSupported
+            );
+            assert_eq!(inventory.next_base(), None);
+            assert_eq!(
+                state.lock().unwrap().written,
+                b"0100\rAT DPN\r0120\rAT DPN\r"
+            );
+        }
+    }
+
+    #[test]
+    fn collection_rejects_changed_final_adapter_protocol() {
+        use crate::pid_collection::CollectionError;
+
+        let (mut obd, state) = fixture_obd(FixtureState {
+            scripted_replies: VecDeque::from([
+                b"7E8 06 41 00 00 00 00 01\r>".to_vec(),
+                b"A6\r>".to_vec(),
+                b"7E8 06 41 20 80 00 00 00\r>".to_vec(),
+                b"A8\r>".to_vec(),
+            ]),
+            ..Default::default()
+        });
+        assert!(matches!(
+            obd.collect_pid_inventory(),
+            Err(CollectionError::ProtocolChanged)
+        ));
+        assert_eq!(
+            state.lock().unwrap().written,
+            b"0100\rAT DPN\r0120\rAT DPN\r"
+        );
+    }
+
+    #[test]
+    fn collection_stops_after_invalid_serial_continuation() {
+        use crate::pid_collection::CollectionError;
+        use crate::pid_support::PidRangeError;
+
+        let (mut obd, state) = fixture_obd(FixtureState {
+            scripted_replies: VecDeque::from([
+                b"7E8 06 41 00 00 00 00 01\r>".to_vec(),
+                b"A6\r>".to_vec(),
+                b"7E9 06 41 20 80 00 00 01\r>".to_vec(),
+            ]),
+            ..Default::default()
+        });
+        assert!(matches!(
+            obd.collect_pid_inventory(),
+            Err(CollectionError::InvalidRange {
+                base: 0x20,
+                error: PidRangeError::UnexpectedSource,
+            })
+        ));
+        assert_eq!(state.lock().unwrap().written, b"0100\rAT DPN\r0120\r");
+    }
+
     fn pid00_checkpoint_fixture() -> (OBD, Arc<Mutex<FixtureState>>) {
         fixture_obd(FixtureState {
             scripted_replies: VecDeque::from([
