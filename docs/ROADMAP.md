@@ -302,6 +302,32 @@ Paridade Premium integral só pode ser declarada quando todas as linhas de refer
 
 A auditoria foi estática, sobre árvore do repositório, ficheiros selecionados, PRs, issues e runs; não foi uma revisão linha a linha integral nem uma análise de logs de jobs, compilação ou teste físico. O comparativo provém da documentação pública do fornecedor e não de ensaios lado a lado. As prioridades e arquitetura são propostas técnicas a validar. O fork `croquete1/obdium` foi criado pelo proprietário e confirmado com a main inicial no SHA auditado em 25/11/2026. Este documento inaugura o roadmap canónico em `docs/ROADMAP.md`; não implementa correções, não configura CI e não comprova testes físicos. Todos os IDs permanecem abertos até haver evidência.
 
+### Estado consolidado — 29/11/2026
+
+Registo de progresso factual, sem alteração dos critérios, IDs ou regras de governação. Os incrementos abaixo foram integrados e validados após merge; **nenhuma fase completa é declarada DONE**. A revisão/autorizações e os resultados exatos de cada integração estão registados nos respetivos PRs.
+
+| IDs | Incremento integrado | SHA main após merge | CI pós-merge |
+|---|---|---|---|
+| F22.03 | [#49](https://github.com/croquete1/obdium/pull/49) — pacote experimental Rust headless, sem dependências GUI | `6c0ecbb472ee0c438c575404ed15cbc8761f5989` | [46295138664](https://github.com/croquete1/obdium/actions/runs/46295138664) |
+| F01.03 | [#50](https://github.com/croquete1/obdium/pull/50) — verificação da evidência de CI da base | `f88a446b0b085ee509503a702b5061144a1c41cd` | [46297364521](https://github.com/croquete1/obdium/actions/runs/46297364521) |
+| F03.03 | [#51](https://github.com/croquete1/obdium/pull/51) — proprietário do watchdog | `dcb4c89d9732b9c7c71f4705f3a69d6c59048f78` | [46303307019](https://github.com/croquete1/obdium/actions/runs/46303307019) |
+| F03.07 | [#52](https://github.com/croquete1/obdium/pull/52) — inventário inicial por ECU | `b4873cb952c46068a0ea6deb899177fcd530d01c` | [46307336013](https://github.com/croquete1/obdium/actions/runs/46307336013) |
+| F03.07 | [#53](https://github.com/croquete1/obdium/pull/53) — segundo intervalo CAN | `426f364398906e9b61bd4516e4d13c0c99cd1ae0` | [46309689397](https://github.com/croquete1/obdium/actions/runs/46309689397) |
+| F03.07 | [#54](https://github.com/croquete1/obdium/pull/54) — continuação CAN sequencial | `5567b18e064553d91759b2d46e8bf18449b37edb` | [46312274523](https://github.com/croquete1/obdium/actions/runs/46312274523) |
+| F03.07 | [#55](https://github.com/croquete1/obdium/pull/55) — continuação dos cinco protocolos legados | `b2659948f7cc6d7952044011064081319b084531` | [46315884154](https://github.com/croquete1/obdium/actions/runs/46315884154) |
+| F03.03/F03.07 | [#56](https://github.com/croquete1/obdium/pull/56) — checkpoint inicial associado à ligação | `71d3c033a2ab2f9db25c2870fe89c6de2aa952bf` | [46317845311](https://github.com/croquete1/obdium/actions/runs/46317845311) |
+| F03.07 | [#57](https://github.com/croquete1/obdium/pull/57) — aquisição explícita e limitada | `243ce54cba2f3c08a2ee21aaa603b77bfb345e86` | [46320582975](https://github.com/croquete1/obdium/actions/runs/46320582975) |
+
+F03.03/F03.07 **IN_PROGRESS**: descodificação dos formatos testados para nove protocolos, aquisição de leitura explícita e isolamento conservador do checkpoint inicial. Não existe ainda cache persistente por sessão, correlação completa de eventos, integração automática na UI ou validação física. O #57 inclui 151 testes de biblioteca e 3 bridge em Linux (CI pré-merge 46319082582), com matriz Windows/macOS e núcleo independente aprovada. F03.05.12 mantém-se aberto.
+
+F01.03/F22.03 **REVIEW (parcial)**: [#58](https://github.com/croquete1/obdium/pull/58) validou paridade das declarações reais Cargo e controlos positivos/negativos no SHA `affa0412be8cdca647dfa41011c635f52171e0f8`, [CI headless 46320625568](https://github.com/croquete1/obdium/actions/runs/46320625568); validação final/merge pendentes à data deste registo. Não comprova paridade de resolução transitiva ou licenças.
+
+F03.07/F03.05.10 **IN_PROGRESS**: [#59](https://github.com/croquete1/obdium/pull/59) prepara representação por ECU com três estados. No SHA inicial `8199f0db849dd2638bdc2c99ddd2c2c4baa02e5d`, 154 testes de biblioteca + 3 bridge passaram em Linux, mas Rustfmt falhou; a correção exige CI novo. Não há ligação à UI nem aceitação física.
+
+F01.06/BUG-017 **BLOCKED (aceitação)**: [#48](https://github.com/croquete1/obdium/pull/48) tem evidência real de seletores e controlos de permissões em Windows/Linux/macOS (matriz [46313587163](https://github.com/croquete1/obdium/actions/runs/46313587163)), bem como regressão simulada de reconexão ([46316055324](https://github.com/croquete1/obdium/actions/runs/46316055324)). Não confundir fixture nativa com ciclo de vida completo da aplicação ou proveniência de eventos do backend; ambos por validar. Não repetir CI por rotina numa branch bloqueada.
+
+F22.01 **BLOCKED (aprovação humana)**: proposta Slint [#14](https://github.com/croquete1/obdium/pull/14) e protótipo [#15](https://github.com/croquete1/obdium/pull/15) continuam separados da aplicação integrada. Sem alteração às regras de arquitetura vigentes. A extração canónica e a aceitação nativa são passos distintos.
+
 ### Progresso verificado — 26/11/2026
 
 - F01.02 / F01.05 — **REVIEW (parcial):** [PR #2](https://github.com/croquete1/obdium/pull/2) consolida o lockfile em `backend/`, atualiza os requisitos e incorpora a resolução real de 486 pacotes produzida por `cargo update` no [run 45792986407](https://github.com/croquete1/obdium/actions/runs/45792986407), artefacto 15103627090. `cargo metadata --locked` passou nesse run; blob Git do lockfile importado: `5d1dfd69726472311c68b0eb90f6f521cdad7753`. Tauri 2.12.7, serialport 4.10.1, SQLite 0.37.4, Tokio 1.54.1 e plugins atualizados. Dependabot semanal preparado, ainda não confirmado ativo. Faltam compilação/testes no HEAD final, auditoria de licenças/vulnerabilidades, revisão e migrações incompatíveis (Rand/Evalexpr), além de validação física quando aplicável.
