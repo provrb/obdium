@@ -4,14 +4,16 @@
 use crate::isotp::{parse_elm_classic_can_reply, CanId};
 use crate::protocol::{parse_legacy_bitmap_replies, ObdProtocol, ProtocolEvidence};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+#[serde(tag = "kind", content = "identifier", rename_all = "snake_case")]
 pub enum EcuSource {
     Can11(u16),
     Can29(u32),
     Legacy(u8),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum PidSupport {
     ReportedSupported,
     ReportedUnsupported,
@@ -346,6 +348,63 @@ impl PidInventory {
             .map(|ecu| ecu.support(pid))
             .find(|support| *support != PidSupport::Unknown)
             .unwrap_or(PidSupport::Unknown)
+    }
+}
+
+/// Transport-independent report for a consumer selecting candidate Mode 01 PIDs.
+/// A position is not proof that a PID is standardized or that a sensor works.
+/// Reports are detached evidence; consumers must track their session provenance.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CapabilityReport {
+    reported_protocol: u8,
+    continuation_pending: bool,
+    ecus: Vec<EcuCapabilityReport>,
+}
+
+#[derive(Debug, serde::Serialize)]
+struct EcuCapabilityReport {
+    source: EcuSource,
+    pids: Vec<PidCapability>,
+}
+
+#[derive(Debug, serde::Serialize)]
+struct PidCapability {
+    pid: u8,
+    support: PidSupport,
+}
+
+impl PidInventory {
+    /// Project only requested data positions, excluding discovery bitmap PIDs.
+    /// De-duplicate and sort positions; never combine ECUs or infer unsupported
+    /// from an unqueried range. No I/O or UI side effects.
+    pub fn capability_report(&self, candidates: &[u8]) -> CapabilityReport {
+        let mut selected = [false; 256];
+        for &pid in candidates {
+            if !pid.is_multiple_of(0x20) {
+                selected[usize::from(pid)] = true;
+            }
+        }
+        let mut sources: Vec<_> = self.initial.ecus().iter().map(EcuPid00::source).collect();
+        sources.sort_unstable();
+        let ecus = sources
+            .into_iter()
+            .map(|source| EcuCapabilityReport {
+                source,
+                pids: (1..=u8::MAX)
+                    .filter(|&pid| selected[usize::from(pid)])
+                    .map(|pid| PidCapability {
+                        pid,
+                        support: self.support(source, pid),
+                    })
+                    .collect(),
+            })
+            .collect();
+        CapabilityReport {
+            reported_protocol: self.initial.protocol() as u8,
+            continuation_pending: self.next_base().is_some(),
+            ecus,
+        }
     }
 }
 
@@ -733,5 +792,81 @@ mod tests {
             CanPidInventory::new(Pid00Inventory::from_probe(evidence)),
             Err(PidRangeError::UnsupportedProtocol)
         ));
+    }
+
+    #[test]
+    fn capability_report_preserves_ecu_identity_and_unknown_support() {
+        let report = parse_reported_protocol("A6").unwrap();
+        let evidence = confirm_automatic_probe(
+            report,
+            "7E9 06 41 00 40 00 00 00\r7E8 06 41 00 80 00 00 01",
+        )
+        .unwrap();
+        let mut inventory = PidInventory::new(Pid00Inventory::from_probe(evidence));
+        let candidates = [0x21, 2, 1, 0, 0x20, 1, 0x40];
+        let pending = inventory.capability_report(&candidates);
+        assert!(pending.continuation_pending);
+        assert_eq!(pending.ecus[0].pids[2].support, PidSupport::Unknown);
+        inventory.append_reply("7E8 06 41 20 80 00 00 00").unwrap();
+        let report = serde_json::to_value(inventory.capability_report(&candidates)).unwrap();
+        assert_eq!(
+            report,
+            serde_json::json!({
+                "reportedProtocol": 6,
+                "continuationPending": false,
+                "ecus": [
+                    {
+                        "source": {"kind": "can11", "identifier": 0x7E8},
+                        "pids": [
+                            {"pid": 1, "support": "reported_supported"},
+                            {"pid": 2, "support": "reported_unsupported"},
+                            {"pid": 0x21, "support": "reported_supported"}
+                        ]
+                    },
+                    {
+                        "source": {"kind": "can11", "identifier": 0x7E9},
+                        "pids": [
+                            {"pid": 1, "support": "reported_unsupported"},
+                            {"pid": 2, "support": "reported_supported"},
+                            {"pid": 0x21, "support": "unknown"}
+                        ]
+                    }
+                ]
+            })
+        );
+    }
+
+    #[test]
+    fn capability_report_distinguishes_extended_and_legacy_identifiers() {
+        for (reported, raw, kind, identifier) in [
+            ("A9", "18DAF110 06 41 00 80 00 00 00", "can29", 0x18DAF110),
+            ("A3", "48 6B 10 41 00 80 00 00 00 84", "legacy", 0x10),
+        ] {
+            let evidence = confirm_automatic_probe(parse_reported_protocol(reported).unwrap(), raw)
+                .unwrap();
+            let inventory = PidInventory::new(Pid00Inventory::from_probe(evidence));
+            let report = serde_json::to_value(inventory.capability_report(&[1])).unwrap();
+            assert_eq!(report["ecus"][0]["source"]["kind"], kind);
+            assert_eq!(report["ecus"][0]["source"]["identifier"], identifier);
+        }
+    }
+
+    #[test]
+    fn capability_report_excludes_discovery_positions_and_deduplicates() {
+        let evidence = confirm_automatic_probe(
+            parse_reported_protocol("A6").unwrap(),
+            "7E8 06 41 00 FF FF FF FF",
+        )
+        .unwrap();
+        let inventory = PidInventory::new(Pid00Inventory::from_probe(evidence));
+        let all: Vec<_> = (0..=u8::MAX).chain(0..=u8::MAX).collect();
+        let report = inventory.capability_report(&all);
+        assert_eq!(report.ecus[0].pids.len(), 248);
+        assert_eq!(report.ecus[0].pids[0].pid, 1);
+        assert_eq!(report.ecus[0].pids[247].pid, 0xFF);
+        assert!(report.ecus[0]
+            .pids
+            .iter()
+            .all(|entry| !entry.pid.is_multiple_of(0x20)));
     }
 }
