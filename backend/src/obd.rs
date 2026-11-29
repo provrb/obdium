@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use thiserror::Error;
 
 use crate::cmd::{Command, CommandType};
+use crate::pid_support::Pid00Inventory;
 use crate::protocol::{
     confirm_automatic_probe, confirm_legacy_probe, correlate_can_probes, has_supported_probe_reply,
     parse_can_probes, parse_reported_protocol, validate_selection_ack, CanProbe, LegacyProbe,
@@ -1147,6 +1148,25 @@ impl OBD {
         confirm_automatic_probe(report, &raw).map_err(|_| Error::InvalidResponse)
     }
 
+    /// Explicit read-only capability inventory from the already validated
+    /// protocol probes. No higher-range queries, retries, or cached results.
+    pub fn probe_pid00_inventory(&mut self) -> Result<Pid00Inventory, Error> {
+        let selection = ProtocolSelection::try_from(self.protocol)
+            .map_err(|_| Error::InvalidProtocol(self.protocol))?;
+        let evidence = match selection {
+            ProtocolSelection::Automatic => self.probe_automatic_protocol()?,
+            ProtocolSelection::Manual(protocol) if protocol.can_parameters().is_some() => {
+                let (protocol, probes) = self.probe_can_protocol_evidence()?;
+                ProtocolEvidence::Can(protocol, probes)
+            }
+            ProtocolSelection::Manual(_) => {
+                let (protocol, probes) = self.probe_legacy_protocol()?;
+                ProtocolEvidence::Legacy(protocol, probes)
+            }
+        };
+        Ok(Pid00Inventory::from_probe(evidence))
+    }
+
     /// Requested configuration, not an independently verified ECU protocol.
     pub fn get_protocol_number(&self) -> u8 {
         if self.is_connected() {
@@ -1926,6 +1946,53 @@ mod serial_prompt_tests {
         obd.replay_requests = true;
         assert!(obd.probe_automatic_protocol().is_err());
         assert!(state.lock().unwrap().written.is_empty());
+    }
+
+    #[test]
+    fn pid00_inventory_uses_existing_probe_for_auto_can_and_legacy() {
+        use crate::pid_support::{EcuSource, PidSupport};
+        for (selection, report, frame, source) in [
+            (0, "A6", "7E8 06 41 00 80 00 00 01", EcuSource::Can11(0x7E8)),
+            (8, "8", "7E8 06 41 00 80 00 00 01", EcuSource::Can11(0x7E8)),
+            (
+                3,
+                "3",
+                "48 6B 10 41 00 80 00 00 01 85",
+                EcuSource::Legacy(0x10),
+            ),
+        ] {
+            let (mut obd, state) = fixture_obd(FixtureState {
+                scripted_replies: VecDeque::from([
+                    format!("{frame}\r>").into_bytes(),
+                    format!("{report}\r>").into_bytes(),
+                ]),
+                ..Default::default()
+            });
+            obd.protocol = selection;
+            let inventory = obd.probe_pid00_inventory().unwrap();
+            assert_eq!(inventory.ecus().len(), 1);
+            let ecu = &inventory.ecus()[0];
+            assert_eq!(ecu.source(), source);
+            assert_eq!(ecu.support(1), PidSupport::ReportedSupported);
+            assert_eq!(ecu.support(2), PidSupport::ReportedUnsupported);
+            assert_eq!(ecu.support(0x21), PidSupport::Unknown);
+            assert!(ecu.reports_next_bitmap());
+            assert_eq!(state.lock().unwrap().written, b"0100\rAT DPN\r");
+        }
+    }
+
+    #[test]
+    fn pid00_inventory_does_not_return_evidence_for_replay_or_invalid_reply() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            scripted_replies: VecDeque::from([b"NO DATA\r>".to_vec()]),
+            ..Default::default()
+        });
+        obd.replay_requests = true;
+        assert!(obd.probe_pid00_inventory().is_err());
+        assert!(state.lock().unwrap().written.is_empty());
+        obd.replay_requests = false;
+        assert!(obd.probe_pid00_inventory().is_err());
+        assert_eq!(state.lock().unwrap().written, b"0100\r");
     }
 
     #[test]
