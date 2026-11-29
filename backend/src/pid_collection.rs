@@ -154,9 +154,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             commands,
-            [
-                *b"0120", *b"0140", *b"0160", *b"0180", *b"01A0", *b"01C0", *b"01E0"
-            ]
+            [*b"0120", *b"0140", *b"0160", *b"0180", *b"01A0", *b"01C0", *b"01E0"]
         );
         assert_eq!(inventory.next_base(), None);
     }

@@ -303,6 +303,7 @@ impl Write for DummySerialPort {
 pub struct OBD {
     connection: Option<Box<dyn SerialPort>>,
     transaction_started_at: Option<Instant>,
+    current_pid00: Option<Pid00Inventory>,
     elm_version: Option<String>,
     freeze_frame_query: bool,
     protocol: u8,
@@ -327,6 +328,7 @@ impl OBD {
             return Ok(());
         }
 
+        self.current_pid00 = None;
         self.protocol = 0;
         self.elm_version = None;
         self.freeze_frame_query = false;
@@ -380,6 +382,7 @@ impl OBD {
     }
 
     pub fn disconnect(&mut self) {
+        self.current_pid00 = None;
         self.transaction_started_at = None;
         self.connection = None;
         self.protocol = 0;
@@ -485,6 +488,7 @@ impl OBD {
     }
 
     pub fn init(&mut self) -> Result<(), Error> {
+        self.current_pid00 = None;
         // Initialization commands to send before
         // full communication can be established.
         // Without these, requests will always time out,
@@ -593,6 +597,9 @@ impl OBD {
     }
 
     pub fn send_command(&mut self, req: &mut Command) -> Result<(), Error> {
+        // Any subsequent command may change adapter addressing, vehicle state,
+        // or transaction provenance. Do not reuse a prior capability snapshot.
+        self.current_pid00 = None;
         let mut cmd = req.as_bytes();
         if cmd.iter().all(u8::is_ascii_whitespace) {
             return Err(Error::EmptyCommand);
@@ -1151,6 +1158,7 @@ impl OBD {
     /// Explicit read-only capability inventory from the already validated
     /// protocol probes. No higher-range queries, retries, or cached results.
     pub fn probe_pid00_inventory(&mut self) -> Result<Pid00Inventory, Error> {
+        self.current_pid00 = None;
         let selection = ProtocolSelection::try_from(self.protocol)
             .map_err(|_| Error::InvalidProtocol(self.protocol))?;
         let evidence = match selection {
@@ -1165,6 +1173,25 @@ impl OBD {
             }
         };
         Ok(Pid00Inventory::from_probe(evidence))
+    }
+
+    /// Obtain initial capabilities and retain them only on this OBD instance.
+    /// No extra commands. A failed refresh never preserves older evidence.
+    pub fn refresh_current_pid00(&mut self) -> Result<&Pid00Inventory, Error> {
+        self.current_pid00 = None;
+        let inventory = self.probe_pid00_inventory()?;
+        Ok(self.current_pid00.insert(inventory))
+    }
+
+    /// Borrow the last explicitly refreshed inventory while the connection
+    /// remains live and no subsequent command has been attempted.
+    /// This conservative checkpoint is not a durable session cache.
+    pub fn current_pid00(&self) -> Option<&Pid00Inventory> {
+        if self.is_connected() && !self.replay_requests {
+            self.current_pid00.as_ref()
+        } else {
+            None
+        }
     }
 
     /// Requested configuration, not an independently verified ECU protocol.
@@ -1993,6 +2020,151 @@ mod serial_prompt_tests {
         obd.replay_requests = false;
         assert!(obd.probe_pid00_inventory().is_err());
         assert_eq!(state.lock().unwrap().written, b"0100\r");
+    }
+
+    #[test]
+    fn collection_uses_real_serial_boundary_for_can_and_legacy() {
+        use crate::pid_support::{EcuSource, PidSupport};
+
+        for (initial, report, continuation, source) in [
+            (
+                "7E8 06 41 00 00 00 00 01\r>",
+                "A6\r>",
+                "7E8 06 41 20 80 00 00 00\r>",
+                EcuSource::Can11(0x7E8),
+            ),
+            (
+                "48 6B 10 41 00 00 00 00 01 05\r>",
+                "A3\r>",
+                "48 6B 10 41 20 80 00 00 00 A4\r>",
+                EcuSource::Legacy(0x10),
+            ),
+        ] {
+            let (mut obd, state) = fixture_obd(FixtureState {
+                scripted_replies: VecDeque::from([
+                    initial.as_bytes().to_vec(),
+                    report.as_bytes().to_vec(),
+                    continuation.as_bytes().to_vec(),
+                    report.as_bytes().to_vec(),
+                ]),
+                ..Default::default()
+            });
+            let inventory = obd.collect_pid_inventory().unwrap();
+            assert_eq!(
+                inventory.support(source, 0x21),
+                PidSupport::ReportedSupported
+            );
+            assert_eq!(inventory.next_base(), None);
+            assert_eq!(
+                state.lock().unwrap().written,
+                b"0100\rAT DPN\r0120\rAT DPN\r"
+            );
+        }
+    }
+
+    #[test]
+    fn collection_rejects_changed_final_adapter_protocol() {
+        use crate::pid_collection::CollectionError;
+
+        let (mut obd, state) = fixture_obd(FixtureState {
+            scripted_replies: VecDeque::from([
+                b"7E8 06 41 00 00 00 00 01\r>".to_vec(),
+                b"A6\r>".to_vec(),
+                b"7E8 06 41 20 80 00 00 00\r>".to_vec(),
+                b"A8\r>".to_vec(),
+            ]),
+            ..Default::default()
+        });
+        assert!(matches!(
+            obd.collect_pid_inventory(),
+            Err(CollectionError::ProtocolChanged)
+        ));
+        assert_eq!(
+            state.lock().unwrap().written,
+            b"0100\rAT DPN\r0120\rAT DPN\r"
+        );
+    }
+
+    #[test]
+    fn collection_stops_after_invalid_serial_continuation() {
+        use crate::pid_collection::CollectionError;
+        use crate::pid_support::PidRangeError;
+
+        let (mut obd, state) = fixture_obd(FixtureState {
+            scripted_replies: VecDeque::from([
+                b"7E8 06 41 00 00 00 00 01\r>".to_vec(),
+                b"A6\r>".to_vec(),
+                b"7E9 06 41 20 80 00 00 01\r>".to_vec(),
+            ]),
+            ..Default::default()
+        });
+        assert!(matches!(
+            obd.collect_pid_inventory(),
+            Err(CollectionError::InvalidRange {
+                base: 0x20,
+                error: PidRangeError::UnexpectedSource,
+            })
+        ));
+        assert_eq!(state.lock().unwrap().written, b"0100\rAT DPN\r0120\r");
+    }
+
+    fn pid00_checkpoint_fixture() -> (OBD, Arc<Mutex<FixtureState>>) {
+        fixture_obd(FixtureState {
+            scripted_replies: VecDeque::from([
+                b"7E8 06 41 00 80 00 00 00\r>".to_vec(),
+                b"A6\r>".to_vec(),
+            ]),
+            ..Default::default()
+        })
+    }
+
+    #[test]
+    fn pid00_checkpoint_is_owned_by_one_connection() {
+        use crate::pid_support::PidSupport;
+
+        let (mut obd, state) = pid00_checkpoint_fixture();
+        let (other, _) = pid00_checkpoint_fixture();
+        assert!(obd.current_pid00().is_none());
+        let inventory = obd.refresh_current_pid00().unwrap();
+        assert_eq!(
+            inventory.ecus()[0].support(1),
+            PidSupport::ReportedSupported
+        );
+        assert!(obd.current_pid00().is_some());
+        assert!(other.current_pid00().is_none());
+        assert_eq!(state.lock().unwrap().written, b"0100\rAT DPN\r");
+        obd.disconnect();
+        assert!(obd.current_pid00().is_none());
+        obd.connect("DEMO MODE", 0, 0).unwrap();
+        assert!(obd.current_pid00().is_none());
+    }
+
+    #[test]
+    fn pid00_checkpoint_is_invalidated_before_the_next_command() {
+        let (mut obd, state) = pid00_checkpoint_fixture();
+        obd.refresh_current_pid00().unwrap();
+        state
+            .lock()
+            .unwrap()
+            .scripted_replies
+            .push_back(b"OK\r>".to_vec());
+        obd.send_command(&mut Command::new_at(b"ATI")).unwrap();
+        assert!(obd.current_pid00().is_none());
+        assert_eq!(state.lock().unwrap().written, b"0100\rAT DPN\rATI\r");
+    }
+
+    #[test]
+    fn failed_pid00_refresh_does_not_preserve_previous_capabilities() {
+        let (mut obd, state) = pid00_checkpoint_fixture();
+        obd.refresh_current_pid00().unwrap();
+        state
+            .lock()
+            .unwrap()
+            .scripted_replies
+            .push_back(b"NO DATA\r>".to_vec());
+        assert!(obd.refresh_current_pid00().is_err());
+        assert!(obd.current_pid00().is_none());
+        assert_eq!(state.lock().unwrap().written, b"0100\rAT DPN\r0100\r");
     }
 
     #[test]
