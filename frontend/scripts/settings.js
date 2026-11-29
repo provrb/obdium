@@ -1,4 +1,4 @@
-import { connectElm, freezeFrameDisclaimer } from "./features.js";
+import { connectElm } from "./features.js";
 const { emit } = window.__TAURI__.event;
 
 const defaultUserSettings = {
@@ -148,7 +148,6 @@ async function settingChange(event) {
     // the rest will have the frontend send an event
     // record response
     // replay response
-    // use freeze frame
     case "record-responses":
       // uncheck replay requests
       document.getElementById("replay-responses").checked = false;
@@ -166,10 +165,6 @@ async function settingChange(event) {
     case "hide-notifications":
       settings.hideNotifications = checked;
       window.hideNotifications = settings.hideNotifications;
-      break;
-    case "use-freeze-frame":
-      emit("settings-changed", { tId, checked });
-      freezeFrameDisclaimer(checked);
       break;
   }
 
@@ -196,9 +191,6 @@ window.addEventListener("DOMContentLoaded", async () => {
     .addEventListener("change", settingChange);
   document
     .getElementById("auto-check-codes")
-    .addEventListener("change", settingChange);
-  document
-    .getElementById("use-freeze-frame")
     .addEventListener("change", settingChange);
   document
     .getElementById("auto-connect")
