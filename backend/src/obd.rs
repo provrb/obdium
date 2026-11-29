@@ -1,4 +1,3 @@
-use serialport::ErrorKind::{Io, NoDevice};
 use serialport::SerialPort;
 use sqlite::State;
 use std::collections::HashMap;
@@ -56,7 +55,10 @@ pub enum Error {
     DTCClearFailed(String),
 
     #[error("Error occured during I/O operation via serial communication. Error details (if any): {0}")]
-    AdapterReadWriteError(String)
+    AdapterReadWriteError(String),
+
+    #[error("Adapter connected, but the vehicle did not respond - {0}")]
+    VehicleNotResponding(String),
 }
 
 pub enum Service {
@@ -223,13 +225,57 @@ impl OBD {
                 _ => return Err(Error::InvalidProtocol(protocol)),
             };
 
+            initialized?;
+
             self.send_command(&mut command)?;
+            // Consume the "OK>" so it does not leak into the next response.
+            let _ = self.get_at_response();
             self.protocol = protocol;
 
-            initialized
+            // Make sure the vehicle actually answers before reporting success.
+            // This also lets the ELM finish its protocol search once, up front,
+            // instead of during the first live-data polls.
+            self.verify_vehicle_responds()
         } else {
             Err(Error::ConnectionFailed)
         }
+    }
+
+    /// Sends `0100` and checks that an ECU replied. On failure, the error
+    /// includes the voltage the adapter measures on OBD pin 16, which tells
+    /// apart "adapter not powered by the car" from "car not answering".
+    fn verify_vehicle_responds(&mut self) -> Result<(), Error> {
+        self.send_command(&mut Command::new_pid(b"0100"))?;
+        let reply = self
+            .read_until(b'>')
+            .unwrap_or_else(|_| "UNABLE TO CONNECT".into());
+        let reply = reply.replace("SEARCHING...", "").replace('\r', " ");
+        let reply = reply.trim().to_string();
+
+        let ecu_answered = reply.split_whitespace().any(|t| t == "41");
+        if ecu_answered {
+            return Ok(());
+        }
+
+        let voltage = self
+            .send_command(&mut Command::new_at(b"ATRV"))
+            .and_then(|_| self.get_at_response())
+            .ok()
+            .and_then(|r| r.formatted_response)
+            .map(|v| v.trim().to_string())
+            .unwrap_or_else(|| "unknown".into());
+
+        let volts: Option<f32> = voltage.trim_end_matches(['V', 'v']).trim().parse().ok();
+        let hint = if volts.is_some_and(|v| v < 9.0) {
+            "the adapter sees no power from the OBD port. Check it is fully seated in the car and the car's OBD/12V fuse is good"
+        } else {
+            "turn the ignition ON (or start the engine) and try protocol 6 (ISO 15765-4 CAN 11 bit @500k)"
+        };
+
+        self.connection = None;
+        Err(Error::VehicleNotResponding(format!(
+            "adapter replied '{reply}', voltage {voltage}: {hint}"
+        )))
     }
 
     pub fn disconnect(&mut self) {
@@ -662,32 +708,46 @@ impl OBD {
             None => return Err(Error::NoConnection),
         };
 
-        port.clear(serialport::ClearBuffer::All)
-            .map_err(|error| 
-                match error.kind() {
-                    NoDevice => Error::NoConnection,
-                    Io(_) => Error::AdapterReadWriteError(error.description),
-                    _ => Error::AdapterReadWriteError("unknown i/o error".to_string()),
-                } 
-        )?;
+        // NOTE: the input buffer is already cleared in `send_command` *before*
+        // the request is written. Clearing it again here (after the write) can
+        // throw away the adapter's reply if it arrives quickly.
 
-
-        let mut buffer = [0u8; 1];
+        // The ELM327 can go quiet for several seconds while it is
+        // "SEARCHING..." for the vehicle's protocol, so a single read timeout
+        // must not end the response. Keep reading until the prompt arrives or
+        // an overall deadline passes.
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let mut buffer = [0u8; 64];
         let mut response = String::new();
 
-        loop {
+        'outer: while std::time::Instant::now() < deadline {
             match port.read(&mut buffer) {
-                Ok(1) => {
-                    let byte = buffer[0];
-                    if byte == until {
-                        break;
+                Ok(0) => std::thread::sleep(Duration::from_millis(10)),
+                Ok(n) => {
+                    for &byte in &buffer[..n] {
+                        if byte == until {
+                            break 'outer;
+                        }
+                        response.push(byte as char);
                     }
-
-                    response.push(byte as char);
                 }
-                Ok(0) => std::thread::sleep(std::time::Duration::from_millis(10)),
-                Ok(_) => break,
-                Err(_) => break,
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::TimedOut
+                        || e.kind() == std::io::ErrorKind::WouldBlock
+                        || e.kind() == std::io::ErrorKind::Interrupted =>
+                {
+                    continue;
+                }
+                Err(e) => {
+                    let kind = e.kind();
+                    if kind == std::io::ErrorKind::BrokenPipe
+                        || kind == std::io::ErrorKind::NotConnected
+                    {
+                        self.connection = None;
+                        return Err(Error::NoConnection);
+                    }
+                    return Err(Error::AdapterReadWriteError(e.to_string()));
+                }
             }
         }
 
