@@ -797,11 +797,9 @@ mod tests {
     #[test]
     fn capability_report_preserves_ecu_identity_and_unknown_support() {
         let report = parse_reported_protocol("A6").unwrap();
-        let evidence = confirm_automatic_probe(
-            report,
-            "7E9 06 41 00 40 00 00 00\r7E8 06 41 00 80 00 00 01",
-        )
-        .unwrap();
+        let evidence =
+            confirm_automatic_probe(report, "7E9 06 41 00 40 00 00 00\r7E8 06 41 00 80 00 00 01")
+                .unwrap();
         let mut inventory = PidInventory::new(Pid00Inventory::from_probe(evidence));
         let candidates = [0x21, 2, 1, 0, 0x20, 1, 0x40];
         let pending = inventory.capability_report(&candidates);
@@ -842,8 +840,8 @@ mod tests {
             ("A9", "18DAF110 06 41 00 80 00 00 00", "can29", 0x18DAF110),
             ("A3", "48 6B 10 41 00 80 00 00 00 84", "legacy", 0x10),
         ] {
-            let evidence = confirm_automatic_probe(parse_reported_protocol(reported).unwrap(), raw)
-                .unwrap();
+            let evidence =
+                confirm_automatic_probe(parse_reported_protocol(reported).unwrap(), raw).unwrap();
             let inventory = PidInventory::new(Pid00Inventory::from_probe(evidence));
             let report = serde_json::to_value(inventory.capability_report(&[1])).unwrap();
             assert_eq!(report["ecus"][0]["source"]["kind"], kind);
