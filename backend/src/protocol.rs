@@ -158,6 +158,14 @@ fn j1850_crc(data: &[u8]) -> u8 {
 /// Non-standard addressing, four-byte KWP headers and headers-off replies are
 /// intentionally unverified. The selected adapter protocol determines the checksum.
 pub fn parse_legacy_probe(protocol: ObdProtocol, line: &str) -> Result<LegacyProbe, ProtocolError> {
+    parse_legacy_bitmap(protocol, 0, line)
+}
+
+fn parse_legacy_bitmap(
+    protocol: ObdProtocol,
+    base: u8,
+    line: &str,
+) -> Result<LegacyProbe, ProtocolError> {
     let mut bytes = [0u8; 10];
     let mut count = 0;
     for token in line.split_ascii_whitespace() {
@@ -167,7 +175,7 @@ pub fn parse_legacy_probe(protocol: ObdProtocol, line: &str) -> Result<LegacyPro
         bytes[count] = parse_hex_byte(token)?;
         count += 1;
     }
-    if count != bytes.len() || bytes[3..5] != [0x41, 0x00] {
+    if count != bytes.len() || bytes[3..5] != [0x41, base] {
         return Err(ProtocolError::Malformed);
     }
     let checksum = match protocol {
@@ -208,13 +216,27 @@ pub fn confirm_legacy_probe(
         _ => return Err(ProtocolError::Unacknowledged),
     }
 
+    let probes = parse_legacy_bitmap_replies(protocol, 0, reply)?;
+    Ok((protocol, probes))
+}
+
+/// Decode complete legacy capability replies with an explicit expected base.
+/// The caller establishes protocol, session and transaction boundaries.
+pub(crate) fn parse_legacy_bitmap_replies(
+    protocol: ObdProtocol,
+    base: u8,
+    reply: &str,
+) -> Result<Vec<LegacyProbe>, ProtocolError> {
+    if protocol.can_parameters().is_some() || !base.is_multiple_of(0x20) || reply.len() > 64 * 1024 {
+        return Err(ProtocolError::Malformed);
+    }
     let mut seen = [false; 256];
     let mut probes = Vec::new();
     for line in reply.split(['\r', '\n']).map(str::trim_ascii) {
         if line.is_empty() || line == "SEARCHING..." {
             continue;
         }
-        let probe = parse_legacy_probe(protocol, line)?;
+        let probe = parse_legacy_bitmap(protocol, base, line)?;
         let source = usize::from(probe.source);
         if seen[source] {
             return Err(ProtocolError::Malformed);
@@ -225,7 +247,7 @@ pub fn confirm_legacy_probe(
     if probes.is_empty() {
         return Err(ProtocolError::Malformed);
     }
-    Ok((protocol, probes))
+    Ok(probes)
 }
 
 /// Source identifier and supported-PID bitmap from one validated CAN frame.
