@@ -1,4 +1,4 @@
-//! ECU-specific interpretation of the initial Mode 01 supported-PID bitmap.
+//! ECU-specific interpretation of Mode 01 supported-PID bitmaps.
 //! These are reported capabilities, not proof that subsequent readings succeed.
 
 use crate::isotp::{parse_elm_classic_can_reply, CanId};
@@ -36,15 +36,7 @@ impl EcuPid00 {
     /// Only PIDs 01..=20 hex are described by PID 00. In particular, a
     /// set continuation bit never establishes support for any higher PID.
     pub fn support(&self, pid: u8) -> PidSupport {
-        if !(1..=0x20).contains(&pid) {
-            return PidSupport::Unknown;
-        }
-        let bit = 32 - u32::from(pid);
-        if u32::from_be_bytes(self.bitmap) & (1 << bit) != 0 {
-            PidSupport::ReportedSupported
-        } else {
-            PidSupport::ReportedUnsupported
-        }
+        bitmap_support(0, self.bitmap, pid)
     }
 
     /// Data PIDs only; 20 hex is the next discovery bitmap, not a measurement.
@@ -118,15 +110,7 @@ impl EcuPid20 {
     }
 
     pub fn support(&self, pid: u8) -> PidSupport {
-        if !(0x21..=0x40).contains(&pid) {
-            return PidSupport::Unknown;
-        }
-        let bit = 0x40 - u32::from(pid);
-        if u32::from_be_bytes(self.bitmap) & (1 << bit) != 0 {
-            PidSupport::ReportedSupported
-        } else {
-            PidSupport::ReportedUnsupported
-        }
+        bitmap_support(0x20, self.bitmap, pid)
     }
 
     pub fn reports_next_bitmap(&self) -> bool {
@@ -135,12 +119,27 @@ impl EcuPid20 {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub enum Pid20Error {
+pub enum PidRangeError {
     UnsupportedProtocol,
     NoContinuation,
     InvalidReply,
     UnexpectedSource,
     MissingSource,
+}
+
+/// Compatibility name for the initial continuation decoder.
+pub type Pid20Error = PidRangeError;
+
+fn bitmap_support(base: u8, bitmap: [u8; 4], pid: u8) -> PidSupport {
+    let distance = i16::from(pid) - i16::from(base);
+    if !(1..=32).contains(&distance) {
+        return PidSupport::Unknown;
+    }
+    if u32::from_be_bytes(bitmap) & (1 << (32 - distance)) != 0 {
+        PidSupport::ReportedSupported
+    } else {
+        PidSupport::ReportedUnsupported
+    }
 }
 
 impl Pid00Inventory {
@@ -159,33 +158,163 @@ impl Pid00Inventory {
             .filter(|ecu| ecu.reports_next_bitmap())
             .map(EcuPid00::source)
             .collect();
-        if expected.is_empty() {
-            return Err(Pid20Error::NoContinuation);
-        }
+        decode_range(0x20, &expected, raw).map(|replies| {
+            replies
+                .into_iter()
+                .map(|reply| EcuPid20 {
+                    source: reply.source,
+                    bitmap: reply.bitmap,
+                })
+                .collect()
+        })
+    }
+}
 
-        let replies = parse_elm_classic_can_reply(raw).map_err(|_| Pid20Error::InvalidReply)?;
-        let mut result = Vec::new();
-        for reply in replies {
-            let source = match reply.ecu {
-                CanId::Standard(id) => EcuSource::Can11(id),
-                CanId::Extended(id) => EcuSource::Can29(id),
-            };
-            if !expected.contains(&source) {
-                return Err(Pid20Error::UnexpectedSource);
+/// One validated continuation bitmap. The range base is assigned by the
+/// sequential decoder, never inferred from untrusted payload bytes.
+#[derive(Debug, PartialEq, Eq)]
+pub struct EcuPidRange {
+    source: EcuSource,
+    base: u8,
+    bitmap: [u8; 4],
+}
+
+impl EcuPidRange {
+    pub fn source(&self) -> EcuSource {
+        self.source
+    }
+
+    pub fn base(&self) -> u8 {
+        self.base
+    }
+
+    pub fn support(&self, pid: u8) -> PidSupport {
+        bitmap_support(self.base, self.bitmap, pid)
+    }
+
+    pub fn reports_next_bitmap(&self) -> bool {
+        self.base
+            .checked_add(0x20)
+            .is_some_and(|next| self.support(next) == PidSupport::ReportedSupported)
+    }
+}
+
+fn decode_range(
+    base: u8,
+    expected: &[EcuSource],
+    raw: &str,
+) -> Result<Vec<EcuPidRange>, PidRangeError> {
+    if expected.is_empty() {
+        return Err(PidRangeError::NoContinuation);
+    }
+    let replies = parse_elm_classic_can_reply(raw).map_err(|_| PidRangeError::InvalidReply)?;
+    let mut result = Vec::new();
+    for reply in replies {
+        let source = match reply.ecu {
+            CanId::Standard(id) => EcuSource::Can11(id),
+            CanId::Extended(id) => EcuSource::Can29(id),
+        };
+        if !expected.contains(&source) {
+            return Err(PidRangeError::UnexpectedSource);
+        }
+        let [0x41, pid, a, b, c, d] = reply.payload.as_slice() else {
+            return Err(PidRangeError::InvalidReply);
+        };
+        if *pid != base {
+            return Err(PidRangeError::InvalidReply);
+        }
+        result.push(EcuPidRange {
+            source,
+            base,
+            bitmap: [*a, *b, *c, *d],
+        });
+    }
+    // Shared ISO-TP parser rejects duplicate source replies.
+    if result.len() != expected.len() {
+        return Err(PidRangeError::MissingSource);
+    }
+    Ok(result)
+}
+
+/// Sequential offline CAN capability collection. Only the caller can establish
+/// that collected replies belong to the same live session and transaction.
+/// No transport I/O, automatic polling, or reuse across sessions.
+#[derive(Debug)]
+pub struct CanPidInventory {
+    initial: Pid00Inventory,
+    ranges: Vec<Vec<EcuPidRange>>,
+    next_base: Option<u8>,
+    expected: Vec<EcuSource>,
+}
+
+impl CanPidInventory {
+    pub fn new(initial: Pid00Inventory) -> Result<Self, PidRangeError> {
+        if initial.protocol().can_parameters().is_none() {
+            return Err(PidRangeError::UnsupportedProtocol);
+        }
+        let expected: Vec<_> = initial
+            .ecus()
+            .iter()
+            .filter(|ecu| ecu.reports_next_bitmap())
+            .map(EcuPid00::source)
+            .collect();
+        let next_base = (!expected.is_empty()).then_some(0x20);
+        Ok(Self {
+            initial,
+            ranges: Vec::new(),
+            next_base,
+            expected,
+        })
+    }
+
+    /// Next permitted discovery PID, not an instruction to dispatch it.
+    pub fn next_base(&self) -> Option<u8> {
+        self.next_base
+    }
+
+    pub fn expected_sources(&self) -> &[EcuSource] {
+        &self.expected
+    }
+
+    /// On any failure, leave the existing evidence and next range unchanged.
+    pub fn append_reply(&mut self, raw: &str) -> Result<(), PidRangeError> {
+        let base = self.next_base.ok_or(PidRangeError::NoContinuation)?;
+        let replies = decode_range(base, &self.expected, raw)?;
+        let expected: Vec<_> = replies
+            .iter()
+            .filter(|ecu| ecu.reports_next_bitmap())
+            .map(EcuPidRange::source)
+            .collect();
+        self.next_base = if expected.is_empty() {
+            None
+        } else {
+            base.checked_add(0x20)
+        };
+        self.expected = expected;
+        self.ranges.push(replies);
+        Ok(())
+    }
+
+    /// Absent or unqueried ranges remain unknown, even after discovery stops.
+    pub fn support(&self, source: EcuSource, pid: u8) -> PidSupport {
+        if let Some(ecu) = self
+            .initial
+            .ecus()
+            .iter()
+            .find(|ecu| ecu.source() == source)
+        {
+            let support = ecu.support(pid);
+            if support != PidSupport::Unknown {
+                return support;
             }
-            let [0x41, 0x20, a, b, c, d] = reply.payload.as_slice() else {
-                return Err(Pid20Error::InvalidReply);
-            };
-            result.push(EcuPid20 {
-                source,
-                bitmap: [*a, *b, *c, *d],
-            });
         }
-        // Shared ISO-TP parser rejects duplicate source replies.
-        if result.len() != expected.len() {
-            return Err(Pid20Error::MissingSource);
-        }
-        Ok(result)
+        self.ranges
+            .iter()
+            .flatten()
+            .filter(|ecu| ecu.source() == source)
+            .map(|ecu| ecu.support(pid))
+            .find(|support| *support != PidSupport::Unknown)
+            .unwrap_or(PidSupport::Unknown)
     }
 }
 
@@ -367,5 +496,73 @@ mod tests {
             inventory.decode_can_pid20("18DAF110 06 41 20 00 00 00 00"),
             Err(Pid20Error::NoContinuation)
         );
+    }
+
+    #[test]
+    fn continuation_chain_covers_all_representable_ranges_without_wrapping() {
+        let report = parse_reported_protocol("A6").unwrap();
+        let raw = "7E8 06 41 00 00 00 00 01";
+        let initial = Pid00Inventory::from_probe(confirm_automatic_probe(report, raw).unwrap());
+        let mut inventory = CanPidInventory::new(initial).unwrap();
+        let source = EcuSource::Can11(0x7E8);
+        for base in (0x20u8..=0xE0).step_by(0x20) {
+            assert_eq!(inventory.next_base(), Some(base));
+            assert_eq!(inventory.expected_sources(), &[source]);
+            let first = base + 1;
+            assert_eq!(inventory.support(source, first), PidSupport::Unknown);
+            let raw = format!("7E8 06 41 {base:02X} 80 00 00 01");
+            inventory.append_reply(&raw).unwrap();
+            assert_eq!(
+                inventory.support(source, first),
+                PidSupport::ReportedSupported
+            );
+        }
+        assert_eq!(inventory.next_base(), None);
+        assert!(inventory.expected_sources().is_empty());
+        assert_eq!(
+            inventory.support(source, 0xFF),
+            PidSupport::ReportedUnsupported
+        );
+        assert_eq!(
+            inventory.append_reply("7E8 06 41 00 FF FF FF FF"),
+            Err(PidRangeError::NoContinuation)
+        );
+    }
+
+    #[test]
+    fn continuation_chain_narrows_sources_and_keeps_unknown_ranges() {
+        let mut inventory = CanPidInventory::new(two_continuations()).unwrap();
+        let a = EcuSource::Can11(0x7E8);
+        let b = EcuSource::Can11(0x7E9);
+        let raw = "7E8 06 41 20 00 00 00 01\r7E9 06 41 20 00 00 00 00";
+        inventory.append_reply(raw).unwrap();
+        assert_eq!(inventory.next_base(), Some(0x40));
+        assert_eq!(inventory.expected_sources(), &[a]);
+        let wrong = "7E8 06 41 40 80 00 00 00\r7E9 06 41 40 FF FF FF FF";
+        assert_eq!(
+            inventory.append_reply(wrong),
+            Err(PidRangeError::UnexpectedSource)
+        );
+        assert_eq!(inventory.next_base(), Some(0x40));
+        assert_eq!(inventory.support(a, 0x41), PidSupport::Unknown);
+        inventory.append_reply("7E8 06 41 40 80 00 00 00").unwrap();
+        assert_eq!(inventory.support(a, 0x41), PidSupport::ReportedSupported);
+        assert_eq!(inventory.support(b, 0x41), PidSupport::Unknown);
+        assert_eq!(inventory.next_base(), None);
+    }
+
+    #[test]
+    fn continuation_chain_rejects_skipped_range_and_preserves_state() {
+        let mut inventory = CanPidInventory::new(two_continuations()).unwrap();
+        assert_eq!(
+            inventory.append_reply("7E8 06 41 40 00 00 00 00"),
+            Err(PidRangeError::InvalidReply)
+        );
+        assert_eq!(inventory.next_base(), Some(0x20));
+        assert_eq!(
+            inventory.append_reply("7E8 06 41 20 00 00 00 00"),
+            Err(PidRangeError::MissingSource)
+        );
+        assert_eq!(inventory.expected_sources().len(), 2);
     }
 }
