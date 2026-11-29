@@ -254,7 +254,7 @@ test("rejection after backend reports a connected session cannot unlock controls
 function disconnectFixture(emit) {
   const source = readFileSync(new URL("../scripts/features.js", import.meta.url), "utf8");
   const start = source.indexOf("let connectionAttempt = 0;");
-  const end = source.indexOf("export function freezeFrameDisclaimer", start);
+  const end = source.indexOf("export function clearObdView", start);
   assert.ok(start >= 0 && end > start);
   const window = { connected: true };
   const connectButton = { disabled: true };
