@@ -245,8 +245,8 @@ fn decode_legacy_range(
     if expected.is_empty() {
         return Err(PidRangeError::NoContinuation);
     }
-    let probes =
-        parse_legacy_bitmap_replies(protocol, base, raw).map_err(|_| PidRangeError::InvalidReply)?;
+    let probes = parse_legacy_bitmap_replies(protocol, base, raw)
+        .map_err(|_| PidRangeError::InvalidReply)?;
     let mut result = Vec::new();
     for probe in probes {
         let source = EcuSource::Legacy(probe.source);
@@ -693,9 +693,15 @@ mod tests {
         let mut inventory = PidInventory::new(initial);
         let source = EcuSource::Legacy(0x10);
         for (raw, error) in [
-            ("48 6B 10 41 20 80 00 00 01 A5", PidRangeError::MissingSource),
+            (
+                "48 6B 10 41 20 80 00 00 01 A5",
+                PidRangeError::MissingSource,
+            ),
             ("48 6B 10 41 40 40 00 00 00 84", PidRangeError::InvalidReply),
-            ("48 6B 12 41 20 00 00 00 00 26", PidRangeError::UnexpectedSource),
+            (
+                "48 6B 12 41 20 00 00 00 00 26",
+                PidRangeError::UnexpectedSource,
+            ),
             (
                 "48 6B 10 41 20 80 00 00 01 A5\r48 6B 10 41 20 80 00 00 01 A5",
                 PidRangeError::InvalidReply,
@@ -709,7 +715,9 @@ mod tests {
         let raw = "48 6B 10 41 20 80 00 00 01 A5\r48 6B 11 41 20 40 00 00 00 65";
         inventory.append_reply(raw).unwrap();
         assert_eq!(inventory.expected_sources(), &[source]);
-        inventory.append_reply("48 6B 10 41 40 40 00 00 00 84").unwrap();
+        inventory
+            .append_reply("48 6B 10 41 40 40 00 00 00 84")
+            .unwrap();
         assert_eq!(
             inventory.support(EcuSource::Legacy(0x11), 0x42),
             PidSupport::Unknown

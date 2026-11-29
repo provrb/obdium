@@ -227,7 +227,8 @@ pub(crate) fn parse_legacy_bitmap_replies(
     base: u8,
     reply: &str,
 ) -> Result<Vec<LegacyProbe>, ProtocolError> {
-    if protocol.can_parameters().is_some() || !base.is_multiple_of(0x20) || reply.len() > 64 * 1024 {
+    if protocol.can_parameters().is_some() || !base.is_multiple_of(0x20) || reply.len() > 64 * 1024
+    {
         return Err(ProtocolError::Malformed);
     }
     let mut seen = [false; 256];
