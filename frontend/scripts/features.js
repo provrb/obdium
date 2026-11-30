@@ -129,6 +129,15 @@ const graphSelections = new Map();
 
 export function stopGraphTracking() {
   activeTrackers.stopAll();
+  for (const graphId of graphSelections.keys()) {
+    const graph = Chart.getChart(graphId);
+    if (!graph) continue;
+    graph.data.labels = [];
+    graph.data.datasets.forEach((dataset) => {
+      dataset.data = [];
+    });
+    graph.update();
+  }
 }
 
 export function resumeGraphTracking() {
