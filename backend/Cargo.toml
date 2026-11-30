@@ -3,6 +3,10 @@ name = "obdium"
 version = "1.5.0"
 edition = "2021"
 
+# Transitional legacy library target: use the exact same sources as the native core.
+[lib]
+path = "core/src/lib.rs"
+
 [dependencies]
 serialport = "4.10.1"
 xz2 = "0.1.7"

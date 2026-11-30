@@ -1,3 +1,9 @@
+# Diagnostic core extraction candidate — F22.03
+
+Canonical source location for the diagnostic library. This stage relocates the existing Rust modules without editing their contents. The legacy desktop library target points to these same sources, and the native Slint preview consumes this separate package without Tauri. The temporary package name `obdium-core-probe` is retained to preserve the previously generated lockfiles; changing the package identity or making the legacy binary a direct package consumer requires real Cargo resolution and a separately reviewed step. Legacy and core dependency declarations remain checked for parity during transition.
+
+Run `cargo test --locked` from this directory. Actual platform CI, resource lookup, production session ownership and installation acceptance remain required. No hardware or release validation is claimed. Historical feasibility evidence follows (paths refer to the old layout).
+
 # F22.03 — Headless diagnostic core feasibility probe
 
 This non-shipping package references the real backend/src/lib.rs directly; Rust module resolution uses its existing sibling files. No copied parser, no Tauri dependency/build script, no Slint dependency, no edits to production Cargo.toml or shared source. The manifest temporarily mirrors the existing non-Tauri dependencies from main 4337a5b48005013f597a7029181ad0455642b3cc; it is not the final workspace layout. Historical patches #4–#13 have been integrated or decomposed into bounded follow-up PRs; unresolved parts still require separate acceptance before permanent extraction. A successful probe proves only the selected revision compiles and tested headless behavior, not full safe live diagnosis or native application integration.

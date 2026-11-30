@@ -3,7 +3,7 @@ name: Headless core probe
 on:
   pull_request:
     paths:
-      - 'experiments/core-probe/**'
+      - 'backend/core/**'
       - 'backend/src/**'
       - 'backend/Cargo.*'
       - '.github/workflows/core-probe.yml'
@@ -14,7 +14,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'experiments/core-probe/**'
+      - 'backend/core/**'
       - 'backend/src/**'
       - 'backend/Cargo.*'
       - '.github/workflows/core-probe.yml'
@@ -34,7 +34,7 @@ jobs:
     timeout-minutes: 10
     defaults:
       run:
-        working-directory: experiments/core-probe
+        working-directory: backend/core
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -54,7 +54,7 @@ jobs:
         run: |
           bash scripts/tests/test-core-manifest.sh
           cargo metadata --manifest-path backend/Cargo.toml --locked --format-version 1 --no-deps > "$RUNNER_TEMP/desktop-metadata.json"
-          cargo metadata --manifest-path experiments/core-probe/Cargo.toml --locked --format-version 1 --no-deps > "$RUNNER_TEMP/core-metadata.json"
+          cargo metadata --manifest-path backend/core/Cargo.toml --locked --format-version 1 --no-deps > "$RUNNER_TEMP/core-metadata.json"
           bash scripts/check-core-manifest.sh "$RUNNER_TEMP/desktop-metadata.json" "$RUNNER_TEMP/core-metadata.json"
       - name: Capture official format patch
         id: capture
@@ -62,9 +62,9 @@ jobs:
         working-directory: .
         shell: bash
         run: |
-          cargo fmt --manifest-path experiments/core-probe/Cargo.toml --all
-          git diff --binary -- backend/src experiments/core-probe > "$RUNNER_TEMP/core-rustfmt.patch"
-          git restore --worktree -- backend/src experiments/core-probe
+          cargo fmt --manifest-path backend/core/Cargo.toml --all
+          git diff --binary -- backend/src backend/core > "$RUNNER_TEMP/core-rustfmt.patch"
+          git restore --worktree -- backend/src backend/core
           test -s "$RUNNER_TEMP/core-rustfmt.patch"
           git apply --check "$RUNNER_TEMP/core-rustfmt.patch"
       - name: Upload official format patch
@@ -86,7 +86,7 @@ jobs:
         os: [ubuntu-24.04, windows-latest, macos-latest]
     defaults:
       run:
-        working-directory: experiments/core-probe
+        working-directory: backend/core
     env:
       CARGO_TERM_COLOR: never
     steps:
@@ -119,4 +119,4 @@ jobs:
         run: cargo build --release --locked
       - name: Verify tracked manifests unchanged
         working-directory: .
-        run: git diff --exit-code -- backend/src experiments/core-probe
+        run: git diff --exit-code -- backend/src backend/core
