@@ -4,7 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, edited]
+    # Drafts already validate the merge commit; readiness refreshes main evidence separately.
+    types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
 
 permissions:
