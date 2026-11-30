@@ -392,9 +392,9 @@ test("notification messages are rendered as literal text, not HTML", () => {
   assert.equal(timers[1].delay, 200);
 });
 
-test("actual PID catalog listener rejects disconnected and malformed batches and renders literal values", () => {
+test("actual PID catalog listener deduplicates valid snapshots, rejects malformed and disconnected data, and renders literal values", () => {
   const source = readFileSync(new URL("../scripts/events.js", import.meta.url), "utf8");
-  const helperStart = source.indexOf("function clearPidCatalog()");
+  const helperStart = source.indexOf("let lastPidCatalogSignature = null;");
   const helperEnd = source.indexOf('listen("connection-status"', helperStart);
   const start = source.indexOf('listen("update-pids",');
   const end = source.indexOf("const dtcList", start);
@@ -408,6 +408,7 @@ test("actual PID catalog listener rejects disconnected and malformed batches and
   };
   const window = { connected: true };
   const graphOptions = [];
+  const notifications = [];
   let handler;
   const context = {
     window,
@@ -430,7 +431,7 @@ test("actual PID catalog listener rejects disconnected and malformed batches and
         return row;
       },
     },
-    listenExpandPID() {}, addNotification() {},
+    listenExpandPID() {}, addNotification: (...args) => notifications.push(args),
     addGraphDropdownOption: (...args) => graphOptions.push(args),
   };
   runInNewContext(source.slice(helperStart, helperEnd) + "\n" +
@@ -446,17 +447,40 @@ test("actual PID catalog listener rejects disconnected and malformed batches and
   assert.doesNotMatch(rows[1].innerHTML, /onerror|<b>A/);
   assert.equal(header.textContent, "VIEW PIDS (1)");
   assert.equal(graphOptions.length, 1);
+  assert.equal(notifications.length, 1);
+  const firstRow = rows[1];
+  handler({ payload: [{ ...entry }] });
+  assert.equal(rows[1], firstRow);
+  assert.equal(graphOptions.length, 1);
+  assert.equal(notifications.length, 1);
+  handler({ payload: [{ ...entry, supported: false }] });
+  assert.notEqual(rows[1], firstRow);
+  assert.equal(rows[1].querySelector(".pid-container").style.opacity, "0.15");
+  assert.equal(notifications.length, 2);
+  assert.equal(graphOptions.length, 2);
   handler({ payload: [entry, { ...entry, supported: "true" }] });
   assert.deepEqual(rows, [custom]);
   assert.equal(header.textContent, "VIEW PIDS (UNAVAILABLE)");
-  assert.equal(graphOptions.length, 1);
-  handler({ payload: [entry] });
+  assert.equal(graphOptions.length, 2);
+  assert.equal(notifications.length, 2);
+  handler({ payload: [{ ...entry, supported: false }] });
+  assert.equal(notifications.length, 3);
+  handler({ payload: [] });
+  assert.deepEqual(rows, [custom]);
+  assert.equal(header.textContent, "VIEW PIDS (UNAVAILABLE)");
+  handler({ payload: [{ ...entry, supported: false }] });
+  assert.equal(notifications.length, 4);
   context.clear();
   window.connected = false;
   handler({ payload: [entry] });
   assert.deepEqual(rows, [custom]);
   assert.equal(header.textContent, "VIEW PIDS (UNAVAILABLE)");
-  assert.equal(graphOptions.length, 2);
+  assert.equal(graphOptions.length, 4);
+  assert.equal(notifications.length, 4);
+  window.connected = true;
+  handler({ payload: [{ ...entry, supported: false }] });
+  assert.equal(graphOptions.length, 5);
+  assert.equal(notifications.length, 5);
 });
 
 test("actual connection status clears catalog on both transitions", () => {
