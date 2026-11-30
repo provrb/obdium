@@ -439,6 +439,13 @@ listen("update-serial-ports", (event) => {
   });
 
   // The first list arrives straight away and a second one follows once
+  // every port has been checked, so keep spinning until then.
+  if (!scanning) {
+    const refreshButton = document.getElementById("refresh-serial-ports");
+    refreshButton.querySelector("svg").classList.remove("spinning");
+  }
+});
+
 // Demo mode shows a baud rate of 0. When moving to a real port whose speed
 // is not known, start from the most common ELM327 speed.
 function useDefaultBaudRateIfUnset() {
@@ -449,13 +456,6 @@ function setBaudRate(baudRate) {
   baudRateSelected.textContent = baudRate;
   baudRateSelected.dataset.value = baudRate;
 }
-
-  // every port has been checked, so keep spinning until then.
-  if (!scanning) {
-    const refreshButton = document.getElementById("refresh-serial-ports");
-    refreshButton.querySelector("svg").classList.remove("spinning");
-  }
-});
 
 const readinessTests = document.getElementById("readiness-tests-list");
 listen("update-readiness-tests", (event) => {
