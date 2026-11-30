@@ -9,6 +9,7 @@
     <script type="module" src="scripts/settings.js"></script>
     <script type="module" src="scripts/main.js"></script>
     <script type="module" src="scripts/features.js"></script>
+    <script type="module" src="scripts/agent.js"></script>
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="layout.css" />
     <link rel="stylesheet" href="scrollbar.css" />
@@ -19,6 +20,7 @@
     <link rel="stylesheet" href="components/sidebar.css" />
     <link rel="stylesheet" href="components/vin.css" />
     <link rel="stylesheet" href="components/buttons.css" />
+    <link rel="stylesheet" href="components/agent.css" />
 
     <link
       href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap"
@@ -246,6 +248,32 @@
         </svg>
       </button>
       <div style="flex: 1 1 auto"></div>
+      <button
+        class="sidebar-button"
+        data-tooltip="AGENT (MCP)"
+        data-screen="agent"
+        id="agent-sidebar-button"
+      >
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="30"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.9"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="sidebar-button-img"
+        >
+          <path d="M12 8V4H8" />
+          <rect width="16" height="12" x="4" y="8" rx="2" />
+          <path d="M2 14h2" />
+          <path d="M20 14h2" />
+          <path d="M15 13v2" />
+          <path d="M9 13v2" />
+        </svg>
+        <span class="agent-badge" id="agent-badge"></span>
+      </button>
       <button
         class="sidebar-button"
         data-tooltip="TERMINAL"
@@ -780,6 +808,59 @@
           <input class="vin-input" type="text" placeholder="Enter VIN" />
         </div>
         <div class="grid" id="vin-container"></div>
+      </div>
+
+      <div id="agent" class="screen" style="display: none">
+        <div class="screen-label">AGENT ACCESS (MCP)</div>
+        <div class="connection-details" id="agent-status-line">
+          SERVER STOPPED
+        </div>
+
+        <div class="agent-panes">
+          <div class="agent-setup">
+            <div class="agent-heading">SERVER</div>
+            <div class="agent-server-row">
+              <button class="btn connect agent-server-btn" id="agent-start">
+                START SERVER
+              </button>
+              <button
+                class="btn disconnect agent-server-btn"
+                id="agent-stop"
+                disabled
+              >
+                STOP SERVER
+              </button>
+            </div>
+
+            <label class="switch agent-switch">
+              <label class="settings-label" style="margin-left: 52px"
+                >LET AGENTS CHANGE THE VEHICLE</label
+              >
+              <input type="checkbox" id="agent-allow-writes" />
+              <span class="slider"></span>
+            </label>
+            <div class="text-hint agent-switch-hint">
+              OFF: AGENTS CAN ONLY READ. ON: THEY CAN ALSO CLEAR TROUBLE CODES
+              AND SEND RAW COMMANDS.
+            </div>
+
+            <div class="agent-heading">AGENTS</div>
+            <div class="agent-clients" id="agent-clients"></div>
+          </div>
+
+          <div class="agent-feed">
+            <div class="agent-feed-header">
+              <div class="agent-heading">ACTIVITY</div>
+              <button class="agent-small-btn" id="agent-clear">CLEAR</button>
+            </div>
+            <div class="agent-activity" id="agent-activity">
+              <div class="agent-empty" id="agent-empty">
+                NOTHING YET. ONCE A CONNECTED AGENT USES THE VEHICLE, EVERY
+                REQUEST IT MAKES SHOWS UP HERE.
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div id="terminal" class="screen" style="display: none">
