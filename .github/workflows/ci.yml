@@ -104,11 +104,15 @@ jobs:
         run: |
           node --version
           find frontend -type f \( -name '*.js' -o -name '*.mjs' \) -print0 | xargs -0 -r -n 1 node --check
-      - name: Graph measurement regression tests
-        run: node --test frontend/tests/graph-samples.test.mjs frontend/tests/connection-lifecycle.test.mjs
-      - name: DTC clear safety regressions
-        run: node --test frontend/tests/dtc-clear-safety.test.mjs
-      - name: Freeze-frame safety regressions
-        run: node --test frontend/tests/freeze-frame-safety.test.mjs
-      - name: Readiness presentation and export regressions
-        run: node --test frontend/tests/readiness-state.test.mjs
+      - name: Frontend regression tests (all *.test.mjs)
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s globstar nullglob
+          tests=(frontend/tests/**/*.test.mjs)
+          if (( ${#tests[@]} == 0 )); then
+            echo 'No frontend regression tests found' >&2
+            exit 1
+          fi
+          printf 'Running %s frontend regression files\n' "${#tests[@]}"
+          node --test "${tests[@]}"
