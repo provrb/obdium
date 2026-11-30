@@ -10,6 +10,7 @@
     <script type="module" src="scripts/main.js"></script>
     <script type="module" src="scripts/features.js"></script>
     <script type="module" src="scripts/agent.js"></script>
+    <script type="module" src="scripts/graphs.js"></script>
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="layout.css" />
     <link rel="stylesheet" href="scrollbar.css" />
@@ -21,6 +22,7 @@
     <link rel="stylesheet" href="components/vin.css" />
     <link rel="stylesheet" href="components/buttons.css" />
     <link rel="stylesheet" href="components/agent.css" />
+    <link rel="stylesheet" href="components/graphs.css" />
 
     <link
       href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap"
@@ -559,228 +561,34 @@
 
       <div id="graphs" class="screen" style="display: none">
         <div id="graphs-header" class="screen-label">GRAPHS</div>
-        <div class="connection-details">VISUALIZE VARIOUS OBD DATA OVER TIME</div>
+        <div class="connection-details">
+          VISUALIZE VARIOUS OBD DATA OVER TIME
+        </div>
 
-        <div class="graphs" style="padding-right: 10px">
-          <div
-            class="graph-dropdown"
-            style="flex: 0 0 100%; border-radius: 3px; width: 100%"
-          >
-            <button
-              class="graph-dropdown-toggle"
-              id="chart1-selected"
-              data-value="0"
-              style="
-                width: 100%;
-                box-shadow: none;
-                color: #f3f3f2;
-                text-align: center;
-                display: flex;
-                justify-content: center;
-                height: 40px;
-              "
-            >
-              NONE SELECTED
-            </button>
-            <ul
-              class="graph-dropdown-menu"
-              id="chart1-menu"
-              style="width: 100%; box-shadow: none"
-            ></ul>
+        <div class="graphs">
+          <div class="graph-sidebar" id="graph-sidebar">
+            <input
+              type="text"
+              class="graph-search"
+              id="graph-search"
+              placeholder="SEARCH LIVE DATA"
+              spellcheck="false"
+              autocomplete="off"
+            />
+            <div class="graph-readings-hint" id="graph-readings-hint"></div>
+            <ul class="graph-readings" id="graph-readings"></ul>
           </div>
 
           <div
-            class="graph-dropdown"
-            style="flex: 0 0 100%; border-radius: 3px; width: 100%"
-          >
-            <button
-              class="graph-dropdown-toggle"
-              id="chart2-selected"
-              data-value="0"
-              style="
-                width: 100%;
-                box-shadow: none;
-                color: #f3f3f2;
-                text-align: center;
-                display: flex;
-                justify-content: center;
-                height: 40px;
-              "
-            >
-              NONE SELECTED
-            </button>
-            <ul
-              class="graph-dropdown-menu"
-              id="chart2-menu"
-              style="width: 100%; box-shadow: none"
-            ></ul>
-          </div>
+            class="graph-resizer"
+            id="graph-resizer"
+            title="Drag to resize the list. Double-click to reset."
+          ></div>
 
-          <div
-            class="graph-container"
-            style="
-              width: 100%;
-              display: flex;
-              margin-top: -23px;
-              border-radius: 3px;
-            "
-          >
-            <div
-              style="
-                flex: 1;
-                width: 80%;
-                height: 100%;
-                aspect-ratio: 2;
-                display: flex;
-                flex-direction: column;
-              "
-            >
-              <canvas
-                id="chart1"
-                style="width: auto !important; height: auto !important"
-              ></canvas>
-            </div>
-          </div>
-
-          <div
-            class="graph-container"
-            style="
-              width: 100%;
-              display: flex;
-              margin-top: -23px;
-              border-radius: 3px;
-            "
-          >
-            <div
-              style="
-                flex: 1;
-                width: 80%;
-                height: 100%;
-                aspect-ratio: 2;
-                display: flex;
-                flex-direction: column;
-              "
-            >
-              <canvas
-                id="chart2"
-                style="width: auto !important; height: auto !important"
-              ></canvas>
-            </div>
-          </div>
-
-          <div
-            class="graph-dropdown"
-            style="
-              flex: 0 0 100%;
-              border-radius: 3px;
-              width: 100%;
-              margin-top: -6px;
-            "
-          >
-            <button
-              class="graph-dropdown-toggle"
-              id="graph3-selected"
-              data-value="0"
-              style="
-                width: 100%;
-                box-shadow: none;
-                color: #f3f3f2;
-                text-align: center;
-                display: flex;
-                justify-content: center;
-                height: 40px;
-              "
-            >
-              NONE SELECTED
-            </button>
-            <ul
-              class="graph-dropdown-menu"
-              id="chart3-menu"
-              style="width: 100%; box-shadow: none"
-            ></ul>
-          </div>
-
-          <div
-            class="graph-dropdown"
-            style="
-              flex: 0 0 100%;
-              border-radius: 3px;
-              width: 100%;
-              margin-top: -6px;
-            "
-          >
-            <button
-              class="graph-dropdown-toggle"
-              id="graph4-selected"
-              data-value="0"
-              style="
-                width: 100%;
-                box-shadow: none;
-                color: #f3f3f2;
-                text-align: center;
-                display: flex;
-                justify-content: center;
-                height: 40px;
-              "
-            >
-              NONE SELECTED
-            </button>
-            <ul
-              class="graph-dropdown-menu"
-              id="chart4-menu"
-              style="width: 100%; box-shadow: none"
-            ></ul>
-          </div>
-
-          <div
-            class="graph-container"
-            style="
-              width: 100%;
-              display: flex;
-              margin-top: -23px;
-              border-radius: 3px;
-            "
-          >
-            <div
-              style="
-                flex: 1;
-                width: 80%;
-                height: 100%;
-                aspect-ratio: 2;
-                display: flex;
-                flex-direction: column;
-              "
-            >
-              <canvas
-                id="chart3"
-                style="width: auto !important; height: auto !important"
-              ></canvas>
-            </div>
-          </div>
-
-          <div
-            class="graph-container"
-            style="
-              width: 100%;
-              display: flex;
-              margin-top: -23px;
-              border-radius: 3px;
-            "
-          >
-            <div
-              style="
-                flex: 1;
-                width: 80%;
-                height: 100%;
-                aspect-ratio: 2;
-                display: flex;
-                flex-direction: column;
-              "
-            >
-              <canvas
-                id="chart4"
-                style="width: auto !important; height: auto !important"
-              ></canvas>
+          <div class="graph-area" id="graph-area" data-count="0">
+            <div class="graph-empty" id="graph-empty">
+              CLICK A READING ON THE LEFT TO GRAPH IT.<br />YOU CAN HAVE UP TO
+              FOUR OPEN AT ONCE.
             </div>
           </div>
         </div>
@@ -1082,103 +890,6 @@
 
   <script>
     const { listen, emit } = window.__TAURI__.event;
-
-    window.charts = {};
-
-    function createChart(graphId) {
-      const chart = document.getElementById(graphId);
-      if (!chart) return;
-
-      const ctx = chart.getContext("2d");
-
-      return new Chart(ctx, {
-        type: "line",
-        data: {
-          labels: [],
-          datasets: [
-            {
-              data: [],
-              borderColor: "#f7f3ff",
-              borderWidth: 2,
-              fill: false,
-              tension: 0.1,
-            },
-          ],
-        },
-        options: {
-          animation: false,
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: {
-            legend: {
-              display: false,
-            },
-            title: {
-              display: false,
-            },
-          },
-          scales: {
-            x: {
-              ticks: {
-                color: "#f7f3ff",
-                font: {
-                  family: "Montserrat, Arial, sans-serif",
-                  size: 12,
-                  weight: "normal",
-                },
-              },
-              title: {
-                display: true,
-                text: "",
-                color: "#f7f3ff",
-                font: {
-                  family: "Montserrat, Arial, sans-serif",
-                  size: 12,
-                  weight: "bold",
-                },
-              },
-            },
-            y: {
-              beginAtZero: true,
-              ticks: {
-                color: "#f7f3ff",
-                font: {
-                  family: "Montserrat, Arial, sans-serif",
-                  size: 12,
-                  weight: "normal",
-                },
-              },
-              title: {
-                display: true,
-                text: "",
-                color: "#f7f3ff",
-                font: {
-                  family: "Montserrat, Arial, sans-serif",
-                  size: 12,
-                  weight: "bold",
-                },
-              },
-            },
-          },
-          elements: {
-            point: {
-              radius: 0,
-            },
-          },
-        },
-      });
-    }
-
-    window.charts.chart1 = createChart("chart1");
-    window.charts.chart2 = createChart("chart2");
-    window.charts.chart3 = createChart("chart3");
-    window.charts.chart4 = createChart("chart4");
-
-    window.addEventListener("resize", function () {
-      Object.values(window.charts).forEach((chart) => {
-        chart.resize();
-      });
-    });
 
     /// Search bar functionality for dashboard
 

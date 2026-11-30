@@ -8,7 +8,12 @@ body {
   font-family: "Montserrat", sans-serif;
   background-color: #121212;
   color: #f0e9f9;
-  display: flex;
+  /* Sidebar and main area on the first row; the status bars (freeze frame,
+     demo mode) get rows of their own underneath, so when one is showing it
+     pushes everything up instead of covering the bottom of the screen. */
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto auto;
   height: 100vh;
   overflow: hidden;
 }
