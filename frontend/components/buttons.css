@@ -234,3 +234,110 @@ input:disabled + .slider {
 input:disabled + .slider::before {
   background-color: #424242;
 }
+
+/* Serial port list: every port carries a tag saying how its check went */
+
+.dropdown-menu li.port-elm,
+.dropdown-menu li.port-no-reply,
+.dropdown-menu li.port-checking {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.dropdown-menu li.port-elm::after,
+.dropdown-menu li.port-no-reply::after,
+.dropdown-menu li.port-checking::after {
+  margin-right: 6px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.dropdown-menu li.port-elm {
+  color: #f3f3f2;
+}
+
+.dropdown-menu li.port-elm::after {
+  content: "ELM327";
+  color: #6fcf97;
+}
+
+.dropdown-menu li.port-no-reply::after {
+  content: "NO REPLY";
+  color: #49454f;
+}
+
+.dropdown-menu li.port-checking::after {
+  content: "CHECKING...";
+  color: #49454f;
+}
+
+/* Last entry of the port list. It reads as one more entry ("OTHER PORT...")
+   until clicked, then its text becomes a field to type a port name into,
+   with the same underline as the app's other inline fields. */
+
+.dropdown-menu li.port-other {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  /* Set apart from the ports above: it is an action, not a port */
+  margin-top: 4px;
+  border-top: 1px solid #262626;
+  border-radius: 0 0 5px 5px;
+  color: #c9c3d1;
+}
+
+.dropdown-menu li.port-other span::before {
+  content: "+";
+  display: inline-block;
+  width: 16px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 14px;
+}
+
+.dropdown-menu li.port-other input {
+  display: none;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-right: 10px;
+  padding: 0 0 2px 0;
+  background-color: transparent;
+  border: none;
+  border-bottom: 2px solid #494949;
+  outline: none;
+  color: #f7f3ff;
+  font-family: "Montserrat", sans-serif;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.dropdown-menu li.port-other input::placeholder {
+  color: #49454f;
+  opacity: 1;
+}
+
+.dropdown-menu li.port-other.typing {
+  cursor: text;
+}
+
+.dropdown-menu li.port-other.typing:hover {
+  background-color: transparent;
+}
+
+.dropdown-menu li.port-other.typing span {
+  display: none;
+}
+
+.dropdown-menu li.port-other.typing input {
+  display: block;
+}
+
+.dropdown-menu li.port-other.typing::after {
+  content: "PRESS ENTER";
+  flex: 0 0 auto;
+  margin-right: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #49454f;
+}

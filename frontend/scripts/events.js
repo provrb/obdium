@@ -195,7 +195,16 @@ listen("connection-status", async (event) => {
       emit("get-readiness-tests");
     }
   } else {
-    if (!window.connected) return;
+    if (!window.connected) {
+      // A connect attempt failed. Say why, and let the user try again
+      // (CONNECT is disabled while an attempt is in progress).
+      connectButton.disabled = false;
+      if (event.payload.message) {
+        status.textContent = event.payload.message.toUpperCase();
+        addNotification("COULD NOT CONNECT", event.payload.message);
+      }
+      return;
+    }
 
     connectionLabel.textContent = "ELM327 NOT CONNECTED";
     status.textContent = "NO CONNECTION ESTABLISHED";
@@ -349,25 +358,103 @@ listen("update-serial-ports", (event) => {
   if (!event.payload) {
     return;
   }
-  
+
   console.log("received serial ports:", event);
 
-  for (const [port, baudRate] of event.payload) {
-    // append serial port connect option
+  // Every port the computer has is listed, and every one says where it
+  // stands: still being checked, answered as an ELM327 (these come first and
+  // bring their baud rate with them), or gave no reply. A port that gave no
+  // reply can still be picked, with the baud rate chosen by hand.
+  const { ports, scanning, checked } = event.payload;
+
+  for (const port of ports) {
     const portOption = document.createElement("li");
-    portOption.textContent = port;
-    portOption.dataset.value = port;
+    portOption.textContent = port.name;
+    portOption.dataset.value = port.name;
+    if (scanning) portOption.classList.add("port-checking");
+    else if (port.isElm) portOption.classList.add("port-elm");
+    else if (checked) portOption.classList.add("port-no-reply");
     serialPortMenu.appendChild(portOption);
 
     portOption.addEventListener("click", () => {
-      baudRateSelected.textContent = baudRate;
+      if (port.isElm) {
+        setBaudRate(port.baudRate);
+      } else {
+        useDefaultBaudRateIfUnset();
+      }
     });
   }
 
-  const refreshButton = document.getElementById("refresh-serial-ports");
-  const refreshIcon = refreshButton.querySelector("svg");
+  // Last entry: a port the computer does not list, such as a virtual port
+  // or a symlink. It looks like any other entry until it is clicked, then
+  // becomes a field to type the name into.
+  const otherOption = document.createElement("li");
+  otherOption.className = "port-other";
 
-  refreshIcon.classList.remove("spinning");
+  const otherLabel = document.createElement("span");
+  otherLabel.textContent = "OTHER PORT";
+
+  const otherInput = document.createElement("input");
+  otherInput.type = "text";
+  otherInput.placeholder = "PORT NAME";
+  otherInput.spellcheck = false;
+  otherInput.autocomplete = "off";
+
+  otherOption.append(otherLabel, otherInput);
+  serialPortMenu.appendChild(otherOption);
+
+  const stopTyping = () => {
+    otherInput.value = "";
+    otherOption.classList.remove("typing");
+  };
+
+  // The menu treats a click on any entry as a pick, so keep this one to
+  // itself and start typing instead.
+  otherOption.addEventListener("click", (clickEvent) => {
+    clickEvent.stopPropagation();
+    otherOption.classList.add("typing");
+    otherInput.focus();
+  });
+
+  otherInput.addEventListener("keydown", (keyEvent) => {
+    if (keyEvent.key === "Escape") {
+      stopTyping();
+      return;
+    }
+    if (keyEvent.key !== "Enter") return;
+
+    const port = otherInput.value.trim();
+    if (!port) return;
+
+    serialPortSelected.textContent = port;
+    serialPortSelected.dataset.value = port;
+    serialPortMenu.style.display = "none";
+    useDefaultBaudRateIfUnset();
+    stopTyping();
+  });
+
+  // Clicking away without typing anything puts the entry back as it was.
+  otherInput.addEventListener("blur", () => {
+    if (otherInput.value.trim() === "") stopTyping();
+  });
+
+  // The first list arrives straight away and a second one follows once
+// Demo mode shows a baud rate of 0. When moving to a real port whose speed
+// is not known, start from the most common ELM327 speed.
+function useDefaultBaudRateIfUnset() {
+  if (baudRateSelected.textContent.trim() === "0") setBaudRate(38400);
+}
+
+function setBaudRate(baudRate) {
+  baudRateSelected.textContent = baudRate;
+  baudRateSelected.dataset.value = baudRate;
+}
+
+  // every port has been checked, so keep spinning until then.
+  if (!scanning) {
+    const refreshButton = document.getElementById("refresh-serial-ports");
+    refreshButton.querySelector("svg").classList.remove("spinning");
+  }
 });
 
 const readinessTests = document.getElementById("readiness-tests-list");
