@@ -1,7 +1,16 @@
+mod diagnostic_view;
+mod ports;
+
+use obdium::adapter_connection::NativeReadError;
+use obdium::adapter_discovery::SerialPortInventory;
+use obdium::diagnostic_worker::{DiagnosticRequest, DiagnosticResult, DiagnosticWorker};
+use obdium::dtc_transaction::DtcService;
+use obdium::live_data::LivePid;
 use obdium::preview_services::{session, worker};
 use obdium::OBD;
+use ports::{format_names, prepare_target, PortScan, ScanPoll};
 use session::{Permit, PreviewSession};
-use slint::{ComponentHandle, Timer, TimerMode};
+use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::mpsc::{TryRecvError, TrySendError};
@@ -20,8 +29,18 @@ fn core_status(core: &OBD) -> &'static str {
 
 fn render_session(ui: &PreviewWindow, state: &PreviewSession) {
     ui.set_demo_active(state.is_active());
+    if !state.is_active() {
+        ui.set_sensor_index(-1);
+        ui.set_sensor_detail("".into());
+    }
     ui.set_sample_available(state.can_request());
     ui.set_rpm_text(state.rpm_text().into());
+    let preview = if state.is_active() {
+        diagnostic_view::synthetic_diagnostic_preview()
+    } else {
+        String::new()
+    };
+    ui.set_diagnostic_preview(preview.into());
 }
 
 // Refresh even if a rejected reply changed the visible request state.
@@ -136,6 +155,10 @@ fn request_demo_sample(
 
 #[derive(Clone, Copy, Debug)]
 enum SmokePhase {
+    WorkerProbe(u64),
+    WorkerLive(u64),
+    WorkerDtcs(u64),
+    WorkerShutdown,
     Startup,
     FirstSample,
     RepeatSample,
@@ -148,6 +171,9 @@ fn smoke_idle(ui: &PreviewWindow) -> bool {
     !ui.get_demo_active()
         && !ui.get_sample_available()
         && ui.get_rpm_text().as_str() == "Unavailable"
+        && ui.get_diagnostic_preview().is_empty()
+        && ui.get_sensor_index() == -1
+        && ui.get_sensor_detail().is_empty()
 }
 
 fn smoke_pending(ui: &PreviewWindow) -> bool {
@@ -160,6 +186,13 @@ fn smoke_sample(ui: &PreviewWindow) -> bool {
     ui.get_demo_active()
         && ui.get_sample_available()
         && ui.get_rpm_text().as_str() == "1726 rpm (synthetic)"
+        && ui.get_diagnostic_preview().contains("CAN 7E8: 0 km/h")
+        && ui
+            .get_diagnostic_preview()
+            .contains("CAN 7E8: Load=no, Coolant=no, RPM=yes, Speed=yes")
+        && ui
+            .get_diagnostic_preview()
+            .contains("CAN 7E9: Load=no, Coolant=no, RPM=no, Speed=yes")
 }
 
 fn smoke_stale(ui: &PreviewWindow) -> bool {
@@ -169,11 +202,20 @@ fn smoke_stale(ui: &PreviewWindow) -> bool {
 }
 
 // Exercise the actual generated callbacks and worker using the real event loop.
-// This is synthetic-only and does not simulate physical keyboard/mouse input.
-fn start_window_smoke(ui: &PreviewWindow, timer: &Timer, passed: Rc<Cell<bool>>) {
+// No physical connection, port enumeration or keyboard/mouse input.
+fn start_window_smoke(
+    ui: &PreviewWindow,
+    timer: &Timer,
+    passed: Rc<Cell<bool>>,
+) -> std::io::Result<()> {
+    let mut native = DiagnosticWorker::spawn()?;
+    let sequence = native
+        .submit(DiagnosticRequest::Probe)
+        .map_err(|_| std::io::Error::other("offline probe submission failed"))?;
+    let native = RefCell::new(native);
     let weak = ui.as_weak();
     let deadline = Instant::now() + Duration::from_secs(15);
-    let phase = Cell::new(SmokePhase::Startup);
+    let phase = Cell::new(SmokePhase::WorkerProbe(sequence));
     timer.start(TimerMode::Repeated, Duration::from_millis(50), move || {
         let now = Instant::now();
         let current = phase.replace(SmokePhase::Startup);
@@ -184,6 +226,70 @@ fn start_window_smoke(ui: &PreviewWindow, timer: &Timer, passed: Rc<Cell<bool>>)
                 && ui.get_core_status().as_str() == "Core: initialized, disconnected"
         }) {
             match current {
+                SmokePhase::WorkerProbe(sequence) if smoke_idle(&ui) => {
+                    let mut native = native.borrow_mut();
+                    match native.poll() {
+                        Ok(None) => next = Some(current),
+                        Ok(Some(reply))
+                            if reply.sequence == sequence
+                                && matches!(
+                                    reply.result,
+                                    DiagnosticResult::Probe(Err(NativeReadError::Disconnected))
+                                ) =>
+                        {
+                            if let Ok(sequence) =
+                                native.submit(DiagnosticRequest::ReadLive(LivePid::EngineSpeed))
+                            {
+                                next = Some(SmokePhase::WorkerLive(sequence));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                SmokePhase::WorkerLive(sequence) if smoke_idle(&ui) => {
+                    let mut native = native.borrow_mut();
+                    match native.poll() {
+                        Ok(None) => next = Some(current),
+                        Ok(Some(reply))
+                            if reply.sequence == sequence
+                                && matches!(
+                                    reply.result,
+                                    DiagnosticResult::Live(Err(NativeReadError::Disconnected))
+                                ) =>
+                        {
+                            if let Ok(sequence) =
+                                native.submit(DiagnosticRequest::ReadDtcs(DtcService::Confirmed))
+                            {
+                                next = Some(SmokePhase::WorkerDtcs(sequence));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                SmokePhase::WorkerDtcs(sequence) if smoke_idle(&ui) => {
+                    let mut native = native.borrow_mut();
+                    match native.poll() {
+                        Ok(None) => next = Some(current),
+                        Ok(Some(reply))
+                            if reply.sequence == sequence
+                                && matches!(
+                                    reply.result,
+                                    DiagnosticResult::Dtcs(Err(NativeReadError::Disconnected))
+                                ) =>
+                        {
+                            native.begin_shutdown();
+                            next = Some(SmokePhase::WorkerShutdown);
+                        }
+                        _ => {}
+                    }
+                }
+                SmokePhase::WorkerShutdown if smoke_idle(&ui) => {
+                    match native.borrow_mut().poll_shutdown() {
+                        Ok(false) => next = Some(current),
+                        Ok(true) => next = Some(SmokePhase::Startup),
+                        Err(_) => {}
+                    }
+                }
                 SmokePhase::Startup if !ui.window().is_visible() => {
                     next = Some(SmokePhase::Startup);
                 }
@@ -197,9 +303,22 @@ fn start_window_smoke(ui: &PreviewWindow, timer: &Timer, passed: Rc<Cell<bool>>)
                     next = Some(SmokePhase::FirstSample);
                 }
                 SmokePhase::FirstSample if ui.window().is_visible() && smoke_sample(&ui) => {
-                    ui.invoke_request_sample();
-                    if smoke_pending(&ui) {
-                        next = Some(SmokePhase::RepeatSample);
+                    ui.invoke_inspect_sensor(0);
+                    let rpm_ok = ui.get_sensor_index() == 0
+                        && ui.get_sensor_detail().as_str()
+                            == "SYNTHETIC recorded RPM support: CAN 7E8=yes, CAN 7E9=no";
+                    ui.invoke_inspect_sensor(-1);
+                    let invalid_clears =
+                        ui.get_sensor_index() == -1 && ui.get_sensor_detail().is_empty();
+                    ui.invoke_inspect_sensor(1);
+                    let speed_ok = ui.get_sensor_index() == 1
+                        && ui.get_sensor_detail().as_str()
+                            == "SYNTHETIC recorded Speed support: CAN 7E8=yes, CAN 7E9=yes";
+                    if rpm_ok && invalid_clears && speed_ok {
+                        ui.invoke_request_sample();
+                        if smoke_pending(&ui) {
+                            next = Some(SmokePhase::RepeatSample);
+                        }
                     }
                 }
                 SmokePhase::RepeatSample if ui.window().is_visible() && smoke_pending(&ui) => {
@@ -209,6 +328,7 @@ fn start_window_smoke(ui: &PreviewWindow, timer: &Timer, passed: Rc<Cell<bool>>)
                     ui.invoke_request_sample();
                     if smoke_pending(&ui) {
                         ui.invoke_toggle_demo();
+                        ui.invoke_inspect_sensor(0);
                         if smoke_idle(&ui) {
                             next = Some(SmokePhase::Stopped(now));
                         }
@@ -253,12 +373,26 @@ fn start_window_smoke(ui: &PreviewWindow, timer: &Timer, passed: Rc<Cell<bool>>)
         }
         if !passed.get() {
             eprintln!("Native window smoke failed in phase {current:?}");
+            if let Some(ui) = weak.upgrade() {
+                eprintln!(
+                    "Smoke state: active={}, available={}, sample={}, rpm_unavailable={}, preview_empty={}, sensor_index={}, detail_empty={}, visible={}",
+                    ui.get_demo_active(),
+                    ui.get_demo_available(),
+                    ui.get_sample_available(),
+                    ui.get_rpm_text().as_str() == "Unavailable",
+                    ui.get_diagnostic_preview().is_empty(),
+                    ui.get_sensor_index(),
+                    ui.get_sensor_detail().is_empty(),
+                    ui.window().is_visible()
+                );
+            }
         }
         if let Err(error) = slint::quit_event_loop() {
             passed.set(false);
             eprintln!("Window smoke shutdown failed: {error}");
         }
     });
+    Ok(())
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -274,7 +408,82 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // retains callback closures until component destruction.
     let worker = Rc::new(RefCell::new(Some(worker)));
     ui.set_demo_available(true);
+    let choices = diagnostic_view::synthetic_sensor_choices();
+    let mut names = vec![SharedString::from("Select a recorded sensor")];
+    names.extend(
+        choices
+            .iter()
+            .map(|choice| SharedString::from(choice.label)),
+    );
+    ui.set_sensor_names(ModelRc::new(VecModel::from(names)));
+    let weak = ui.as_weak();
+    ui.on_inspect_sensor(move |index| {
+        if let Some(ui) = weak.upgrade() {
+            let detail = diagnostic_view::sensor_detail(&choices, ui.get_demo_active(), index);
+            ui.set_sensor_index(if detail.is_empty() { -1 } else { index });
+            ui.set_sensor_detail(detail.into());
+        }
+    });
     render_session(&ui, &state.borrow());
+
+    let port_scan = Rc::new(RefCell::new(None::<PortScan>));
+    let port_inventory = Rc::new(RefCell::new(None::<SerialPortInventory>));
+    // Automated window smoke must not access host hardware discovery.
+    ui.set_port_scan_available(!smoke);
+    let weak = ui.as_weak();
+    let callback_scan = Rc::clone(&port_scan);
+    let callback_inventory = Rc::clone(&port_inventory);
+    ui.on_scan_ports(move || {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut pending = callback_scan.borrow_mut();
+        if smoke || pending.is_some() {
+            return;
+        }
+        // Revoke the old snapshot before a refresh, even if spawning fails.
+        callback_inventory.borrow_mut().take();
+        ui.set_port_index(-1);
+        ui.set_port_names(ModelRc::new(VecModel::<SharedString>::default()));
+        ui.set_selection_available(false);
+        ui.set_selection_status("No connection target selected".into());
+        match PortScan::start() {
+            Ok(scan) => {
+                *pending = Some(scan);
+                ui.set_port_scan_available(false);
+                ui.set_port_status("Enumerating serial ports…".into());
+            }
+            Err(_) => {
+                ui.set_port_status("Could not start port discovery".into());
+            }
+        }
+    });
+
+    let weak = ui.as_weak();
+    let callback_inventory = Rc::clone(&port_inventory);
+    ui.on_prepare_connection(move |port, baud, protocol| {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        if smoke {
+            return;
+        }
+        let inventory = callback_inventory.borrow();
+        let target = inventory
+            .as_ref()
+            .and_then(|inventory| prepare_target(inventory, port, baud, protocol));
+        match target {
+            Some(target) => ui.set_selection_status(
+                format!(
+                    "Selected {} at {} baud; no connection opened",
+                    target.port(),
+                    target.baud_rate()
+                )
+                .into(),
+            ),
+            None => ui.set_selection_status("Invalid or unavailable selection".into()),
+        }
+    });
 
     let weak = ui.as_weak();
     let callback_state = Rc::clone(&state);
@@ -312,10 +521,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let weak = ui.as_weak();
     let timer_state = Rc::clone(&state);
     let timer_worker = Rc::clone(&worker);
+    let timer_scan = Rc::clone(&port_scan);
+    let timer_inventory = Rc::clone(&port_inventory);
     timer.start(TimerMode::Repeated, Duration::from_millis(50), move || {
         let Some(ui) = weak.upgrade() else {
             return;
         };
+        {
+            let mut pending = timer_scan.borrow_mut();
+            if let Some(scan) = pending.as_ref() {
+                if let ScanPoll::Finished(result) = scan.poll() {
+                    pending.take();
+                    match result {
+                        Ok(inventory) => {
+                            let names: Vec<SharedString> = inventory
+                                .names()
+                                .iter()
+                                .map(|name| SharedString::from(name.as_str()))
+                                .collect();
+                            ui.set_selection_available(!names.is_empty() && !smoke);
+                            ui.set_port_names(ModelRc::new(VecModel::from(names)));
+                            ui.set_port_index(-1);
+                            ui.set_port_status(format_names(inventory.names()).into());
+                            *timer_inventory.borrow_mut() = Some(inventory);
+                        }
+                        Err(message) => ui.set_port_status(message.into()),
+                    }
+                    ui.set_port_scan_available(!smoke);
+                }
+            }
+        }
         let mut state = timer_state.borrow_mut();
         let mut changed = state.expire(Instant::now());
         let mut worker_slot = timer_worker.borrow_mut();
@@ -343,11 +578,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let smoke_timer = Timer::default();
     let smoke_passed = Rc::new(Cell::new(false));
     if smoke {
-        start_window_smoke(&ui, &smoke_timer, Rc::clone(&smoke_passed));
+        start_window_smoke(&ui, &smoke_timer, Rc::clone(&smoke_passed))?;
     }
     let result = ui.run();
     smoke_timer.stop();
     timer.stop();
+    port_scan.borrow_mut().take();
     state.borrow_mut().stop();
     drop(worker.borrow_mut().take());
     thread
@@ -359,7 +595,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Err(std::io::Error::other("Native window smoke check failed").into());
         }
         println!(
-            "Native window smoke passed: startup, repeat, cancellation, restart, staleness and shutdown"
+            "Native window smoke passed: offline diagnostic worker, startup, repeat, cancellation, restart, staleness and shutdown"
         );
     }
     Ok(())
