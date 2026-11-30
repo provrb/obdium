@@ -15,8 +15,9 @@ use crate::{connect_obd, track_data, OBD};
 use obdium::dicts::PID_INFOS;
 use obdium::scalar::UnitPreferences;
 use obdium::vin::VIN;
-use obdium::{Command, PAUSE_OBD_COUNT};
-use std::sync::atomic::Ordering;
+use obdium::{Command, SerialPortCandidate, PAUSE_OBD_COUNT};
+use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{async_runtime::spawn, WebviewWindow};
@@ -113,12 +114,71 @@ pub fn listen_send_readiness_test(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<O
     }
 }
 
+static PORT_SCAN_RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// What the Connect screen receives for its serial port dropdown.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct SerialPortList {
+    ports: Vec<SerialPortCandidate>,
+    /// True while the ports are still being checked for an ELM327; a second
+    /// list with the results follows.
+    scanning: bool,
+    /// Whether these ports have been checked. False for the first, instant
+    /// list, and while connected (the adapter is busy, so nothing is probed).
+    checked: bool,
+}
+
 pub fn listen_send_ports(window: &Arc<WebviewWindow>) {
     let window_arc = Arc::new(window.clone());
     let window_clone = Arc::clone(&window_arc);
     window_clone.listen("get-serial-ports", move |_| {
-        println!("sending serial ports!");
-        let _ = window_arc.emit("update-serial-ports", OBD::get_open_serial_ports());
+        // One scan at a time: two scans would fight over the same ports.
+        if PORT_SCAN_RUNNING.swap(true, Ordering::SeqCst) {
+            return;
+        }
+
+        // Checking every port takes several seconds, so do it off the event
+        // thread and show the port names straight away.
+        let window = Arc::clone(&window_arc);
+        std::thread::spawn(move || {
+            println!("sending serial ports!");
+
+            let unchecked: Vec<SerialPortCandidate> = OBD::list_serial_ports()
+                .into_iter()
+                .map(|name| SerialPortCandidate {
+                    name,
+                    baud_rate: None,
+                    is_elm: false,
+                })
+                .collect();
+
+            // While connected, the adapter is busy answering the dashboard,
+            // so the ports are listed without being probed.
+            let connected = ACTIVE_OBD.lock().unwrap().is_some();
+
+            let _ = window.emit(
+                "update-serial-ports",
+                SerialPortList {
+                    ports: unchecked,
+                    scanning: !connected,
+                    checked: false,
+                },
+            );
+
+            if !connected {
+                let _ = window.emit(
+                    "update-serial-ports",
+                    SerialPortList {
+                        ports: OBD::scan_serial_ports(),
+                        scanning: false,
+                        checked: true,
+                    },
+                );
+            }
+
+            PORT_SCAN_RUNNING.store(false, Ordering::SeqCst);
+        });
     });
 }
 
