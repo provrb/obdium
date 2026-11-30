@@ -117,10 +117,13 @@ test("actual graph listener ignores malformed identities and uses monotonic elap
   assert.deepEqual(Array.from(graph.data.datasets[0].data), [0, null, null]);
   context.stopGraphTracking();
   assert.equal(released, 2);
+  assert.deepEqual(Array.from(graph.data.labels), []);
+  assert.deepEqual(Array.from(graph.data.datasets[0].data), []);
   listener({ payload: { name: "RPM", value: 5000, unit: "RPM" } });
   monotonic = 5100;
   tick();
-  assert.deepEqual(Array.from(graph.data.datasets[0].data), [0, null, null]);
+  assert.deepEqual(Array.from(graph.data.labels), []);
+  assert.deepEqual(Array.from(graph.data.datasets[0].data), []);
 });
 
 test("queued measurement expires at the exclusive age boundary", () => {
