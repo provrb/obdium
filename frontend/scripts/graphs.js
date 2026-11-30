@@ -3,6 +3,7 @@
 // dragging one onto a graph replaces what that graph shows.
 
 const { listen } = window.__TAURI__.event;
+import { registerSearch, rerunSearch } from "./search.js";
 
 const MAX_GRAPHS = 4;
 
@@ -25,7 +26,6 @@ const sidebar = document.getElementById("graph-sidebar");
 const resizer = document.getElementById("graph-resizer");
 const readingList = document.getElementById("graph-readings");
 const readingHint = document.getElementById("graph-readings-hint");
-const searchInput = document.getElementById("graph-search");
 const graphArea = document.getElementById("graph-area");
 const emptyState = document.getElementById("graph-empty");
 const chartFont = { family: "Montserrat, Arial, sans-serif", size: 11 };
@@ -104,19 +104,24 @@ function addReading(name) {
   readingList.insertBefore(row, next ?? null);
 
   row.addEventListener("pointerdown", (event) => startPress(event, reading));
-  applySearch();
+  rerunSearch("graphs");
   showHint();
   return reading;
 }
 
-function applySearch() {
-  const query = searchInput.value.trim().toUpperCase();
-  for (const reading of readings.values()) {
-    reading.row.style.display = reading.name.includes(query) ? "" : "none";
-  }
-}
-
-searchInput.addEventListener("input", applySearch);
+// The header's search box filters the list of readings.
+registerSearch("graphs", {
+  placeholder: "SEARCH LIVE DATA",
+  apply: (query) => {
+    let matches = 0;
+    for (const reading of readings.values()) {
+      const match = reading.name.includes(query);
+      reading.row.style.display = match ? "" : "none";
+      if (match) matches++;
+    }
+    return matches;
+  },
+});
 
 function showHint(message) {
   if (message) {

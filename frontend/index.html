@@ -5,12 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>OBDII Dashboard</title>
     <script src="assets/vendor/chart.umd.min.js"></script>
+    <script type="module" src="scripts/search.js"></script>
     <script type="module" src="scripts/events.js"></script>
     <script type="module" src="scripts/settings.js"></script>
     <script type="module" src="scripts/main.js"></script>
     <script type="module" src="scripts/features.js"></script>
     <script type="module" src="scripts/agent.js"></script>
     <script type="module" src="scripts/graphs.js"></script>
+    <script type="module" src="scripts/pids.js"></script>
+    <script type="module" src="scripts/readiness.js"></script>
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="layout.css" />
     <link rel="stylesheet" href="scrollbar.css" />
@@ -23,6 +26,7 @@
     <link rel="stylesheet" href="components/buttons.css" />
     <link rel="stylesheet" href="components/agent.css" />
     <link rel="stylesheet" href="components/graphs.css" />
+    <link rel="stylesheet" href="components/pid-list.css" />
 
     <link rel="stylesheet" href="fonts.css" />
   </head>
@@ -331,13 +335,34 @@
           <div class="car-model">UNAVAILABLE</div>
           <div class="vin">VIN: ?????????????????</div>
         </div>
-        <div class="search-container">
-          <input class="search" type="text" placeholder="Search" />
-          <img
-            src="/assets/icons/search.png"
-            alt="Search"
+        <div class="search-container" id="search-container">
+          <svg
             class="search-icon"
+            xmlns="http://www.w3.org/2000/svg"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.4"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+          </svg>
+          <input
+            class="search"
+            id="search"
+            type="text"
+            placeholder="SEARCH"
+            spellcheck="false"
+            autocomplete="off"
           />
+          <span class="search-count" id="search-count"></span>
+          <button class="search-clear" id="search-clear" title="Clear search">
+            &times;
+          </button>
         </div>
       </div>
 
@@ -524,50 +549,166 @@
       <!-- <div id="tests" class="screen" style="display: none"></div> -->
 
       <div id="edit" class="screen" style="display: none">
-        <div id="pid-list-header" class="screen-label">VIEW PIDS (0)</div>
-        <div class="connection-details">ADD & VIEW SUPPORTED PIDS TO 'OBD OVERVIEW'</div>
-        <div class="button-row" style="margin-bottom: 20px">
-          <div
-            class="btn"
-            id="pid-add"
-            style="background-color: #1f1f1f; width: 105px; margin-top: -5px"
-          >
-            ADD PID
-          </div>
+        <div id="pid-list-header" class="screen-label">PID LIST</div>
+        <div class="connection-details" id="pid-summary">
+          CONNECT TO A VEHICLE TO SEE WHICH PIDS IT SUPPORTS
         </div>
-        <div
-          id="pid-list"
-          class="info-row-scroll"
-          style="margin-top: -10px"
-        ></div>
+
+        <div class="pid-toolbar">
+          <div class="pid-filters">
+            <button class="pid-filter active" data-filter="all">
+              ALL<span class="pid-filter-count">0</span>
+            </button>
+            <button class="pid-filter" data-filter="supported">
+              SUPPORTED<span class="pid-filter-count">0</span>
+            </button>
+            <button class="pid-filter" data-filter="unsupported">
+              NOT SUPPORTED<span class="pid-filter-count">0</span>
+            </button>
+            <button class="pid-filter" data-filter="custom">
+              CUSTOM<span class="pid-filter-count">0</span>
+            </button>
+          </div>
+          <button class="btn" id="pid-add">ADD PID</button>
+        </div>
+
+        <form class="pid-form" id="pid-form" style="display: none">
+          <div class="pid-form-fields">
+            <div class="pid-form-field name">
+              <label for="pid-form-name">NAME</label>
+              <input
+                type="text"
+                id="pid-form-name"
+                placeholder="E.G. TRANS FLUID TEMP"
+                maxlength="55"
+                spellcheck="false"
+                autocomplete="off"
+              />
+            </div>
+            <div class="pid-form-field mode">
+              <label for="pid-form-mode">MODE</label>
+              <input
+                type="text"
+                id="pid-form-mode"
+                placeholder="22"
+                maxlength="2"
+                spellcheck="false"
+                autocomplete="off"
+              />
+            </div>
+            <div class="pid-form-field pid">
+              <label for="pid-form-pid">PID</label>
+              <input
+                type="text"
+                id="pid-form-pid"
+                placeholder="1234"
+                maxlength="6"
+                spellcheck="false"
+                autocomplete="off"
+              />
+            </div>
+            <div class="pid-form-field equation">
+              <label for="pid-form-equation">EQUATION</label>
+              <input
+                type="text"
+                id="pid-form-equation"
+                placeholder="(256*A+B)/4"
+                spellcheck="false"
+                autocomplete="off"
+              />
+            </div>
+            <div class="pid-form-field">
+              <span class="pid-form-label">UNIT</span>
+              <div class="dropdown">
+                <button
+                  type="button"
+                  class="dropdown-toggle"
+                  id="pid-form-unit"
+                  data-value=""
+                >
+                  NONE
+                </button>
+                <ul class="dropdown-menu" id="pid-form-unit-menu">
+                    <li data-value="">NONE</li>
+                    <li data-value="%">%</li>
+                    <li data-value="RPM">RPM</li>
+                    <li data-value="°C">°C</li>
+                    <li data-value="°F">°F</li>
+                    <li data-value="°">° (DEGREES)</li>
+                    <li data-value="kPa">KPA</li>
+                    <li data-value="Pa">PA</li>
+                    <li data-value="PSI">PSI</li>
+                    <li data-value="V">V</li>
+                    <li data-value="mA">MA</li>
+                    <li data-value="km/h">KM/H</li>
+                    <li data-value="mph">MPH</li>
+                    <li data-value="km">KM</li>
+                    <li data-value="mi">MI</li>
+                    <li data-value="m">M</li>
+                    <li data-value="ft">FT</li>
+                    <li data-value="s">S</li>
+                    <li data-value="mins">MINS</li>
+                    <li data-value="h">H</li>
+                    <li data-value="g/s">G/S</li>
+                    <li data-value="Kg/s">KG/S</li>
+                    <li data-value="L/h">L/H</li>
+                    <li data-value="gal/h">GAL/H</li>
+                    <li data-value="Nm">NM</li>
+                    <li data-value="ft-lb">FT-LB</li>
+                    <li data-value="ppm">PPM</li>
+                    <li data-value="mg/stroke">MG/STROKE</li>
+                    <li data-value="ratio">RATIO</li>
+                </ul>
+              </div>
+            </div>
+            <div class="pid-form-field">
+              <span class="pid-form-label">COMMAND</span>
+              <div class="pid-form-command" id="pid-form-command">--</div>
+            </div>
+          </div>
+          <div class="pid-form-footer">
+            <div class="pid-form-hint" id="pid-form-hint"></div>
+            <button type="button" class="btn" id="pid-form-cancel">
+              CANCEL
+            </button>
+            <button type="submit" class="btn" id="pid-form-track" disabled>
+              TRACK PID
+            </button>
+          </div>
+        </form>
+
+        <div class="pid-empty" id="pid-empty"></div>
+        <div id="pid-list" class="pid-list"></div>
       </div>
 
       <div id="readiness-tests" class="screen" style="display: none">
         <div id="readiness-tests-header" class="screen-label">
           I/M READINESS TESTS
         </div>
-        <div class="connection-details">VIEW STATUS OF INSPECTION/MAINTENANCE TESTS</div>
+        <div class="connection-details" id="readiness-summary">
+          VIEW STATUS OF INSPECTION/MAINTENANCE TESTS
+        </div>
         <div class="button-row">
-          <button
-            id="readiness-test-refresh"
-            class="btn"
-            style="background-color: #1f1f1f; width: 105px; margin-top: -5px"
-          >
-            REFRESH
-          </button>
-          <button
-            id="readiness-test-export"
-            class="btn"
-            style="background-color: #1f1f1f; width: 105px; margin-top: -5px"
-          >
+          <button id="readiness-test-refresh" class="btn">REFRESH</button>
+          <button id="readiness-test-export" class="btn" disabled>
             EXPORT
           </button>
         </div>
         <div
-          id="readiness-tests-list"
-          class="info-row-scroll"
-          style="margin-top: 10px"
-        ></div>
+          class="readiness-progress"
+          id="readiness-progress"
+          style="display: none"
+        >
+          <div
+            class="readiness-progress-fill"
+            id="readiness-progress-fill"
+          ></div>
+        </div>
+        <div class="readiness-empty" id="readiness-empty">
+          CONNECT TO A VEHICLE TO SEE WHICH OF ITS EMISSIONS SELF-TESTS HAVE
+          FINISHED RUNNING.
+        </div>
+        <div id="readiness-tests-list" class="readiness-list"></div>
       </div>
 
       <div id="graphs" class="screen" style="display: none">
@@ -578,14 +719,6 @@
 
         <div class="graphs">
           <div class="graph-sidebar" id="graph-sidebar">
-            <input
-              type="text"
-              class="graph-search"
-              id="graph-search"
-              placeholder="SEARCH LIVE DATA"
-              spellcheck="false"
-              autocomplete="off"
-            />
             <div class="graph-readings-hint" id="graph-readings-hint"></div>
             <ul class="graph-readings" id="graph-readings"></ul>
           </div>
@@ -901,31 +1034,6 @@
 
   <script>
     const { listen, emit } = window.__TAURI__.event;
-
-    /// Search bar functionality for dashboard
-
-    const searchInput = document.querySelector(".search");
-
-    searchInput.addEventListener("input", () => {
-      const query = searchInput.value.toLowerCase();
-      const cards = document.querySelectorAll(".card");
-      const rows = document.querySelectorAll(".info-row");
-
-      // Filter cards in dashboard
-      cards.forEach((card) => {
-        const title = card.querySelector("h3").textContent.toLowerCase();
-        const match = title.includes(query);
-        card.style.display = match ? "flex" : "none";
-      });
-
-      // Filter PID rows in edit screen
-      rows.forEach((row) => {
-        const name = row.querySelector(".name").textContent.toLowerCase();
-        const match = name.includes(query);
-        const group = row.closest(".pid-group");
-        group.style.display = match ? "block" : "none";
-      });
-    });
 
     const decodeVinBtn = document.getElementById("vin-decode-start");
     const vinInput = document.querySelector(".vin-input");
