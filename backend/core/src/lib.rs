@@ -7,6 +7,7 @@ pub mod obd;
 mod pid;
 pub mod pid_collection;
 pub mod pid_support;
+pub mod preview_services;
 pub mod protocol;
 mod replay;
 mod response;

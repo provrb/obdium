@@ -1,4 +1,4 @@
-use obdium::scalar::{Scalar, Unit};
+use crate::scalar::{Scalar, Unit};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -11,14 +11,14 @@ const MAX_STANDARD_RPM: f32 = u16::MAX as f32 / 4.0;
 
 /// A ticket belongs to one demo session and one request within that session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Ticket {
+pub struct Ticket {
     generation: u64,
     sequence: u64,
 }
 
 /// A worker receives only a permit for an already-issued observation.
 #[derive(Clone, Debug)]
-pub(crate) struct Permit {
+pub struct Permit {
     ticket: Ticket,
     started: Instant,
     deadline: Instant,
@@ -27,11 +27,11 @@ pub(crate) struct Permit {
 }
 
 impl Permit {
-    pub(crate) fn ticket(&self) -> Ticket {
+    pub fn ticket(&self) -> Ticket {
         self.ticket
     }
 
-    pub(crate) fn is_live(&self, now: Instant) -> bool {
+    pub fn is_live(&self, now: Instant) -> bool {
         self.remaining(now).is_some()
     }
 
@@ -61,7 +61,7 @@ impl Permit {
 
 /// Typed synthetic observation, distinct from request lifecycle state.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Observation {
+pub enum Observation {
     Rpm(f32),
     NoData,
     Invalid,
@@ -72,7 +72,7 @@ pub(crate) enum Observation {
 }
 
 impl Observation {
-    pub(crate) fn from_scalar(sample: &Scalar) -> Self {
+    pub fn from_scalar(sample: &Scalar) -> Self {
         if sample.unit == Unit::NoData {
             Self::NoData
         } else if sample.unit != Unit::RPM || !(0.0..=MAX_STANDARD_RPM).contains(&sample.value) {
@@ -82,7 +82,7 @@ impl Observation {
         }
     }
 
-    pub(crate) fn text(self) -> String {
+    pub fn text(self) -> String {
         match self {
             Self::Rpm(value) => format!("{value} rpm (synthetic)"),
             Self::NoData => "No data".into(),
@@ -112,7 +112,7 @@ enum RequestFailure {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct PreviewSession {
+pub struct PreviewSession {
     generation: u64,
     sequence: u64,
     active: bool,
@@ -123,7 +123,7 @@ pub(crate) struct PreviewSession {
 
 impl PreviewSession {
     /// Starts a new synthetic session. Counter exhaustion fails closed.
-    pub(crate) fn start(&mut self) -> bool {
+    pub fn start(&mut self) -> bool {
         self.stop();
         let Some(generation) = self.generation.checked_add(1) else {
             return false;
@@ -134,7 +134,7 @@ impl PreviewSession {
         true
     }
 
-    pub(crate) fn stop(&mut self) {
+    pub fn stop(&mut self) {
         self.active = false;
         if let Some(pending) = self.pending.as_ref() {
             self.cancel(pending.ticket);
@@ -143,17 +143,17 @@ impl PreviewSession {
         self.request_failure = RequestFailure::None;
     }
 
-    pub(crate) fn is_active(&self) -> bool {
+    pub fn is_active(&self) -> bool {
         self.active
     }
 
-    pub(crate) fn can_request(&self) -> bool {
+    pub fn can_request(&self) -> bool {
         self.active && self.pending.is_none()
     }
 
     /// At most one request may be outstanding. Clear the old observation
     /// before asking for a new one.
-    pub(crate) fn request(&mut self, now: Instant) -> Option<Ticket> {
+    pub fn request(&mut self, now: Instant) -> Option<Ticket> {
         self.expire(now);
         if !self.active || self.pending.is_some() {
             return None;
@@ -183,7 +183,7 @@ impl PreviewSession {
         Some(ticket)
     }
 
-    pub(crate) fn permit(&self, ticket: Ticket) -> Option<Permit> {
+    pub fn permit(&self, ticket: Ticket) -> Option<Permit> {
         self.pending
             .as_ref()
             .filter(|permit| permit.ticket == ticket)
@@ -191,7 +191,7 @@ impl PreviewSession {
     }
 
     /// Accept only the currently outstanding request, exactly once.
-    pub(crate) fn complete(&mut self, ticket: Ticket, sample: Observation, now: Instant) -> bool {
+    pub fn complete(&mut self, ticket: Ticket, sample: Observation, now: Instant) -> bool {
         let Some(pending) = self.pending.as_ref() else {
             return false;
         };
@@ -210,7 +210,7 @@ impl PreviewSession {
 
     /// Expire pending requests and successful measurements independently.
     /// A request deadline is exclusive; a stale sample is not a timeout.
-    pub(crate) fn expire(&mut self, now: Instant) -> bool {
+    pub fn expire(&mut self, now: Instant) -> bool {
         let failure = self.pending.as_ref().and_then(|pending| {
             if now < pending.started {
                 Some(RequestFailure::InvalidClock)
@@ -239,7 +239,7 @@ impl PreviewSession {
     }
 
     /// Explicit failure or cancellation for the matching request.
-    pub(crate) fn cancel(&mut self, ticket: Ticket) -> bool {
+    pub fn cancel(&mut self, ticket: Ticket) -> bool {
         if !self
             .pending
             .as_ref()
@@ -259,7 +259,7 @@ impl PreviewSession {
         }
     }
 
-    pub(crate) fn rpm_text(&self) -> String {
+    pub fn rpm_text(&self) -> String {
         match self.request_failure {
             RequestFailure::Timeout => return "Timed out".into(),
             RequestFailure::InvalidClock => return "Invalid request clock".into(),
