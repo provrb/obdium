@@ -1,7 +1,6 @@
 const { listen, emit } = window.__TAURI__.event;
 import {
   exportDtcs,
-  addGraphDropdownOption,
   appendTerminalOutput,
   addNotification,
   listenExpandPID,
@@ -267,12 +266,6 @@ listen("update-pids", (event) => {
 
     listenExpandPID(pidGroup);
 
-    addGraphDropdownOption(
-      pidInfo.pid,
-      pidInfo.pidName,
-      pidInfo.unit,
-      pidInfo.formula,
-    );
   }
 
   // Increment results counter

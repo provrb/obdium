@@ -92,10 +92,14 @@
   }
 }
 
+/* Shares the main area's grid cell and hugs its bottom-right corner, so
+   notifications also stay clear of the status bars. */
 #notification-container {
-  position: fixed;
-  bottom: 20px;
-  right: 20px;
+  grid-column: 2;
+  grid-row: 1;
+  align-self: end;
+  justify-self: end;
+  margin: 0 20px 20px 0;
   display: flex;
   flex-direction: column-reverse;
   gap: 12px;

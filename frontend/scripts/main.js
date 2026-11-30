@@ -35,7 +35,6 @@ let logFilePath = "";
 
 // UI Components
 const dropdowns = document.querySelectorAll(".dropdown");
-const graphDropdowns = document.querySelectorAll(".graph-dropdown");
 const connectButton = document.getElementById("btn-connect");
 const disconnectButton = document.getElementById("btn-disconnect");
 const clearObdButton = document.getElementById("obd-clear");
@@ -98,10 +97,6 @@ pauseObdButton.addEventListener("click", () => {
 
 dropdowns.forEach((dropdown) => {
   handleDropdown(dropdown, ".dropdown-toggle", ".dropdown-menu");
-});
-
-graphDropdowns.forEach((dropdown) => {
-  handleDropdown(dropdown, ".graph-dropdown-toggle", ".graph-dropdown-menu");
 });
 
 document.addEventListener("click", () => {
