@@ -29,7 +29,7 @@ use std::{
 };
 use tauri::{async_runtime::spawn, Emitter, Listener, Manager, WebviewWindow};
 
-use crate::bridge::{events::listen_track_custom_pid, FrontendNotification};
+use crate::bridge::{events::listen_track_custom_pid, mcp::listen_mcp, FrontendNotification};
 
 use xz2::read::XzDecoder;
 
@@ -167,6 +167,7 @@ fn main() {
                 listen_send_ports(&window_arc);
                 listen_track_custom_pid(&window_arc);
                 listen_connect_elm(&window_arc);
+                listen_mcp(&window_arc);
 
                 sleep(Duration::from_secs(1));
 

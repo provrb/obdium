@@ -1,4 +1,6 @@
 pub mod events;
+pub mod mcp;
+pub mod mcp_clients;
 
 use obdium::OBD;
 use once_cell::sync::Lazy;

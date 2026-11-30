@@ -49,12 +49,16 @@ pub enum Error {
     InvalidProtocol(u8),
     #[error("Received invalid or mangled response to command via serial connection")]
     InvalidResponse,
-    #[error("Received response explicitly containing 'NODATA' thus no meaningful data was received")]
+    #[error(
+        "Received response explicitly containing 'NODATA' thus no meaningful data was received"
+    )]
     NoData,
     #[error("No positive response received after sending OBD request to clear DTCs. Expected positive response '44' but got '{0}'")]
     DTCClearFailed(String),
 
-    #[error("Error occured during I/O operation via serial communication. Error details (if any): {0}")]
+    #[error(
+        "Error occured during I/O operation via serial communication. Error details (if any): {0}"
+    )]
     AdapterReadWriteError(String),
 
     #[error("Adapter connected, but the vehicle did not respond - {0}")]
