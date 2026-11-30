@@ -8,7 +8,7 @@ use bridge::events::{
     do_send_connection_status, listen_connect_elm, listen_decode_vin, listen_send_ports,
 };
 use obdium::{
-    vin::{vpic_db_path, APP_DATA_DIR},
+    vin::{prepare_vpic_database, vpic_db_path, VpicPreparation, APP_DATA_DIR},
     OBD,
 };
 use stats::{
@@ -17,8 +17,7 @@ use stats::{
 };
 
 use std::{
-    fs::File,
-    io::{copy, BufReader, BufWriter, Error},
+    io::Error,
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -30,8 +29,6 @@ use std::{
 use tauri::{async_runtime::spawn, Emitter, Listener, Manager, WebviewWindow};
 
 use crate::bridge::{events::listen_track_custom_pid, FrontendNotification};
-
-use xz2::read::XzDecoder;
 
 /// Loads the `vpic.sqlite` file by decoding the
 /// `vpic.sqlite.xz` file.
@@ -46,48 +43,20 @@ fn try_load_vpic_database(
     db_path: PathBuf,
     xz_path: PathBuf,
 ) -> Result<(), Error> {
-    const EXPECTED_VPIC_SQLITE_FILE_SIZE_BYTES: u64 = 1453146112;
-
-    if let Ok(vpic_sqlite) = File::open(&db_path) {
-        // vpic sqlite file exists. verify the size
-        if let Ok(metadata) = vpic_sqlite.metadata() {
-            if metadata.len() == EXPECTED_VPIC_SQLITE_FILE_SIZE_BYTES {
-                println!("[LOAD_VPIC_DATABASE] `vpic.sqlite` already loaded.");
-                return Ok(());
-            }
-        }
-    }
-
-    println!(
-        "[LOAD_VPIC_DATABASE] Loading `vpic.sqlite` - decompressing data from `vpic.sqlite.xz"
-    );
-    let _ = window.emit("display-notification", FrontendNotification {
-        title: "VIN Decoder Database",
-        description: "Loading local VIN (VPIC) database (SQLite) for the first and only time - please wait before using the VIN decoder."
-    });
-
-    // io files
-    let input = File::open(xz_path)?;
-    let output = File::create(db_path)?;
-
-    let reader = BufReader::new(input);
-    let mut writer = BufWriter::new(output);
-
-    let mut decompressor = XzDecoder::new(reader);
-    if copy(&mut decompressor, &mut writer).is_ok() {
-        println!("[LOAD_VPIC_DATABASE] Successfully decompressed and loaded `vpic.sqlite.xz` into `vpic.sqlite`");
-        let _ = window.emit("display-notification", FrontendNotification {
+    let result = prepare_vpic_database(&xz_path, &db_path);
+    let description = match &result {
+        Ok(VpicPreparation::AlreadyPresent) => return Ok(()),
+        Ok(VpicPreparation::Installed) => "Local VIN database prepared successfully.",
+        Err(_) => "Local VIN database preparation failed. Existing files were preserved; inspect the database before retrying.",
+    };
+    let _ = window.emit(
+        "display-notification",
+        FrontendNotification {
             title: "VIN Decoder Database",
-            description: "Successfully loaded local VIN (VPIC) database - you may now decode VINs as expected."
-        });
-    } else {
-        let _ = window.emit("display-notification", FrontendNotification {
-            title: "VIN Deocder Database",
-            description: "Failed loading database for the first time - VIN decoding may not function properly. Try restarting the app or opening a issue on the GitHub (github.com/provrb/obdium/issues/."
-        });
-    }
-
-    Ok(())
+            description,
+        },
+    );
+    result.map(|_| ())
 }
 
 fn track_data(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
