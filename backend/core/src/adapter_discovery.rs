@@ -65,7 +65,7 @@ impl ConnectionTarget {
     }
 }
 
-fn discover_with(
+pub(crate) fn discover_with(
     enumerate: impl FnOnce() -> serialport::Result<Vec<serialport::SerialPortInfo>>,
 ) -> serialport::Result<SerialPortInventory> {
     let mut names: Vec<_> = enumerate()?

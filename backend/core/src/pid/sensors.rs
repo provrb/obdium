@@ -1,3 +1,4 @@
+use crate::live_data::LivePid;
 use crate::{
     scalar::{Scalar, Unit},
     Command, SensorNumber, OBD,
@@ -7,11 +8,9 @@ impl OBD {
     pub fn vehicle_speed(&mut self) -> Scalar {
         self.query(Command::new_pid(b"010D"))
             .map_checked_pid_data::<1>(&[0x41, 0x0D], |[a]| {
-                Scalar::new(
-                    f32::from(a),
-                    Unit::KilometersPerHour,
-                    Some(self.unit_preferences),
-                )
+                LivePid::VehicleSpeed
+                    .decode_data(&[a], Some(self.unit_preferences))
+                    .unwrap_or_else(Scalar::no_data)
             })
     }
 

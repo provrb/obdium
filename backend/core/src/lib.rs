@@ -1,8 +1,11 @@
+pub mod adapter_connection;
 pub mod adapter_discovery;
 mod cmd;
+pub mod diagnostic_worker;
 pub mod dicts;
 pub mod dtc_transaction;
 pub mod isotp;
+pub mod live_data;
 pub mod mid;
 pub mod obd;
 mod pid;
