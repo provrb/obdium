@@ -80,11 +80,19 @@ pub fn listen_track_custom_pid(window: &Arc<WebviewWindow>) {
     });
 
     window.listen("remove-custom-pid", move |event| {
-        let pid_name = event.payload();
+        // The name arrives as a JSON string, quotes included; without
+        // decoding it, it never matches the name the PID is stored under.
+        let pid_name: String = match serde_json::from_str(event.payload()) {
+            Ok(name) => name,
+            Err(e) => {
+                println!("Failed to parse custom pid name: {e}");
+                return;
+            }
+        };
         println!("Request to remove custom pid: {pid_name}");
 
         let mut pids = CUSTOM_PIDS_TRACKED.lock().unwrap();
-        pids.remove(pid_name);
+        pids.remove(&pid_name);
     });
 }
 

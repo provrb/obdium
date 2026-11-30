@@ -3,7 +3,6 @@ import {
   exportDtcs,
   appendTerminalOutput,
   addNotification,
-  listenExpandPID,
 } from "./features.js";
 import {
   saveConnectionConfig,
@@ -220,63 +219,6 @@ listen("connection-status", async (event) => {
   }
 });
 
-listen("update-pids", (event) => {
-  const pids = event.payload;
-  const pidList = document.getElementById("pid-list");
-  pidList.innerHTML = ``;
-
-  for (const pidInfo of pids) {
-    const pidGroup = document.createElement("div");
-    pidGroup.className = "pid-group";
-    pidGroup.innerHTML = `
-        <div class="pid-container" ${!pidInfo.supported ? 'style="opacity: 0.15"' : ""} >
-            <div class="info-row">
-            <button class="arrow-icon"><img src="/assets/icons/arrow-icon.png"></button>
-            <span class="name">${pidInfo.supported ? "[SUPPORTED]" : "[UNSUPPORTED]"}  ${pidInfo.pidName.toUpperCase()}</span>
-            </div>
-            <div class="pid-details" style="display: none; height: 0;">
-            <div class="pid-data-columns">
-                <div class="pid-column">
-                <div class="pid-label">MODE</div>
-                <div class="pid-value">$${pidInfo.mode}</div>
-                </div>
-                <div class="pid-column">
-                <div class="pid-label">PID</div>
-                <div class="pid-value">${pidInfo.pid}</div>
-                </div>
-                <div class="pid-column">
-                <div class="pid-label">COMMAND</div>
-                <div class="pid-value">${pidInfo.mode + pidInfo.pid}</div>
-                </div>
-                <div class="pid-column">
-                <div class="pid-label">EQUATION</div>
-                <div class="pid-value">${pidInfo.formula == "" ? "??" : pidInfo.formula}</div>
-                </div>
-                <div class="pid-column">
-                <div class="pid-label">UNIT</div>
-                <div class="pid-value">${pidInfo.unit == "" ? "??" : pidInfo.unit.toUpperCase()}</div>
-                </div>
-            </div>
-            <button class="pid-button" id="remove-pid">REMOVE</button>
-            </div>
-        </div>
-        `;
-
-    pidList.appendChild(pidGroup);
-
-    listenExpandPID(pidGroup);
-
-  }
-
-  // Increment results counter
-  const header = document.getElementById("pid-list-header");
-  if (header.textContent != "VIEW PIDS (" + pidList.children.length + ")") {
-    addNotification("PID INDEX", "Updated list of supported parameter ID's.");
-  }
-
-  header.textContent = "VIEW PIDS (" + pidList.children.length + ")";
-});
-
 const dtcList = document.getElementById("dtc-list");
 const dtcHeader = document.getElementById("dtc-header");
 
@@ -449,28 +391,6 @@ function setBaudRate(baudRate) {
   baudRateSelected.textContent = baudRate;
   baudRateSelected.dataset.value = baudRate;
 }
-
-const readinessTests = document.getElementById("readiness-tests-list");
-listen("update-readiness-tests", (event) => {
-  readinessTests.innerHTML = ``;
-
-  addNotification("READINESS TESTS", "Updated I/M readiness test information.");
-
-  const tests = event.payload;
-  for (const test of tests) {
-    const testRow = document.createElement("div");
-    testRow.className = "info-row";
-    testRow.style = "justify-content: space-between;";
-    testRow.innerHTML = `
-<div class="name" id="test-name" style="flex: 2; font-weight: 700; color: #f7f3ff;">TEST: ${test.name}</div>
-    <div class="name" id="test-availability" style="flex: 1; font-size: 0.97rem; font-weight: 500; text-transform: uppercase; color: #d4dadf;">${test.available ? "COMPLETE" : "NOT COMPLETE"}</div>
-      <div class="name" id="test-completeness" style="flex: 1; font-size: 0.97rem; font-weight: 500; text-transform: uppercase; color: #d4dadf;">${test.complete ? "READY" : "NOT READY"}</div>
-
-    `;
-
-    readinessTests.appendChild(testRow);
-  }
-});
 
 listen("update-command-output", (event) => {
   appendTerminalOutput(event.payload);

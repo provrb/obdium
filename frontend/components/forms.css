@@ -1,38 +1,88 @@
-/* Simple search bars */
+/* The search box in the app's header (scripts/search.js). It searches the
+   screen that is open, and steps out of the way on screens with nothing to
+   search. */
 
 .search-container {
-  position: relative;
   width: 50%;
+  height: 36px;
   display: flex;
   align-items: center;
+  gap: 10px;
+  padding: 0 6px 0 14px;
   background-color: #151515;
-  border-radius: 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  transition:
+    border-color 0.15s,
+    opacity 0.15s;
 }
 
-.search {
-  position: relative;
-  font-size: 0.95rem;
-  background-color: #151515;
-  border-radius: 10px;
-  padding: 6px 20px;
-  width: 100%;
-  height: 35px;
-  border: none;
-  outline: none;
-  color: #f7f3ff;
+.search-container:focus-within {
+  border-color: #333333;
+}
+
+.search-container.unavailable {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .search-icon {
-  position: absolute;
-  right: 15px;
-  width: 16px;
-  height: 16px;
-  pointer-events: none;
+  flex: 0 0 auto;
+  color: #49454f;
+}
+
+.search-container:focus-within .search-icon {
+  color: #a8a2b0;
+}
+
+.search {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  background-color: transparent;
+  border: none;
+  outline: none;
+  color: #f7f3ff;
+  font-family: "Montserrat", sans-serif;
+  font-weight: 600;
+  font-size: 14px;
 }
 
 .search::placeholder {
   color: #49454f;
   opacity: 1;
+}
+
+/* How many items match, shown while there is something typed */
+.search-count {
+  flex: 0 0 auto;
+  color: #615c68;
+  font-weight: 700;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.search-clear {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  background-color: transparent;
+  border: none;
+  border-radius: 4px;
+  color: #615c68;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  visibility: hidden;
+}
+
+.search-container.has-text .search-clear {
+  visibility: visible;
+}
+
+.search-clear:hover {
+  background-color: #1d1d1d;
+  color: #f3f3f2;
 }
 
 .vin-input-container {
