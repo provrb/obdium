@@ -9,6 +9,9 @@ on:
       - '.github/workflows/slint-preview.yml'
       - 'scripts/check-native-deps.sh'
       - 'scripts/tests/test-native-deps.sh'
+      - 'backend/Cargo.*'
+      - 'scripts/check-core-source.sh'
+      - 'scripts/tests/test-core-source.sh'
   workflow_dispatch:
 
 permissions:
@@ -35,6 +38,15 @@ jobs:
       - name: Fast Rust formatting check
         id: fmt
         run: cargo fmt --all -- --check
+      - name: Verify shared diagnostic source
+        working-directory: .
+        shell: bash
+        run: |
+          bash scripts/tests/test-core-source.sh
+          cargo metadata --manifest-path backend/Cargo.toml --locked --format-version 1 --no-deps > "$RUNNER_TEMP/desktop-source.json"
+          cargo metadata --manifest-path backend/core/Cargo.toml --locked --format-version 1 --no-deps > "$RUNNER_TEMP/core-source.json"
+          cargo metadata --manifest-path experiments/slint-preview/Cargo.toml --locked --format-version 1 --no-deps > "$RUNNER_TEMP/native-source.json"
+          bash scripts/check-core-source.sh "$RUNNER_TEMP/desktop-source.json" "$RUNNER_TEMP/core-source.json" "$RUNNER_TEMP/native-source.json"
       - name: Capture formatting patch
         id: capture
         if: failure() && steps.fmt.outcome == 'failure'
