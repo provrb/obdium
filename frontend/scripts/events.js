@@ -133,8 +133,10 @@ listen("vehicle-details", (event) => {
 });
 
 let connectionGeneration = 0;
+let lastPidCatalogSignature = null;
 
 function clearPidCatalog() {
+  lastPidCatalogSignature = null;
   const list = document.getElementById("pid-list");
   // Preserve custom PID editor rows; only remove catalog-owned entries.
   for (const row of list.querySelectorAll("[data-obd-catalog]")) {
@@ -247,13 +249,27 @@ listen("connection-status", async (event) => {
 listen("update-pids", (event) => {
   if (!window.connected) return;
   const pids = event?.payload;
-  clearPidCatalog();
   if (!Array.isArray(pids) || pids.length > 256 || !pids.every((entry) =>
     entry && typeof entry.supported === "boolean" &&
     entry.mode === "01" && typeof entry.pid === "string" &&
     /^[0-9a-fA-F]{2}$/.test(entry.pid) &&
     ["pidName", "unit", "formula"].every((key) => typeof entry[key] === "string")
-  )) return;
+  )) {
+    clearPidCatalog();
+    return;
+  }
+  if (pids.length === 0) {
+    clearPidCatalog();
+    return;
+  }
+
+  // Completion and explicit refresh may publish the same catalog.
+  // Compare the validated display fields, not just the number of rows.
+  const signature = JSON.stringify(pids.map(({ mode, pid, supported, pidName, unit, formula }) =>
+    [mode, pid, supported, pidName, unit, formula]
+  ));
+  if (signature === lastPidCatalogSignature) return;
+  clearPidCatalog();
   const pidList = document.getElementById("pid-list");
   for (const pidInfo of pids) {
     const pidGroup = document.createElement("div");
@@ -314,12 +330,9 @@ listen("update-pids", (event) => {
     );
   }
 
-  // Increment results counter
-  const header = document.getElementById("pid-list-header");
-  if (pids.length > 0) {
-    addNotification("PID INDEX", "Updated list of supported parameter ID's.");
-    header.textContent = "VIEW PIDS (" + pids.length + ")";
-  }
+  document.getElementById("pid-list-header").textContent = "VIEW PIDS (" + pids.length + ")";
+  lastPidCatalogSignature = signature;
+  addNotification("PID INDEX", "Updated list of supported parameter ID's.");
 });
 
 const dtcList = document.getElementById("dtc-list");
