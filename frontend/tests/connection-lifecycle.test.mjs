@@ -169,7 +169,7 @@ test("actual status handler re-enables connection controls after failed connecti
     runInNewContext(source.slice(start, end), {
       window, connectButton, disconnectButton, recordResponses, replayResponses,
       demoStatus, connectionLabel, connectionIcon,
-      document: { getElementById: () => ({ ...status, replaceChildren() {} }) },
+      document: { getElementById: () => ({ ...status, replaceChildren() {}, querySelectorAll: () => [] }) },
       replaceReadinessSnapshot() {},
       stopGraphTracking() { stopped++; },
       addNotification: (...args) => notices.push(args),
@@ -390,4 +390,101 @@ test("notification messages are rendered as literal text, not HTML", () => {
   timers[0].callback();
   assert.equal(notification.style.transition, "opacity 0.2s");
   assert.equal(timers[1].delay, 200);
+});
+
+test("actual PID catalog listener deduplicates valid snapshots, rejects malformed and disconnected data, and renders literal values", () => {
+  const source = readFileSync(new URL("../scripts/events.js", import.meta.url), "utf8");
+  const helperStart = source.indexOf("let lastPidCatalogSignature = null;");
+  const helperEnd = source.indexOf('listen("connection-status"', helperStart);
+  const start = source.indexOf('listen("update-pids",');
+  const end = source.indexOf("const dtcList", start);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart && start >= 0 && end > start);
+  const custom = { custom: true };
+  const rows = [custom];
+  const header = { textContent: "" };
+  const list = {
+    querySelectorAll: () => rows.filter(row => !row.custom),
+    appendChild: row => rows.push(row),
+  };
+  const window = { connected: true };
+  const graphOptions = [];
+  const notifications = [];
+  let handler;
+  const context = {
+    window,
+    listen(name, callback) {
+      assert.equal(name, "update-pids");
+      handler = callback;
+    },
+    document: {
+      getElementById: id => id === "pid-list" ? list : header,
+      createElement() {
+        const name = { textContent: "" };
+        const container = { style: {} };
+        const values = Array.from({ length: 5 }, () => ({ textContent: "" }));
+        const row = {
+          dataset: {}, innerHTML: "",
+          querySelector: selector => selector === ".name" ? name : container,
+          querySelectorAll: () => values,
+          remove() { rows.splice(rows.indexOf(row), 1); },
+        };
+        return row;
+      },
+    },
+    listenExpandPID() {}, addNotification: (...args) => notifications.push(args),
+    addGraphDropdownOption: (...args) => graphOptions.push(args),
+  };
+  runInNewContext(source.slice(helperStart, helperEnd) + "\n" +
+    source.slice(start, end) + "\nthis.clear = clearPidCatalog;", context);
+  const entry = {
+    mode: "01", pid: "0C", supported: true,
+    pidName: "<img src=x onerror=alert(1)>", unit: "rpm", formula: "<b>A</b>",
+  };
+  handler({ payload: [entry] });
+  assert.equal(rows.length, 2);
+  assert.equal(rows[1].querySelector(".name").textContent, "[SUPPORTED]  " + entry.pidName.toUpperCase());
+  assert.equal(rows[1].querySelectorAll(".pid-value")[3].textContent, entry.formula);
+  assert.doesNotMatch(rows[1].innerHTML, /onerror|<b>A/);
+  assert.equal(header.textContent, "VIEW PIDS (1)");
+  assert.equal(graphOptions.length, 1);
+  assert.equal(notifications.length, 1);
+  const firstRow = rows[1];
+  handler({ payload: [{ ...entry }] });
+  assert.equal(rows[1], firstRow);
+  assert.equal(graphOptions.length, 1);
+  assert.equal(notifications.length, 1);
+  handler({ payload: [{ ...entry, supported: false }] });
+  assert.notEqual(rows[1], firstRow);
+  assert.equal(rows[1].querySelector(".pid-container").style.opacity, "0.15");
+  assert.equal(notifications.length, 2);
+  assert.equal(graphOptions.length, 2);
+  handler({ payload: [entry, { ...entry, supported: "true" }] });
+  assert.deepEqual(rows, [custom]);
+  assert.equal(header.textContent, "VIEW PIDS (UNAVAILABLE)");
+  assert.equal(graphOptions.length, 2);
+  assert.equal(notifications.length, 2);
+  handler({ payload: [{ ...entry, supported: false }] });
+  assert.equal(notifications.length, 3);
+  handler({ payload: [] });
+  assert.deepEqual(rows, [custom]);
+  assert.equal(header.textContent, "VIEW PIDS (UNAVAILABLE)");
+  handler({ payload: [{ ...entry, supported: false }] });
+  assert.equal(notifications.length, 4);
+  context.clear();
+  window.connected = false;
+  handler({ payload: [entry] });
+  assert.deepEqual(rows, [custom]);
+  assert.equal(header.textContent, "VIEW PIDS (UNAVAILABLE)");
+  assert.equal(graphOptions.length, 4);
+  assert.equal(notifications.length, 4);
+  window.connected = true;
+  handler({ payload: [{ ...entry, supported: false }] });
+  assert.equal(graphOptions.length, 5);
+  assert.equal(notifications.length, 5);
+});
+
+test("actual connection status clears catalog on both transitions", () => {
+  const source = readFileSync(new URL("../scripts/events.js", import.meta.url), "utf8");
+  assert.match(source, /window\.connected = true;[\s\S]*?clearPidCatalog\(\);\s*const generation/);
+  assert.match(source, /window\.connected = false;[\s\S]*?clearPidCatalog\(\);\s*connectionGeneration\+\+/);
 });

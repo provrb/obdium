@@ -8,11 +8,11 @@ use super::{
     ConnectPaylod, ConnectionStatus, Dtc, Setting, VehicleInfo, VehicleInfoExtended, ACTIVE_OBD,
 };
 use crate::bridge::{
-    retire_if_current, unlisten_events, CustomPid, CUSTOM_PIDS_TRACKED, READINESS_TESTS_LISTENER,
-    USER_COMMAND_LISTENER,
+    install_snapshot_if_current, retire_if_current, unlisten_events, CustomPid, SessionSnapshot,
+    CUSTOM_PIDS_TRACKED, READINESS_TESTS_LISTENER, USER_COMMAND_LISTENER,
 };
 use crate::{connect_obd, track_data, OBD};
-use obdium::dicts::PID_INFOS;
+use obdium::dicts::{PidInfo, PID_INFOS};
 use obdium::scalar::UnitPreferences;
 use obdium::vin::VIN;
 use obdium::{Command, PAUSE_OBD_COUNT};
@@ -28,11 +28,9 @@ use tokio::time::sleep;
 // Where the backend "listens" for events from the frontend
 // All listen events are prefixed with 'listen'
 
-pub fn listen_send_pids(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
+fn collect_pid_catalog(obd: &Arc<Mutex<OBD>>) -> Vec<PidInfo> {
     PAUSE_OBD_COUNT.fetch_add(1, Ordering::Relaxed);
     std::thread::sleep(Duration::from_millis(50));
-
-    let window_arc = Arc::new(window.clone());
     let pids = {
         let mut obd = obd.lock().unwrap();
         obd.get_service_supported_pids("01")
@@ -55,9 +53,7 @@ pub fn listen_send_pids(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
     PAUSE_OBD_COUNT.fetch_sub(1, Ordering::Relaxed);
     println!("Supported pids: {supported_pids_info:?}");
 
-    window.listen("get-pids", move |_| {
-        let _ = window_arc.emit("update-pids", &supported_pids_info);
-    });
+    supported_pids_info
 }
 
 pub fn listen_track_custom_pid(window: &Arc<WebviewWindow>) {
@@ -203,6 +199,29 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
     let window_arc = Arc::new(window.clone());
     let window_clone = Arc::clone(&window_arc);
 
+    // Install once for the window, rather than capturing a new catalog on
+    // every connect. Both publication and replacement use active -> catalog
+    // lock order, and neither path takes the OBD lock while holding active.
+    let catalog = Arc::new(Mutex::new(
+        None::<SessionSnapshot<Mutex<OBD>, Vec<PidInfo>>>,
+    ));
+    let listener_catalog = Arc::clone(&catalog);
+    let listener_window = Arc::clone(window);
+    window.listen("get-pids", move |_| {
+        let Ok(active) = ACTIVE_OBD.lock() else {
+            return;
+        };
+        let Ok(snapshot) = listener_catalog.lock() else {
+            return;
+        };
+        if let Some(pids) = snapshot
+            .as_ref()
+            .and_then(|value| value.for_active(&active))
+        {
+            let _ = listener_window.emit("update-pids", pids);
+        }
+    });
+
     window_clone.listen("connect-elm", move |event| {
         let payload = event.payload();
         let connect_payload: ConnectPaylod = match serde_json::from_str(payload) {
@@ -226,6 +245,7 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
             {
                 let mut active = ACTIVE_OBD.lock().unwrap();
                 *active = Some(Arc::clone(&obd));
+                *catalog.lock().unwrap() = None;
             }
 
             // Usually called once
@@ -276,7 +296,16 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
             listen_send_connection_status(&window_arc, &obd);
             listen_change_obd_settings(&window_arc, &obd);
 
-            listen_send_pids(&window_arc, &obd);
+            let snapshot = SessionSnapshot::new(&obd, collect_pid_catalog(&obd));
+            {
+                let active = ACTIVE_OBD.lock().unwrap();
+                let mut stored = catalog.lock().unwrap();
+                if let Some(pids) = install_snapshot_if_current(&active, &mut stored, snapshot) {
+                    // A get-pids request can arrive before acquisition finishes.
+                    // Publish on completion as well as in response to requests.
+                    let _ = window_arc.emit("update-pids", pids);
+                }
+            }
             listen_send_readiness_test(&window_arc, &obd);
             listen_send_dtcs(&window_arc, &obd);
 

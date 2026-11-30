@@ -5,7 +5,7 @@ use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, Weak},
 };
 use tauri::{EventId, Listener, WebviewWindow};
 
@@ -22,6 +22,40 @@ pub(super) fn retire_if_current<T>(slot: &mut Option<Arc<T>>, expected: &Arc<T>)
     } else {
         false
     }
+}
+
+/// A catalog belongs to the connection that produced it, not to an
+/// equal-valued replacement. A weak owner never keeps its transport alive.
+pub(super) struct SessionSnapshot<T, V> {
+    owner: Weak<T>,
+    value: V,
+}
+
+impl<T, V> SessionSnapshot<T, V> {
+    pub(super) fn new(owner: &Arc<T>, value: V) -> Self {
+        Self {
+            owner: Arc::downgrade(owner),
+            value,
+        }
+    }
+
+    /// Caller holds the active-slot lock until publication completes.
+    pub(super) fn for_active(&self, slot: &Option<Arc<T>>) -> Option<&V> {
+        slot.as_ref()
+            .filter(|active| self.owner.ptr_eq(&Arc::downgrade(active)))
+            .map(|_| &self.value)
+    }
+}
+
+/// Install and return evidence only while its original owner is active.
+/// The caller holds the active and snapshot locks through publication.
+pub(super) fn install_snapshot_if_current<'a, T, V>(
+    active: &Option<Arc<T>>,
+    stored: &'a mut Option<SessionSnapshot<T, V>>,
+    snapshot: SessionSnapshot<T, V>,
+) -> Option<&'a V> {
+    snapshot.for_active(active)?;
+    Some(&stored.insert(snapshot).value)
 }
 
 pub static USER_COMMAND_LISTENER: Lazy<Mutex<Option<EventId>>> = Lazy::new(|| Mutex::new(None));
@@ -169,7 +203,7 @@ struct Dtc {
 
 #[cfg(test)]
 mod session_ownership_tests {
-    use super::retire_if_current;
+    use super::{install_snapshot_if_current, retire_if_current, SessionSnapshot};
     use std::sync::{Arc, Mutex};
 
     #[test]
@@ -181,6 +215,70 @@ mod session_ownership_tests {
         assert!(slot
             .as_ref()
             .is_some_and(|active| Arc::ptr_eq(active, &replacement)));
+    }
+
+    #[test]
+    fn completed_catalog_is_available_without_another_request() {
+        let owner = Arc::new(Mutex::new(1));
+        let active = Some(Arc::clone(&owner));
+        let mut stored = None;
+        assert_eq!(
+            install_snapshot_if_current(
+                &active,
+                &mut stored,
+                SessionSnapshot::new(&owner, "ready")
+            ),
+            Some(&"ready")
+        );
+        assert_eq!(stored.as_ref().unwrap().for_active(&active), Some(&"ready"));
+    }
+
+    #[test]
+    fn delayed_catalog_cannot_replace_or_publish_current_catalog() {
+        let old = Arc::new(Mutex::new(1));
+        let current = Arc::new(Mutex::new(2));
+        let active = Some(Arc::clone(&current));
+        let mut stored = Some(SessionSnapshot::new(&current, "current"));
+        let late = SessionSnapshot::new(&old, "late");
+        assert_eq!(
+            install_snapshot_if_current(&active, &mut stored, late),
+            None
+        );
+        assert_eq!(
+            stored.as_ref().unwrap().for_active(&active),
+            Some(&"current")
+        );
+        assert_eq!(
+            install_snapshot_if_current(
+                &None,
+                &mut stored,
+                SessionSnapshot::new(&current, "disconnected")
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn catalog_snapshot_only_belongs_to_its_active_owner() {
+        let first = Arc::new(Mutex::new(42));
+        let second = Arc::new(Mutex::new(42));
+        let snapshot = SessionSnapshot::new(&first, "first");
+        assert_eq!(
+            snapshot.for_active(&Some(Arc::clone(&first))),
+            Some(&"first")
+        );
+        assert_eq!(snapshot.for_active(&Some(second)), None);
+        assert_eq!(snapshot.for_active(&None), None);
+    }
+
+    #[test]
+    fn catalog_snapshot_does_not_retain_disconnected_transport() {
+        let first = Arc::new(Mutex::new(42));
+        let weak = Arc::downgrade(&first);
+        let snapshot = SessionSnapshot::new(&first, "first");
+        drop(first);
+        assert!(weak.upgrade().is_none());
+        assert_eq!(snapshot.for_active(&None), None);
     }
 
     #[test]
