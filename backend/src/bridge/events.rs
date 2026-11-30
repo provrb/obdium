@@ -8,8 +8,8 @@ use super::{
     ConnectPaylod, ConnectionStatus, Dtc, Setting, VehicleInfo, VehicleInfoExtended, ACTIVE_OBD,
 };
 use crate::bridge::{
-    retire_if_current, unlisten_events, CustomPid, SessionSnapshot, CUSTOM_PIDS_TRACKED,
-    READINESS_TESTS_LISTENER, USER_COMMAND_LISTENER,
+    install_snapshot_if_current, retire_if_current, unlisten_events, CustomPid, SessionSnapshot,
+    CUSTOM_PIDS_TRACKED, READINESS_TESTS_LISTENER, USER_COMMAND_LISTENER,
 };
 use crate::{connect_obd, track_data, OBD};
 use obdium::dicts::{PidInfo, PID_INFOS};
@@ -299,8 +299,11 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
             let snapshot = SessionSnapshot::new(&obd, collect_pid_catalog(&obd));
             {
                 let active = ACTIVE_OBD.lock().unwrap();
-                if snapshot.for_active(&active).is_some() {
-                    *catalog.lock().unwrap() = Some(snapshot);
+                let mut stored = catalog.lock().unwrap();
+                if let Some(pids) = install_snapshot_if_current(&active, &mut stored, snapshot) {
+                    // A get-pids request can arrive before acquisition finishes.
+                    // Publish on completion as well as in response to requests.
+                    let _ = window_arc.emit("update-pids", pids);
                 }
             }
             listen_send_readiness_test(&window_arc, &obd);

@@ -47,6 +47,17 @@ impl<T, V> SessionSnapshot<T, V> {
     }
 }
 
+/// Install and return evidence only while its original owner is active.
+/// The caller holds the active and snapshot locks through publication.
+pub(super) fn install_snapshot_if_current<'a, T, V>(
+    active: &Option<Arc<T>>,
+    stored: &'a mut Option<SessionSnapshot<T, V>>,
+    snapshot: SessionSnapshot<T, V>,
+) -> Option<&'a V> {
+    snapshot.for_active(active)?;
+    Some(&stored.insert(snapshot).value)
+}
+
 pub static USER_COMMAND_LISTENER: Lazy<Mutex<Option<EventId>>> = Lazy::new(|| Mutex::new(None));
 pub static READINESS_TESTS_LISTENER: Lazy<Mutex<Option<EventId>>> = Lazy::new(|| Mutex::new(None));
 
@@ -192,7 +203,7 @@ struct Dtc {
 
 #[cfg(test)]
 mod session_ownership_tests {
-    use super::{retire_if_current, SessionSnapshot};
+    use super::{install_snapshot_if_current, retire_if_current, SessionSnapshot};
     use std::sync::{Arc, Mutex};
 
     #[test]
@@ -204,6 +215,47 @@ mod session_ownership_tests {
         assert!(slot
             .as_ref()
             .is_some_and(|active| Arc::ptr_eq(active, &replacement)));
+    }
+
+    #[test]
+    fn completed_catalog_is_available_without_another_request() {
+        let owner = Arc::new(Mutex::new(1));
+        let active = Some(Arc::clone(&owner));
+        let mut stored = None;
+        assert_eq!(
+            install_snapshot_if_current(
+                &active,
+                &mut stored,
+                SessionSnapshot::new(&owner, "ready")
+            ),
+            Some(&"ready")
+        );
+        assert_eq!(stored.as_ref().unwrap().for_active(&active), Some(&"ready"));
+    }
+
+    #[test]
+    fn delayed_catalog_cannot_replace_or_publish_current_catalog() {
+        let old = Arc::new(Mutex::new(1));
+        let current = Arc::new(Mutex::new(2));
+        let active = Some(Arc::clone(&current));
+        let mut stored = Some(SessionSnapshot::new(&current, "current"));
+        let late = SessionSnapshot::new(&old, "late");
+        assert_eq!(
+            install_snapshot_if_current(&active, &mut stored, late),
+            None
+        );
+        assert_eq!(
+            stored.as_ref().unwrap().for_active(&active),
+            Some(&"current")
+        );
+        assert_eq!(
+            install_snapshot_if_current(
+                &None,
+                &mut stored,
+                SessionSnapshot::new(&current, "disconnected")
+            ),
+            None
+        );
     }
 
     #[test]
