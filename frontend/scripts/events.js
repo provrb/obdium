@@ -133,6 +133,17 @@ listen("vehicle-details", (event) => {
 });
 
 let connectionGeneration = 0;
+let lastPidCatalogSignature = null;
+
+function clearPidCatalog() {
+  lastPidCatalogSignature = null;
+  const list = document.getElementById("pid-list");
+  // Preserve custom PID editor rows; only remove catalog-owned entries.
+  for (const row of list.querySelectorAll("[data-obd-catalog]")) {
+    row.remove();
+  }
+  document.getElementById("pid-list-header").textContent = "VIEW PIDS (UNAVAILABLE)";
+}
 
 listen("connection-status", async (event) => {
   const protocolDropdown = document.getElementById("protocol-menu");
@@ -154,6 +165,7 @@ listen("connection-status", async (event) => {
     window.connected = true;
     replaceReadinessSnapshot([]);
     document.getElementById("readiness-tests-list").replaceChildren();
+    clearPidCatalog();
     const generation = ++connectionGeneration;
     resumeGraphTracking();
 
@@ -217,6 +229,7 @@ listen("connection-status", async (event) => {
     window.connected = false;
     replaceReadinessSnapshot([]);
     document.getElementById("readiness-tests-list").replaceChildren();
+    clearPidCatalog();
     connectionGeneration++;
     stopGraphTracking();
     recordResponses.disabled = true;
@@ -234,40 +247,61 @@ listen("connection-status", async (event) => {
 });
 
 listen("update-pids", (event) => {
-  const pids = event.payload;
-  const pidList = document.getElementById("pid-list");
-  pidList.innerHTML = ``;
+  if (!window.connected) return;
+  const pids = event?.payload;
+  if (!Array.isArray(pids) || pids.length > 256 || !pids.every((entry) =>
+    entry && typeof entry.supported === "boolean" &&
+    entry.mode === "01" && typeof entry.pid === "string" &&
+    /^[0-9a-fA-F]{2}$/.test(entry.pid) &&
+    ["pidName", "unit", "formula"].every((key) => typeof entry[key] === "string")
+  )) {
+    clearPidCatalog();
+    return;
+  }
+  if (pids.length === 0) {
+    clearPidCatalog();
+    return;
+  }
 
+  // Completion and explicit refresh may publish the same catalog.
+  // Compare the validated display fields, not just the number of rows.
+  const signature = JSON.stringify(pids.map(({ mode, pid, supported, pidName, unit, formula }) =>
+    [mode, pid, supported, pidName, unit, formula]
+  ));
+  if (signature === lastPidCatalogSignature) return;
+  clearPidCatalog();
+  const pidList = document.getElementById("pid-list");
   for (const pidInfo of pids) {
     const pidGroup = document.createElement("div");
     pidGroup.className = "pid-group";
+    pidGroup.dataset.obdCatalog = "";
     pidGroup.innerHTML = `
-        <div class="pid-container" ${!pidInfo.supported ? 'style="opacity: 0.15"' : ""} >
+        <div class="pid-container">
             <div class="info-row">
             <button class="arrow-icon"><img src="/assets/icons/arrow-icon.png"></button>
-            <span class="name">${pidInfo.supported ? "[SUPPORTED]" : "[UNSUPPORTED]"}  ${pidInfo.pidName.toUpperCase()}</span>
+            <span class="name"></span>
             </div>
             <div class="pid-details" style="display: none; height: 0;">
             <div class="pid-data-columns">
                 <div class="pid-column">
                 <div class="pid-label">MODE</div>
-                <div class="pid-value">$${pidInfo.mode}</div>
+                <div class="pid-value"></div>
                 </div>
                 <div class="pid-column">
                 <div class="pid-label">PID</div>
-                <div class="pid-value">${pidInfo.pid}</div>
+                <div class="pid-value"></div>
                 </div>
                 <div class="pid-column">
                 <div class="pid-label">COMMAND</div>
-                <div class="pid-value">${pidInfo.mode + pidInfo.pid}</div>
+                <div class="pid-value"></div>
                 </div>
                 <div class="pid-column">
                 <div class="pid-label">EQUATION</div>
-                <div class="pid-value">${pidInfo.formula == "" ? "??" : pidInfo.formula}</div>
+                <div class="pid-value"></div>
                 </div>
                 <div class="pid-column">
                 <div class="pid-label">UNIT</div>
-                <div class="pid-value">${pidInfo.unit == "" ? "??" : pidInfo.unit.toUpperCase()}</div>
+                <div class="pid-value"></div>
                 </div>
             </div>
             <button class="pid-button" id="remove-pid">REMOVE</button>
@@ -275,6 +309,15 @@ listen("update-pids", (event) => {
         </div>
         `;
 
+    if (!pidInfo.supported) {
+      pidGroup.querySelector(".pid-container").style.opacity = "0.15";
+    }
+    pidGroup.querySelector(".name").textContent =
+      (pidInfo.supported ? "[SUPPORTED]" : "[UNSUPPORTED]") + "  " + pidInfo.pidName.toUpperCase();
+    const values = pidGroup.querySelectorAll(".pid-value");
+    ["$" + pidInfo.mode, pidInfo.pid, pidInfo.mode + pidInfo.pid,
+      pidInfo.formula || "??", pidInfo.unit.toUpperCase() || "??"]
+      .forEach((value, index) => { values[index].textContent = value; });
     pidList.appendChild(pidGroup);
 
     listenExpandPID(pidGroup);
@@ -287,13 +330,9 @@ listen("update-pids", (event) => {
     );
   }
 
-  // Increment results counter
-  const header = document.getElementById("pid-list-header");
-  if (header.textContent != "VIEW PIDS (" + pidList.children.length + ")") {
-    addNotification("PID INDEX", "Updated list of supported parameter ID's.");
-  }
-
-  header.textContent = "VIEW PIDS (" + pidList.children.length + ")";
+  document.getElementById("pid-list-header").textContent = "VIEW PIDS (" + pids.length + ")";
+  lastPidCatalogSignature = signature;
+  addNotification("PID INDEX", "Updated list of supported parameter ID's.");
 });
 
 const dtcList = document.getElementById("dtc-list");
