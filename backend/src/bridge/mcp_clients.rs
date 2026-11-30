@@ -231,18 +231,24 @@ fn apply(client: &Client, dirs: &ClientDirs, url: Option<&str>) -> Result<(), St
     match &client.store {
         Store::ClaudeCode => {
             // `claude mcp add` refuses to overwrite, so always clear first.
-            let removed = claude(&["mcp", "remove", "--scope", "user", SERVER_NAME]);
+            let removed = claude(
+                &dirs.home,
+                &["mcp", "remove", "--scope", "user", SERVER_NAME],
+            );
             match url {
-                Some(url) => claude(&[
-                    "mcp",
-                    "add",
-                    "--transport",
-                    "http",
-                    "--scope",
-                    "user",
-                    SERVER_NAME,
-                    url,
-                ]),
+                Some(url) => claude(
+                    &dirs.home,
+                    &[
+                        "mcp",
+                        "add",
+                        "--transport",
+                        "http",
+                        "--scope",
+                        "user",
+                        SERVER_NAME,
+                        url,
+                    ],
+                ),
                 // Removing something that is already gone is not a failure.
                 None if registered_url(client, dirs).is_none() => Ok(()),
                 None => removed,
@@ -384,24 +390,119 @@ fn data_moved_away(folder: &Path) -> bool {
     })
 }
 
-/// Runs the `claude` command line tool and returns its error output on failure.
-fn claude(args: &[&str]) -> Result<(), String> {
+/// Builds the command that runs Claude Code's `claude` tool.
+fn claude_command(home: &Path) -> Command {
     // On Windows `claude` may be a .cmd shim, which only `cmd` can launch.
+    // Apps there inherit the user's PATH, so no searching is needed.
     #[cfg(windows)]
-    let mut command = {
+    {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+        let _ = home;
         let mut command = Command::new("cmd");
         command
             .args(["/C", "claude"])
             .creation_flags(CREATE_NO_WINDOW);
         command
-    };
-    #[cfg(not(windows))]
-    let mut command = Command::new("claude");
+    }
 
-    let output = command
+    // On macOS and Linux an app opened from the dock or a launcher does not
+    // get the PATH the user's terminal has, so look for `claude` in that
+    // PATH too, and hand it to the tool so it can find `node` if it needs it.
+    #[cfg(not(windows))]
+    {
+        let folders = tool_search_folders(home);
+        let program = find_program(&folders, "claude").unwrap_or_else(|| "claude".into());
+
+        let mut command = Command::new(program);
+        if let Ok(path) = std::env::join_paths(&folders) {
+            command.env("PATH", path);
+        }
+        command
+    }
+}
+
+/// Every folder worth searching for a command line tool: this process's
+/// PATH, the PATH of the user's login shell, then the usual install spots.
+#[cfg_attr(windows, allow(dead_code))]
+fn tool_search_folders(home: &Path) -> Vec<PathBuf> {
+    static SHELL_PATH: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+
+    let own = std::env::var_os("PATH").unwrap_or_default();
+    let shell = SHELL_PATH.get_or_init(login_shell_path).clone();
+
+    let usual = [
+        home.join(".local").join("bin"),
+        home.join(".claude").join("local"),
+        home.join(".claude").join("bin"),
+        PathBuf::from("/opt/homebrew/bin"),
+        PathBuf::from("/usr/local/bin"),
+        home.join(".npm-global").join("bin"),
+        home.join(".bun").join("bin"),
+        home.join(".volta").join("bin"),
+    ];
+
+    merge_folders(
+        std::env::split_paths(&own)
+            .chain(shell.iter().flat_map(std::env::split_paths))
+            .chain(usual),
+    )
+}
+
+/// Asks the user's login shell for its PATH. The value is wrapped in markers
+/// because shell start-up files often print text of their own.
+#[cfg_attr(windows, allow(dead_code))]
+fn login_shell_path() -> Option<String> {
+    let shell = std::env::var_os("SHELL")?;
+    let output = Command::new(shell)
+        .args([
+            "-ilc",
+            "printf '%s%s%s' __OBDIUM_PATH_START__ \"$PATH\" __OBDIUM_PATH_END__",
+        ])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+
+    between_markers(&String::from_utf8_lossy(&output.stdout))
+}
+
+#[cfg_attr(windows, allow(dead_code))]
+fn between_markers(text: &str) -> Option<String> {
+    const START: &str = "__OBDIUM_PATH_START__";
+    const END: &str = "__OBDIUM_PATH_END__";
+
+    let from = text.rfind(START)? + START.len();
+    let length = text[from..].find(END)?;
+    let value = text[from..from + length].trim();
+    (!value.is_empty()).then(|| value.to_string())
+}
+
+/// Drops empty and repeated folders, keeping the first of each.
+#[cfg_attr(windows, allow(dead_code))]
+fn merge_folders(folders: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+    let mut merged: Vec<PathBuf> = Vec::new();
+    for folder in folders {
+        if !folder.as_os_str().is_empty() && !merged.contains(&folder) {
+            merged.push(folder);
+        }
+    }
+    merged
+}
+
+/// The first of `folders` that contains a file called `name`.
+#[cfg_attr(windows, allow(dead_code))]
+fn find_program(folders: &[PathBuf], name: &str) -> Option<PathBuf> {
+    folders
+        .iter()
+        .map(|folder| folder.join(name))
+        .find(|candidate| candidate.is_file())
+}
+
+/// Runs the `claude` command line tool and returns its error output on failure.
+fn claude(home: &Path, args: &[&str]) -> Result<(), String> {
+    let output = claude_command(home)
         .args(args)
         .output()
         .map_err(|err| format!("could not run the claude command: {err}"))?;
@@ -673,5 +774,44 @@ mod tests {
         fs::write(dirs.config.join("Claude/.user-data-left.claude_abc"), "").unwrap();
 
         assert!(!state(&dirs, "claude-desktop").detected);
+    }
+
+    #[test]
+    fn reads_the_shell_path_from_between_its_markers() {
+        let noisy =
+            "Welcome back!\n__OBDIUM_PATH_START__/usr/bin:/home/me/.local/bin__OBDIUM_PATH_END__\n";
+        assert_eq!(
+            between_markers(noisy).as_deref(),
+            Some("/usr/bin:/home/me/.local/bin")
+        );
+        assert_eq!(between_markers("no markers here"), None);
+        assert_eq!(
+            between_markers("__OBDIUM_PATH_START____OBDIUM_PATH_END__"),
+            None
+        );
+    }
+
+    #[test]
+    fn finds_a_tool_in_the_first_folder_that_has_it() {
+        let dirs = sandbox("find-program");
+        let first = dirs.home.join("first");
+        let second = dirs.home.join("second");
+        fs::create_dir_all(&first).unwrap();
+        fs::create_dir_all(&second).unwrap();
+        fs::write(second.join("claude"), "").unwrap();
+
+        let folders = merge_folders([
+            first.clone(),
+            PathBuf::new(),
+            second.clone(),
+            first.clone(),
+            second.clone(),
+        ]);
+        assert_eq!(folders, vec![first, second.clone()]);
+        assert_eq!(
+            find_program(&folders, "claude"),
+            Some(second.join("claude"))
+        );
+        assert_eq!(find_program(&folders, "missing"), None);
     }
 }
