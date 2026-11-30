@@ -5,7 +5,7 @@ use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, Weak},
 };
 use tauri::{EventId, Listener, WebviewWindow};
 
@@ -21,6 +21,29 @@ pub(super) fn retire_if_current<T>(slot: &mut Option<Arc<T>>, expected: &Arc<T>)
         true
     } else {
         false
+    }
+}
+
+/// A catalog belongs to the connection that produced it, not to an
+/// equal-valued replacement. A weak owner never keeps its transport alive.
+pub(super) struct SessionSnapshot<T, V> {
+    owner: Weak<T>,
+    value: V,
+}
+
+impl<T, V> SessionSnapshot<T, V> {
+    pub(super) fn new(owner: &Arc<T>, value: V) -> Self {
+        Self {
+            owner: Arc::downgrade(owner),
+            value,
+        }
+    }
+
+    /// Caller holds the active-slot lock until publication completes.
+    pub(super) fn for_active(&self, slot: &Option<Arc<T>>) -> Option<&V> {
+        slot.as_ref()
+            .filter(|active| self.owner.ptr_eq(&Arc::downgrade(active)))
+            .map(|_| &self.value)
     }
 }
 
@@ -169,7 +192,7 @@ struct Dtc {
 
 #[cfg(test)]
 mod session_ownership_tests {
-    use super::retire_if_current;
+    use super::{retire_if_current, SessionSnapshot};
     use std::sync::{Arc, Mutex};
 
     #[test]
@@ -181,6 +204,29 @@ mod session_ownership_tests {
         assert!(slot
             .as_ref()
             .is_some_and(|active| Arc::ptr_eq(active, &replacement)));
+    }
+
+    #[test]
+    fn catalog_snapshot_only_belongs_to_its_active_owner() {
+        let first = Arc::new(Mutex::new(42));
+        let second = Arc::new(Mutex::new(42));
+        let snapshot = SessionSnapshot::new(&first, "first");
+        assert_eq!(
+            snapshot.for_active(&Some(Arc::clone(&first))),
+            Some(&"first")
+        );
+        assert_eq!(snapshot.for_active(&Some(second)), None);
+        assert_eq!(snapshot.for_active(&None), None);
+    }
+
+    #[test]
+    fn catalog_snapshot_does_not_retain_disconnected_transport() {
+        let first = Arc::new(Mutex::new(42));
+        let weak = Arc::downgrade(&first);
+        let snapshot = SessionSnapshot::new(&first, "first");
+        drop(first);
+        assert!(weak.upgrade().is_none());
+        assert_eq!(snapshot.for_active(&None), None);
     }
 
     #[test]
