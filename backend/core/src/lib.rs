@@ -1,3 +1,4 @@
+pub mod adapter_discovery;
 mod cmd;
 pub mod dicts;
 pub mod dtc_transaction;

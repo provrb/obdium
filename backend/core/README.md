@@ -37,3 +37,7 @@ Supersedes #39, whose base was the unapproved governance PR #14. This temporary 
 ## Manifest drift guard — 2026-11-29
 
 Run the headless gate on relevant main pushes and manifest/lock changes as well as source changes. Compare actual Cargo metadata normal dependencies for the temporary core and desktop, excluding only the four explicit desktop-only Tauri declarations. Version requirements, source/registry, aliases, target, optional/default-feature flags and feature sets must match. Path dependencies require explicit extraction review. Synthetic positive/negative controls run first. This is declaration parity only: separate lockfiles may still resolve different transitive versions, and build/dev dependencies and licences are not compared. No manifest or production source change. Hosted validation pending.
+
+## F22.05 — Passive adapter discovery candidate
+
+The new `adapter_discovery` module enumerates OS serial-port names through the existing serialport dependency without opening ports or sending AT/ECU commands. Enumeration errors are distinct from empty inventories; exact selection is typed with a nonzero host baud and the existing protocol enum. Four injected enumeration tests cover normalization, failure, snapshot membership and protocol/baud separation. The native UI is not yet wired to discovery; the existing active legacy scanner is unchanged. Physical adapter identification, connection revalidation, bounded I/O and worker lifecycle remain required. No dependency changes or hardware claims; hosted Rustfmt/Clippy/test/build still required.
