@@ -1261,26 +1261,52 @@ impl OBD {
                 .read::<String, _>("description")
                 .expect("reading description");
 
-            let command = Command::new_arb(&pid);
-            self.query(command).map_no_data(|response| {
-                match self.calculate_dynamic_equation(&equation, &unit, &response) {
-                    Ok(value) => {
-                        println!("successfully calculated pid {pid}. equation: {equation}. unit {unit}");
-                        println!("description: {description}");
-                        println!("calculated: {value}");
-                        value
-                    },
-                    Err(err) => {
-                        println!("error trying to calculate pid {pid}. equation: {equation}. unit {unit}");
-                        println!("description: {description}");
-                        println!("error: {err}");
-                        Scalar::no_data()
-                    }
+            match self.query_mode22_equation(&pid, &equation, &unit) {
+                Ok(value) if value.unit != Unit::NoData => {
+                    println!("successfully calculated pid {pid}. equation: {equation}. unit {unit}");
+                    println!("description: {description}");
+                    println!("calculated: {value}");
                 }
-            });
+                Ok(_) => {}
+                Err(err) => {
+                    println!("error trying to calculate pid {pid}. equation: {equation}. unit {unit}");
+                    println!("description: {description}");
+                    println!("error: {err}");
+                }
+            }
 
             sleep(Duration::from_millis(500));
         }
+    }
+
+    // Database formula rows may only request one read-only Mode 22 DID.
+    // Canonicalize compact or space-separated hex without accepting control characters.
+    fn query_mode22_equation(
+        &mut self,
+        pid: &str,
+        equation: &str,
+        unit: &str,
+    ) -> Result<Scalar, Box<dyn std::error::Error>> {
+        if pid.len() > 8 {
+            return Err(Error::InvalidResponse.into());
+        }
+        let compact: String = pid.chars().filter(|&ch| ch != ' ').collect();
+        if compact.len() != 6
+            || !compact.starts_with("22")
+            || !compact.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
+            return Err(Error::InvalidResponse.into());
+        }
+        let did_high = u8::from_str_radix(&compact[2..4], 16)?;
+        let did_low = u8::from_str_radix(&compact[4..6], 16)?;
+        let command = Command::new_arb(&format!("22{did_high:02X}{did_low:02X}"));
+        let response = self.query(command);
+        self.calculate_dynamic_equation_with_header(
+            equation,
+            unit,
+            &response,
+            Some([0x62, did_high, did_low]),
+        )
     }
 
     pub fn calculate_dynamic_equation(
@@ -1288,6 +1314,16 @@ impl OBD {
         equation: &str,
         unit: &str,
         response: &Response,
+    ) -> Result<Scalar, Box<dyn std::error::Error>> {
+        self.calculate_dynamic_equation_with_header(equation, unit, response, None)
+    }
+
+    fn calculate_dynamic_equation_with_header(
+        &mut self,
+        equation: &str,
+        unit: &str,
+        response: &Response,
+        expected_header: Option<[u8; 3]>,
     ) -> Result<Scalar, Box<dyn std::error::Error>> {
         use evalexpr::*;
 
@@ -1308,13 +1344,26 @@ impl OBD {
         };
         let mut tokens = payload.split_ascii_whitespace().peekable();
         let service = parse_byte(tokens.next().ok_or(Error::InvalidResponse)?)?;
-        let identifier_bytes = match service {
-            0x41 => 1,
-            0x62 => 2,
-            _ => return Err(Error::InvalidResponse.into()),
-        };
-        for _ in 0..identifier_bytes {
-            parse_byte(tokens.next().ok_or(Error::InvalidResponse)?)?;
+        if let Some(expected) = expected_header {
+            // The legacy extractor cannot establish a unique reassembled reply
+            // when multiple ECU lines were reported.
+            if service != expected[0] || response.responding_ecus.len() > 1 {
+                return Err(Error::InvalidResponse.into());
+            }
+            for byte in &expected[1..] {
+                if parse_byte(tokens.next().ok_or(Error::InvalidResponse)?)? != *byte {
+                    return Err(Error::InvalidResponse.into());
+                }
+            }
+        } else {
+            let identifier_bytes = match service {
+                0x41 => 1,
+                0x62 => 2,
+                _ => return Err(Error::InvalidResponse.into()),
+            };
+            for _ in 0..identifier_bytes {
+                parse_byte(tokens.next().ok_or(Error::InvalidResponse)?)?;
+            }
         }
         if tokens.peek().is_none() {
             return Err(Error::InvalidResponse.into());
@@ -1395,6 +1444,21 @@ mod dynamic_equation_tests {
                 "payload: {payload}; equation: {equation}"
             );
         }
+    }
+
+    #[test]
+    fn mode22_formula_rejects_ambiguous_named_ecu_lines() {
+        let mut obd = OBD::new();
+        let mut response = fixture("62 F4 0D 01");
+        response.responding_ecus = vec!["7E8".into(), "7E9".into()];
+        assert!(obd
+            .calculate_dynamic_equation_with_header(
+                "A * 1.0",
+                "RPM",
+                &response,
+                Some([0x62, 0xF4, 0x0D]),
+            )
+            .is_err());
     }
 
     #[test]
@@ -2554,6 +2618,37 @@ mod serial_prompt_tests {
         );
         assert!(obd.is_connected());
         assert_eq!(state.lock().unwrap().written, b"0100\rATI\r");
+    }
+
+    #[test]
+    fn mode22_formula_correlates_requested_did_and_rejects_mismatch() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            scripted_replies: VecDeque::from([
+                b"7E8 04 62 F4 0D 01\r>".to_vec(),
+                b"7E8 04 62 F4 0E 02\r>".to_vec(),
+            ]),
+            ..Default::default()
+        });
+        let value = obd
+            .query_mode22_equation("22 f4 0d", "A * 1.0", "RPM")
+            .unwrap();
+        assert_eq!(value.unit, Unit::RPM);
+        assert_eq!(value.value, 1.0);
+        assert!(obd
+            .query_mode22_equation("22F40D", "A * 1.0", "RPM")
+            .is_err());
+        assert_eq!(state.lock().unwrap().written, b"22F40D\r22F40D\r");
+    }
+
+    #[test]
+    fn invalid_mode22_formula_request_never_reaches_transport() {
+        let (mut obd, state) = fixture_obd(FixtureState::default());
+        for pid in ["04", "22F4", "22GG0D", "22F40D\r", "22F40D00", "2EF40D"] {
+            assert!(obd.query_mode22_equation(pid, "A * 1.0", "RPM").is_err());
+        }
+        let state = state.lock().unwrap();
+        assert!(state.events.is_empty());
+        assert!(state.written.is_empty());
     }
 
     #[test]
