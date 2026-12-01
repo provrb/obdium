@@ -6,7 +6,7 @@
   <b>The leading modern open-source app for car diagnostics, now with a built-in MCP server.</b>
   <p><em>A Rust-based vehicle diagnostics tool designed to connect with ELM327 adapters, offering live OBD-II data, fault code analysis, offline VIN decoding, and a built-in MCP server that lets AI agents work with your vehicle.</p></em>
   
-  <img src="https://img.shields.io/badge/version-1.5.1-blue" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.6.0-blue" alt="Version">
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-blue" alt="Platform">
   <img src="https://img.shields.io/badge/license-GPL--3.0-purple" alt="License">
   <img src="https://img.shields.io/github/downloads/provrb/obdium/total?color=brightgreen" alt="Total Downloads">
