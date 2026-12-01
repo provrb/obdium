@@ -40,9 +40,7 @@ pub fn parse_can_sensor_maxima(raw: &str) -> Result<Vec<SensorMaximaEvidence>, S
                     raw: [*a, *b, *c, *d],
                 }),
                 [0x41, 0x4F, ..] => Err(SensorMaximaError::InvalidLength(ecu)),
-                [0x7F, 0x01, code] => {
-                    Err(SensorMaximaError::NegativeResponse { ecu, code: *code })
-                }
+                [0x7F, 0x01, code] => Err(SensorMaximaError::NegativeResponse { ecu, code: *code }),
                 _ => Err(SensorMaximaError::UnexpectedResponse(ecu)),
             }
         })
@@ -319,9 +317,18 @@ mod tests {
         let good = "7E8 06 41 4F 00 00 00 00";
         let ecu = CanId::Standard(0x7E9);
         for (bad, expected) in [
-            ("7E9 05 41 4F 01 02 03", SensorMaximaError::InvalidLength(ecu)),
-            ("7E9 06 41 50 01 02 03 04", SensorMaximaError::UnexpectedResponse(ecu)),
-            ("7E9 03 7F 01 11", SensorMaximaError::NegativeResponse { ecu, code: 0x11 }),
+            (
+                "7E9 05 41 4F 01 02 03",
+                SensorMaximaError::InvalidLength(ecu),
+            ),
+            (
+                "7E9 06 41 50 01 02 03 04",
+                SensorMaximaError::UnexpectedResponse(ecu),
+            ),
+            (
+                "7E9 03 7F 01 11",
+                SensorMaximaError::NegativeResponse { ecu, code: 0x11 },
+            ),
         ] {
             let raw = format!("{good}\r{bad}");
             assert_eq!(parse_can_sensor_maxima(&raw), Err(expected));
