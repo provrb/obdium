@@ -1297,48 +1297,117 @@ impl OBD {
 
         let equation = equation.to_uppercase();
 
-        // TODO: fix this ugly code.
+        let Some(payload) = response.get_payload() else {
+            return Ok(Scalar::no_data());
+        };
+        let parse_byte = |token: &str| -> Result<u8, Error> {
+            if token.len() != 2 || !token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                return Err(Error::InvalidResponse);
+            }
+            u8::from_str_radix(token, 16).map_err(|_| Error::InvalidResponse)
+        };
+        let mut tokens = payload.split_ascii_whitespace().peekable();
+        let service = parse_byte(tokens.next().ok_or(Error::InvalidResponse)?)?;
+        let identifier_bytes = match service {
+            0x41 => 1,
+            0x62 => 2,
+            _ => return Err(Error::InvalidResponse.into()),
+        };
+        for _ in 0..identifier_bytes {
+            parse_byte(tokens.next().ok_or(Error::InvalidResponse)?)?;
+        }
+        if tokens.peek().is_none() {
+            return Err(Error::InvalidResponse.into());
+        }
+
+        // Bind only actual bytes, once. Missing variables must not become zero.
         let mut context: HashMapContext<DefaultNumericTypes> = HashMapContext::new();
-        let variables = [
-            ("A", response.a_value()),
-            ("B", response.b_value()),
-            ("C", response.c_value()),
-            ("D", response.d_value()),
-            ("E", response.e_value()),
-        ];
-
-        for (variable, value) in variables {
-            if equation.contains(variable) {
-                context.set_value(variable.into(), Value::from_float(value as f64))?;
+        for (index, token) in tokens.enumerate() {
+            let byte = parse_byte(token)?;
+            if let Some(variable) = ["A", "B", "C", "D", "E"].get(index) {
+                context.set_value((*variable).into(), Value::from_float(f64::from(byte)))?;
             }
         }
 
-        if equation.contains("A") {
-            context.set_value("A".into(), Value::from_float(response.a_value() as f64))?;
+        let value = eval_float_with_context(&equation, &context)? as f32;
+        let scalar = Scalar::new(
+            value,
+            Unit::from_str(unit).unwrap_or(Unit::Unknown),
+            Some(self.unit_preferences),
+        );
+        if !scalar.value.is_finite() {
+            return Err(Error::InvalidResponse.into());
         }
-        if equation.contains("B") {
-            context.set_value("B".into(), Value::from_float(response.b_value() as f64))?;
-        }
-        if equation.contains("C") {
-            context.set_value("C".into(), Value::from_float(response.c_value() as f64))?;
-        }
-        if equation.contains("D") {
-            context.set_value("D".into(), Value::from_float(response.d_value() as f64))?;
-        }
-        if equation.contains("E") {
-            context.set_value("E".into(), Value::from_float(response.e_value() as f64))?;
-        }
+        Ok(scalar)
+    }
+}
 
-        match eval_float_with_context(&equation, &context) {
-            Ok(res) => Ok(Scalar::new(
-                res as f32,
-                Unit::from_str(unit).unwrap_or(Unit::Unknown),
-                Some(self.unit_preferences),
-            )),
-            Err(err) => {
-                println!("when evaluating dynamic equation {equation}. {err}");
-                Err(Box::new(err))
-            }
+#[cfg(test)]
+mod dynamic_equation_tests {
+    use super::*;
+
+    fn fixture(payload: &str) -> Response {
+        Response {
+            payload: Some(payload.into()),
+            payload_size: payload.split_ascii_whitespace().count(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn dynamic_equation_preserves_valid_scaling_and_real_zero() {
+        let mut obd = OBD::new();
+        for (payload, equation, expected) in [
+            ("62 F4 0D 00", "a * 1.0", 0.0),
+            ("62 F4 0D 01 02", "(256.0 * A + B) / 2.0", 129.0),
+            ("41 0C 1A F8", "(256.0 * A + B) / 4.0", 1726.0),
+            ("62 F4 0D 01 02 03 04 05 06", "A + B + C + D + E", 15.0),
+        ] {
+            let result = obd
+                .calculate_dynamic_equation(equation, "RPM", &fixture(payload))
+                .unwrap();
+            assert_eq!(result.unit, Unit::RPM);
+            assert_eq!(result.value, expected);
+        }
+        let missing = obd
+            .calculate_dynamic_equation("A * 1.0", "RPM", &Response::no_data())
+            .unwrap();
+        assert_eq!(missing.unit, Unit::NoData);
+    }
+
+    #[test]
+    fn dynamic_equation_rejects_missing_bytes_and_malformed_payloads() {
+        let mut obd = OBD::new();
+        for (payload, equation) in [
+            ("62 F4 0D 01", "B * 1.0"),
+            ("62 F4 0D GG", "A * 1.0"),
+            ("62 F4 0D +1", "A * 1.0"),
+            ("62 F4 0D é", "A * 1.0"),
+            ("62 F4", "A * 1.0"),
+            ("62 F4 0D", "1.0"),
+            ("62 GG 0D 01", "A * 1.0"),
+            ("42 0C 01", "A * 1.0"),
+            ("62 F4 0D 01 02 03 04 05 GG", "A * 1.0"),
+        ] {
+            assert!(
+                obd.calculate_dynamic_equation(equation, "RPM", &fixture(payload))
+                    .is_err(),
+                "payload: {payload}; equation: {equation}"
+            );
+        }
+    }
+
+    #[test]
+    fn dynamic_equation_rejects_nonfinite_results() {
+        let mut obd = OBD::new();
+        let response = fixture("62 F4 0D 01");
+        for equation in [
+            "A / 0.0",
+            "A * 100000000000000000000.0 * 100000000000000000000.0",
+        ] {
+            assert!(obd
+                .calculate_dynamic_equation(equation, "RPM", &response)
+                .is_err());
         }
     }
 }
