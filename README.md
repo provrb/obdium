@@ -133,6 +133,18 @@ Agents can read the connection status, vehicle info, trouble codes, readiness te
 
 The server only accepts connections from your own computer.
 
+### Explaining trouble codes
+Open a code on the **Trouble Codes** panel to see what its status means and which system it belongs to. Manufacturer-specific codes are flagged, since their meaning depends on the make.
+
+Press **Explain** for what it means on *your* car, whether it's safe to drive, the most likely causes and what to check first. Pick the AI under **Settings → Code Explanations** (or right there the first time):
+
+- **An API with your own key:** Claude, OpenAI or Gemini. The key is stored in your system keychain, and each explanation costs a few cents on that account.
+- **An agent app you already have:** Claude Code or Codex, installed and signed in. OBDium runs it in the background with your existing sign-in, in an empty temporary folder: Claude Code with all of its tools switched off, Codex in its read-only sandbox.
+
+OBDium sends the codes and your car's year, make, model, engine and transmission, never the VIN. Explanations are saved per vehicle, so opening a code again doesn't ask again.
+
+Agents connected over MCP can explain codes too: the `explain_code` prompt (`/mcp__obdium__explain_code P0300` in Claude Code) gives the agent the same context, and its answer appears on the Trouble Codes panel through the `show_code_explanation` tool.
+
 ### Demo mode
 Demo mode is a unique feature that replays requests and simulates receiving a vehicle's live OBD-II data completely locally by reading an OBDium `requests.json` file. 
 

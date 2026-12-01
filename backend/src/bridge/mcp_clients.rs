@@ -500,6 +500,21 @@ fn find_program(folders: &[PathBuf], name: &str) -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
+/// Finds an installed command line tool, searching the same folders as agent
+/// setup, and returns it with the PATH to run it with (some tools need to
+/// find `node`).
+pub fn locate_cli(home: &Path, name: &str) -> Option<(PathBuf, std::ffi::OsString)> {
+    let folders = tool_search_folders(home);
+    let names: Vec<String> = if cfg!(windows) {
+        vec![format!("{name}.exe"), format!("{name}.cmd"), name.to_string()]
+    } else {
+        vec![name.to_string()]
+    };
+    let program = names.iter().find_map(|n| find_program(&folders, n))?;
+    let path = std::env::join_paths(&folders).ok()?;
+    Some((program, path))
+}
+
 /// Runs the `claude` command line tool and returns its error output on failure.
 fn claude(home: &Path, args: &[&str]) -> Result<(), String> {
     let output = claude_command(home)

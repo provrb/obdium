@@ -169,6 +169,7 @@ fn main() {
                 listen_track_custom_pid(&window_arc);
                 listen_connect_elm(&window_arc);
                 listen_mcp(&window_arc);
+                bridge::ai::listen_ai(&window_arc);
 
                 while !frontend_ready.load(Ordering::SeqCst) {
                     sleep(Duration::from_millis(100));

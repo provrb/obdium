@@ -7,7 +7,9 @@ use std::{
 use rmcp::{
     handler::server::{router::tool::ToolRouter, tool::ToolCallContext, wrapper::Parameters},
     model::{
-        CallToolRequestParams, CallToolResponse, Implementation, ServerCapabilities, ServerConfig,
+        CallToolRequestParams, CallToolResponse, GetPromptRequestParams, GetPromptResponse,
+        GetPromptResult, Implementation, ListPromptsResult, PaginatedRequestParams, Prompt,
+        PromptArgument, PromptMessage, Role, ServerCapabilities, ServerConfig,
     },
     service::RequestContext,
     tool, tool_handler, tool_router, ErrorData, RoleServer, ServerHandler,
@@ -18,6 +20,8 @@ use serde_json::{json, Value};
 
 use super::{Activity, ActivityPhase, McpContext};
 use crate::{
+    diagnostics::TroubleCode,
+    explain::{self, AiExplanation, Cause, ScannedCode, ShownExplanation, VehicleContext},
     scalar::{Scalar, Unit},
     BankNumber, Command, OBD, PAUSE_OBD_COUNT,
 };
@@ -28,6 +32,9 @@ adapter and connect from the Connect screen in OBDium, then try again.";
 const WRITES_DISABLED: &str = "This action changes vehicle state and is turned off. Ask the \
 user to enable \"Allow agent to clear codes and send raw commands\" on the Agent screen in \
 OBDium if they want you to do this.";
+
+/// The MCP prompt agents run to explain codes, e.g. `/mcp__obdium__explain_code`.
+pub const EXPLAIN_PROMPT: &str = "explain_code";
 
 /// Longest result text copied into the activity feed.
 const RESULT_PREVIEW_CHARS: usize = 2000;
@@ -231,6 +238,38 @@ pub struct ReadSensorsArgs {
 }
 
 #[derive(Deserialize, JsonSchema)]
+pub struct CauseArg {
+    /// A few words, e.g. "Leaking intake boot".
+    pub cause: String,
+    /// One sentence on why it causes this code.
+    pub detail: String,
+}
+
+/// Same fields as `explain::explanation_schema`, plus the code.
+#[derive(Deserialize, JsonSchema)]
+pub struct ShowExplanationArgs {
+    /// The trouble code being explained, e.g. "P0300".
+    pub code: String,
+    /// What the code means on this vehicle, in one or two plain sentences.
+    pub summary: String,
+    /// "high" (risk of damage or unsafe to drive), "moderate" (fix soon) or
+    /// "low" (can wait).
+    pub severity: String,
+    /// One sentence: is it OK to keep driving, and with what limits.
+    pub drive_advice: String,
+    /// Up to 5 causes, most likely first for this vehicle.
+    pub likely_causes: Vec<CauseArg>,
+    /// Up to 5 things to check first, cheapest and easiest first.
+    pub checks: Vec<String>,
+    /// Known issues on this model or engine related to this code. Empty
+    /// string if none you are confident about.
+    pub vehicle_notes: String,
+    /// "high", "medium" or "low": how sure you are about what this code
+    /// means on this vehicle.
+    pub confidence: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
 pub struct RawCommandArgs {
     /// The command exactly as it would be typed into an ELM327 terminal,
     /// for example `0105`, `221234` or `ATRV`.
@@ -283,6 +322,33 @@ impl ObdMcp {
     }
 }
 
+/// Reads stored, pending and permanent codes, remembers them for
+/// explanations, and returns (check engine light, codes).
+fn scan_codes(obd: &mut OBD) -> (bool, Vec<(&'static str, TroubleCode)>) {
+    let check_engine_light = obd.has_check_engine_light();
+    let codes: Vec<(&'static str, TroubleCode)> = [
+        ("STORED", obd.get_trouble_codes()),
+        ("PENDING", obd.get_pending_trouble_codes()),
+        ("PERMANENT", obd.get_permanant_trouble_codes()),
+    ]
+    .into_iter()
+    .flat_map(|(status, codes)| codes.into_iter().map(move |code| (status, code)))
+    .collect();
+
+    explain::remember_codes(
+        codes
+            .iter()
+            .map(|(status, code)| ScannedCode {
+                code: code.dtc.clone(),
+                status: status.to_string(),
+                description: code.description.clone(),
+            })
+            .collect(),
+        Some(check_engine_light),
+    );
+    (check_engine_light, codes)
+}
+
 #[tool_router]
 impl ObdMcp {
     #[tool(
@@ -332,6 +398,8 @@ impl ObdMcp {
                 })));
             };
 
+            explain::remember_vehicle(VehicleContext::from_vin(&vin));
+
             Ok(pretty(json!({
                 "vin": vin.get_vin(),
                 "make": vin.get_vehicle_make().ok(),
@@ -345,24 +413,24 @@ impl ObdMcp {
     }
 
     #[tool(
-        description = "Read diagnostic trouble codes (DTCs): whether the check engine light is on, plus stored and permanent codes with their descriptions.",
+        description = "Read diagnostic trouble codes (DTCs): whether the check engine light is on, plus stored, pending and permanent codes with their descriptions. Descriptions come from an offline database; for manufacturer-specific codes (generic: false) they may not match this make.",
         annotations(read_only_hint = true)
     )]
     async fn read_trouble_codes(&self) -> Result<String, String> {
         self.with_obd(|obd| {
-            let check_engine_light = obd.has_check_engine_light();
-            let stored = obd.get_trouble_codes();
-            let permanent = obd.get_permanant_trouble_codes();
+            let (check_engine_light, scanned) = scan_codes(obd);
 
-            let codes: Vec<Value> = stored
+            let codes: Vec<Value> = scanned
                 .into_iter()
-                .chain(permanent)
-                .map(|code| {
+                .map(|(status, code)| {
+                    let offline = explain::offline_explanation(&code.dtc);
                     json!({
                         "code": code.dtc,
+                        "status": status.to_lowercase(),
                         "description": code.description,
                         "system": code.category.as_str(),
-                        "permanent": code.permanant,
+                        "generic": offline.as_ref().map(|o| o.generic),
+                        "area": offline.and_then(|o| o.area),
                     })
                 })
                 .collect();
@@ -374,6 +442,48 @@ impl ObdMcp {
             })))
         })
         .await
+    }
+
+    #[tool(
+        description = "Show your explanation of a trouble code to the user inside OBDium, on its trouble codes screen. Use it when explaining codes, and in particular when answering the explain_code prompt: call it once per code. Does not talk to the vehicle.",
+        annotations(read_only_hint = false, destructive_hint = false, idempotent_hint = true)
+    )]
+    async fn show_code_explanation(
+        &self,
+        Parameters(args): Parameters<ShowExplanationArgs>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<String, String> {
+        let Some(sink) = self.context.explanations.clone() else {
+            return Err("OBDium can't display explanations in this mode.".into());
+        };
+
+        let code = args.code.trim().to_ascii_uppercase();
+        if explain::offline_explanation(&code).is_none() {
+            return Err(format!("'{}' is not a trouble code like P0300.", args.code));
+        }
+
+        let explanation = AiExplanation {
+            summary: args.summary,
+            severity: args.severity.trim().to_lowercase(),
+            drive_advice: args.drive_advice,
+            likely_causes: args
+                .likely_causes
+                .into_iter()
+                .map(|c| Cause { cause: c.cause, detail: c.detail })
+                .collect(),
+            checks: args.checks,
+            vehicle_notes: args.vehicle_notes,
+            confidence: args.confidence.trim().to_lowercase(),
+        }
+        .validated()?;
+
+        sink(ShownExplanation {
+            code: code.clone(),
+            source: "agent".into(),
+            by: client_name(&context),
+            explanation,
+        });
+        Ok(format!("Shown in OBDium for {code}."))
     }
 
     #[tool(
@@ -567,7 +677,12 @@ fn summarize(response: &Result<CallToolResponse, ErrorData>) -> (bool, String) {
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for ObdMcp {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+        ServerConfig::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_prompts()
+                .build(),
+        )
             .with_server_info(Implementation::new("obdium", env!("CARGO_PKG_VERSION")))
             .with_instructions(
                 "OBDium gives you live access to a vehicle through an ELM327 OBD-II adapter \
@@ -575,8 +690,94 @@ impl ServerHandler for ObdMcp {
                  connection_status. Use read_trouble_codes and get_readiness_tests for \
                  diagnosis and read_sensors for live data. Every request goes to a real car \
                  over a slow serial link, so read only what you need. The user can see every \
-                 tool call you make.",
+                 tool call you make. When you explain a trouble code, also call \
+                 show_code_explanation so the explanation appears in OBDium.",
             )
+    }
+
+    async fn list_prompts(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListPromptsResult, ErrorData> {
+        Ok(ListPromptsResult::with_all_items(vec![Prompt::new(
+            EXPLAIN_PROMPT,
+            Some(
+                "Explain the vehicle's trouble codes for this specific car, and show the \
+                 explanation in OBDium.",
+            ),
+            Some(vec![PromptArgument::new("code")
+                .with_description(
+                    "A code to explain, e.g. P0300. Leave empty to explain every current code.",
+                )
+                .with_required(false)]),
+        )]))
+    }
+
+    async fn get_prompt(
+        &self,
+        request: GetPromptRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<GetPromptResponse, ErrorData> {
+        if request.name != EXPLAIN_PROMPT {
+            return Err(ErrorData::invalid_params(
+                format!("unknown prompt '{}'", request.name),
+                None,
+            ));
+        }
+
+        let code = request
+            .arguments
+            .as_ref()
+            .and_then(|args| args.get("code"))
+            .and_then(Value::as_str)
+            .map(|c| c.trim().to_ascii_uppercase())
+            .filter(|c| !c.is_empty());
+
+        if let Some(code) = &code {
+            if explain::offline_explanation(code).is_none() {
+                return Err(ErrorData::invalid_params(
+                    format!("'{code}' is not a trouble code like P0300"),
+                    None,
+                ));
+            }
+        }
+
+        // Use the app's last scan; scan now if there is none (or the car
+        // was never decoded) and a vehicle is connected.
+        if explain::cached_codes().is_empty() || explain::cached_vehicle().is_none() {
+            let _ = self
+                .with_obd(|obd| {
+                    if explain::cached_vehicle().is_none() {
+                        if let Some(vin) = obd.get_vin() {
+                            explain::remember_vehicle(VehicleContext::from_vin(&vin));
+                        }
+                    }
+                    if explain::cached_codes().is_empty() {
+                        scan_codes(obd);
+                    }
+                    Ok(())
+                })
+                .await;
+        }
+
+        let requests = match &code {
+            Some(code) => vec![explain::request_for(code)],
+            None => explain::requests_for_scan(),
+        };
+
+        let text = if requests.is_empty() {
+            "OBDium's last scan found no trouble codes on this vehicle. Tell the user there \
+             are no codes to explain, and that pending codes can take a drive or two to \
+             appear."
+                .to_string()
+        } else {
+            explain::agent_prompt(&requests)
+        };
+
+        Ok(GetPromptResult::new(vec![PromptMessage::new_text(Role::User, text)])
+            .with_description("Explain trouble codes with OBDium")
+            .into())
     }
 
     /// Wraps every tool call so the app can show what the agent is doing.

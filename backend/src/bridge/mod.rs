@@ -1,3 +1,4 @@
+pub mod ai;
 pub mod events;
 pub mod mcp;
 pub mod mcp_clients;
@@ -43,6 +44,7 @@ struct VehicleInfo {
     vin: String,
     make: String,
     model: String,
+    year: Option<i32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -154,5 +156,11 @@ struct Dtc {
     permanant: bool,
     /// "STORED" (service 03), "PENDING" (07) or "PERMANENT" (0A)
     status: String,
+    /// What the status means, in plain words
+    status_meaning: String,
+    /// What can be read from the code itself (generic or manufacturer
+    /// specific, subsystem)
+    #[serde(skip_deserializing)]
+    offline: Option<obdium::explain::OfflineExplanation>,
     location: String,
 }
