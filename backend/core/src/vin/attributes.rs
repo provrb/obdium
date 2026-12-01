@@ -1,8 +1,16 @@
-use chrono::Datelike;
 use sqlite::State;
 use std::str::FromStr;
 
 use crate::vin::{ElementId, Error, VIN};
+
+// Keep the existing model-year window rule, with an explicit UTC year.
+fn apply_model_year_window(model_year: i32, utc_year: i32) -> i32 {
+    if model_year > utc_year + 1 {
+        model_year - 30
+    } else {
+        model_year
+    }
+}
 
 impl VIN {
     pub(crate) fn get_attribute_id_from_pattern<T: FromStr>(
@@ -74,11 +82,10 @@ impl VIN {
             }
         }
 
-        if model_year > chrono::Utc::now().year() + 1 {
-            model_year -= 30;
-        }
-
-        Ok(model_year)
+        Ok(apply_model_year_window(
+            model_year,
+            time::OffsetDateTime::now_utc().year(),
+        ))
     }
 
     pub fn get_vehicle_manufacturer(&self) -> Result<String, Error> {
@@ -308,5 +315,29 @@ impl VIN {
     pub fn number_of_rows(&self) -> Result<i64, Error> {
         let data = self.query_vspec_pattern(ElementId::NumberOfRows)?;
         data.3.parse().map_err(|_| Error::ParseError)
+    }
+}
+
+#[cfg(test)]
+mod calendar_remediation_tests {
+    use super::*;
+    use time::{Date, Month};
+
+    #[test]
+    fn model_year_window_preserves_utc_new_year_boundary() {
+        let before = Date::from_calendar_date(2026, Month::December, 31)
+            .unwrap()
+            .with_hms(23, 59, 59)
+            .unwrap()
+            .assume_utc();
+        let after = Date::from_calendar_date(2027, Month::January, 1)
+            .unwrap()
+            .midnight()
+            .assume_utc();
+
+        assert_eq!(apply_model_year_window(2027, before.year()), 2027);
+        assert_eq!(apply_model_year_window(2028, before.year()), 1998);
+        assert_eq!(apply_model_year_window(2028, after.year()), 2028);
+        assert_eq!(apply_model_year_window(1998, after.year()), 1998);
     }
 }
