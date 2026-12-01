@@ -56,6 +56,15 @@ for path in ci house-rules rust-format-preflight; do
   if [[ "$path" == rust-format-preflight && "$SCENARIO" == fmt_failed ]]; then conclusion=failure; fi
   jq -nc --arg path ".github/workflows/$path.yml" --arg sha "$sha" --arg event "$event" --arg branch "$branch" --arg status "$status" --arg conclusion "$conclusion" --argjson id "$id" --argjson attempt "$attempt" '{path:$path,id:$id,run_attempt:$attempt,head_sha:$sha,head_branch:$branch,event:$event,status:$status,conclusion:(if $conclusion=="null" then null else $conclusion end)}'
 done
+if [[ "$SCENARIO" == additional_runs ]]; then
+  jq -nc --arg sha "$BASE_SHA" '
+    {path:".github/workflows/core-probe.yml",id:10,run_attempt:1,head_sha:$sha,head_branch:"main",event:"push",status:"completed",conclusion:"failure"},
+    {path:".github/workflows/core-probe.yml",id:10,run_attempt:2,head_sha:$sha,head_branch:"main",event:"push",status:"completed",conclusion:"success"},
+    {path:".github/workflows/core-probe.yml",id:11,run_attempt:1,head_sha:"2222222222222222222222222222222222222222",head_branch:"main",event:"push",status:"completed",conclusion:"failure"},
+    {path:".github/workflows/core-probe.yml",id:12,run_attempt:1,head_sha:$sha,head_branch:"main",event:"pull_request",status:"completed",conclusion:"failure"},
+    {path:".github/workflows/core-probe.yml",id:13,run_attempt:1,head_sha:$sha,head_branch:"other",event:"push",status:"completed",conclusion:"failure"},
+    {path:".github/workflows/other-check.yml",id:14,run_attempt:1,head_sha:$sha,head_branch:"main",event:"push",status:"completed",conclusion:"failure"}'
+fi
 MOCK
 chmod +x "$tmp/bin/gh" "$tmp/bin/sleep"
 check() {
@@ -86,3 +95,11 @@ check missing_forever fail 20
 check wrong_sha fail 20
 check wrong_event fail 20
 check wrong_branch fail 20
+check additional_runs pass 1
+# The report retains extra failed workflows for manual review and ignores wrong SHA/event/branch.
+jq -e --arg sha "$BASE_SHA" '
+  length == 5 and
+  ([.[] | select(.path == ".github/workflows/core-probe.yml")] ==
+    [{path:".github/workflows/core-probe.yml",id:10,attempt:2,head_sha:$sha,event:"push",status:"completed",conclusion:"success"}]) and
+  any(.[]; .path == ".github/workflows/other-check.yml" and .conclusion == "failure")
+' "$tmp/main-observed-push-runs.json" > /dev/null

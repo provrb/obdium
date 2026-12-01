@@ -45,6 +45,15 @@ jobs:
                      status: .run.status, conclusion: .run.conclusion})
             ' "$RUNNER_TEMP/main-runs.jsonl" > "$RUNNER_TEMP/main-evidence.json"
             cat "$RUNNER_TEMP/main-evidence.json"
+            # Expose every observed push workflow for manual acceptance of path-filtered gates.
+            # This inventory is not a success verdict; the three required checks below stay intact.
+            jq -s --arg sha "$BASE_SHA" '
+              [.[] | select(.head_sha == $sha and .head_branch == "main" and .event == "push")
+                | {path, id, attempt: .run_attempt, head_sha, event, status, conclusion}]
+              | group_by(.path) | map(sort_by(.id, .attempt) | last)
+            ' "$RUNNER_TEMP/main-runs.jsonl" > "$RUNNER_TEMP/main-observed-push-runs.json"
+            echo "Observed push workflows (additional applicable gates require review)"
+            cat "$RUNNER_TEMP/main-observed-push-runs.json"
             if jq -e 'any(.[]; .status == "completed" and .conclusion != "success")' "$RUNNER_TEMP/main-evidence.json" > /dev/null; then
               echo "Required main push workflow finished without success" >&2
               exit 1
