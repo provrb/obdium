@@ -45,8 +45,11 @@ struct ProviderStatus {
     /// "api" (needs a key) or "app" (an installed agent app)
     kind: &'static str,
     model: Option<&'static str>,
-    /// Ready to explain: a key is saved, or the app is installed.
+    /// Ready to explain: a key is saved, or the app is installed and
+    /// signed in.
     ready: bool,
+    /// An installed app that needs signing in before it can explain.
+    needs_sign_in: bool,
     /// The last 4 characters of a saved key, so the user can tell which.
     key_hint: Option<String>,
     key_url: Option<&'static str>,
@@ -65,10 +68,16 @@ fn status(window: &WebviewWindow, error: Option<String>) -> AiStatus {
         .into_iter()
         .map(|provider| {
             let key = provider.uses_key().then(|| load_key(provider)).flatten();
+            let app = (!provider.uses_key())
+                .then(|| locate_app(window, provider))
+                .flatten();
+            let needs_sign_in = app.as_ref().is_some_and(|(program, path)| {
+                ai_providers::app_signed_in(provider, program, Some(path)) == Some(false)
+            });
             let ready = if provider.uses_key() {
                 key.is_some()
             } else {
-                locate_app(window, provider).is_some()
+                app.is_some() && !needs_sign_in
             };
             ProviderStatus {
                 id: provider.id(),
@@ -76,6 +85,7 @@ fn status(window: &WebviewWindow, error: Option<String>) -> AiStatus {
                 kind: if provider.uses_key() { "api" } else { "app" },
                 model: provider.model(),
                 ready,
+                needs_sign_in,
                 key_hint: key.map(|k| {
                     let tail: Vec<char> = k.chars().rev().take(4).collect();
                     format!("…{}", tail.into_iter().rev().collect::<String>())
@@ -148,6 +158,30 @@ pub fn listen_ai(window: &Arc<WebviewWindow>) {
         let _ = w.emit("ai-status", status(&w, result.err()));
     });
 
+    // Sign in to an installed agent app: it opens the user's browser, and
+    // the new status is sent once they finish (or give up).
+    let w = Arc::clone(window);
+    window.listen("ai-sign-in", move |event| {
+        let provider = serde_json::from_str::<KeyPayload>(event.payload())
+            .ok()
+            .and_then(|payload| Provider::from_id(&payload.provider));
+        let w = Arc::clone(&w);
+
+        spawn(async move {
+            let result = match provider.and_then(|p| Some((p, locate_app(&w, p)?))) {
+                Some((provider, (program, path))) => {
+                    ai_providers::sign_in_app(provider, &program, Some(path)).await
+                }
+                None => Err("That app isn't installed on this computer.".to_string()),
+            };
+            // Checking the status runs the app again; keep it off the
+            // async runtime.
+            std::thread::spawn(move || {
+                let _ = w.emit("ai-status", status(&w, result.err()));
+            });
+        });
+    });
+
     // Explain one code with the AI service the user picked.
     let w = Arc::clone(window);
     window.listen("explain-dtc", move |event| {
@@ -173,16 +207,31 @@ pub fn listen_ai(window: &Arc<WebviewWindow>) {
             };
 
             let request = explain::request_for(&code);
+            // Show the explanation as it is written.
+            let on_partial = |partial: serde_json::Value| {
+                let _ = w.emit(
+                    "dtc-explanation-partial",
+                    serde_json::json!({ "code": request.code, "explanation": partial }),
+                );
+            };
             let result = if provider.uses_key() {
                 match load_key(provider) {
-                    Some(key) => ai_providers::explain_with_key(provider, &key, &request).await,
+                    Some(key) => {
+                        ai_providers::explain_with_key(provider, &key, &request, &on_partial).await
+                    }
                     None => Err(format!("Add your {} API key first.", provider.name())),
                 }
             } else {
                 match locate_app(&w, provider) {
                     Some((program, path)) => {
-                        ai_providers::explain_with_app(provider, &program, Some(path), &request)
-                            .await
+                        ai_providers::explain_with_app(
+                            provider,
+                            &program,
+                            Some(path),
+                            &request,
+                            &on_partial,
+                        )
+                        .await
                     }
                     None => Err(format!("{} isn't installed on this computer.", provider.name())),
                 }

@@ -232,7 +232,7 @@
   {
     "request": "0101",
     "request_type": "PIDCommand",
-    "response": "7E8 06 41 01 00 07 A1 00 \n\n"
+    "response": "7E8 06 41 01 85 07 A1 00 \n\n"
   },
   {
     "request": "011F",
@@ -482,17 +482,17 @@
   {
     "request": "0101",
     "request_type": "PIDCommand",
-    "response": "7E8 06 41 01 00 07 A1 00 \n\n"
+    "response": "7E8 06 41 01 85 07 A1 00 \n\n"
   },
   {
     "request": "0101",
     "request_type": "PIDCommand",
-    "response": "7E8 06 41 01 00 07 A1 00 \n\n"
+    "response": "7E8 06 41 01 85 07 A1 00 \n\n"
   },
   {
     "request": "0101",
     "request_type": "PIDCommand",
-    "response": "7E8 06 41 01 00 07 A1 00 \n\n"
+    "response": "7E8 06 41 01 85 07 A1 00 \n\n"
   },
   {
     "request": "010C",
@@ -1052,7 +1052,7 @@
   {
     "request": "0101",
     "request_type": "PIDCommand",
-    "response": "7E8 06 41 01 00 07 A1 00 \n\n"
+    "response": "7E8 06 41 01 85 07 A1 00 \n\n"
   },
   {
     "request": "011F",
@@ -1847,7 +1847,7 @@
   {
     "request": "0101",
     "request_type": "PIDCommand",
-    "response": "7E8 06 41 01 00 07 A1 00 \n\n"
+    "response": "7E8 06 41 01 85 07 A1 00 \n\n"
   },
   {
     "request": "011F",
@@ -2652,7 +2652,7 @@
   {
     "request": "0101",
     "request_type": "PIDCommand",
-    "response": "7E8 06 41 01 00 07 A1 00 \n\n"
+    "response": "7E8 06 41 01 85 07 A1 00 \n\n"
   },
   {
     "request": "011F",
@@ -3447,7 +3447,7 @@
   {
     "request": "0101",
     "request_type": "PIDCommand",
-    "response": "7E8 06 41 01 00 07 A1 00 \n\n"
+    "response": "7E8 06 41 01 85 07 A1 00 \n\n"
   },
   {
     "request": "011F",
@@ -4252,7 +4252,7 @@
   {
     "request": "0101",
     "request_type": "PIDCommand",
-    "response": "7E8 06 41 01 00 07 A1 00 \n\n"
+    "response": "7E8 06 41 01 85 07 A1 00 \n\n"
   },
   {
     "request": "011F",
@@ -5057,7 +5057,7 @@
   {
     "request": "0101",
     "request_type": "PIDCommand",
-    "response": "7E8 06 41 01 00 07 A1 00 \n\n"
+    "response": "7E8 06 41 01 85 07 A1 00 \n\n"
   },
   {
     "request": "011F",
@@ -5513,5 +5513,125 @@
     "request": "012B",
     "request_type": "PIDCommand",
     "response": "NO DATA"
+  },
+  {
+    "request": "03",
+    "request_type": "Arbitrary",
+    "response": "7E8 10 0A 43 04 03 01 01 71 \r7E8 21 04 20 C1 00 00 00 00 \r7E9 04 43 01 07 30 \r\r>"
+  },
+  {
+    "request": "07",
+    "request_type": "Arbitrary",
+    "response": "7E8 06 47 02 01 28 40 35 \r\r>"
+  },
+  {
+    "request": "0A",
+    "request_type": "Arbitrary",
+    "response": "7E8 04 4A 01 04 20 \r\r>"
+  },
+  {
+    "request": "020200",
+    "request_type": "Arbitrary",
+    "response": "7E8 05 42 02 00 03 01 \r\r>"
+  },
+  {
+    "request": "020000",
+    "request_type": "Arbitrary",
+    "response": "7E8 07 42 00 00 3E 3F 80 03 \r\r>"
+  },
+  {
+    "request": "022000",
+    "request_type": "Arbitrary",
+    "response": "7E8 07 42 20 00 00 02 20 01 \r\r>"
+  },
+  {
+    "request": "024000",
+    "request_type": "Arbitrary",
+    "response": "7E8 07 42 40 00 44 00 00 00 \r\r>"
+  },
+  {
+    "request": "020300",
+    "request_type": "Arbitrary",
+    "response": "7E8 04 42 03 00 02 \r\r>"
+  },
+  {
+    "request": "020400",
+    "request_type": "Arbitrary",
+    "response": "7E8 04 42 04 00 9E \r\r>"
+  },
+  {
+    "request": "020500",
+    "request_type": "Arbitrary",
+    "response": "7E8 04 42 05 00 81 \r\r>"
+  },
+  {
+    "request": "020600",
+    "request_type": "Arbitrary",
+    "response": "7E8 04 42 06 00 8A \r\r>"
+  },
+  {
+    "request": "020700",
+    "request_type": "Arbitrary",
+    "response": "7E8 04 42 07 00 8E \r\r>"
+  },
+  {
+    "request": "020B00",
+    "request_type": "Arbitrary",
+    "response": "7E8 04 42 0B 00 47 \r\r>"
+  },
+  {
+    "request": "020C00",
+    "request_type": "Arbitrary",
+    "response": "7E8 05 42 0C 00 21 98 \r\r>"
+  },
+  {
+    "request": "020D00",
+    "request_type": "Arbitrary",
+    "response": "7E8 04 42 0D 00 48 \r\r>"
+  },
+  {
+    "request": "020E00",
+    "request_type": "Arbitrary",
+    "response": "7E8 04 42 0E 00 99 \r\r>"
+  },
+  {
+    "request": "020F00",
+    "request_type": "Arbitrary",
+    "response": "7E8 04 42 0F 00 47 \r\r>"
+  },
+  {
+    "request": "021000",
+    "request_type": "Arbitrary",
+    "response": "7E8 05 42 10 00 07 30 \r\r>"
+  },
+  {
+    "request": "021100",
+    "request_type": "Arbitrary",
+    "response": "7E8 04 42 11 00 3D \r\r>"
+  },
+  {
+    "request": "021F00",
+    "request_type": "Arbitrary",
+    "response": "7E8 05 42 1F 00 05 04 \r\r>"
+  },
+  {
+    "request": "022F00",
+    "request_type": "Arbitrary",
+    "response": "7E8 04 42 2F 00 6E \r\r>"
+  },
+  {
+    "request": "023300",
+    "request_type": "Arbitrary",
+    "response": "7E8 04 42 33 00 63 \r\r>"
+  },
+  {
+    "request": "024200",
+    "request_type": "Arbitrary",
+    "response": "7E8 05 42 42 00 37 14 \r\r>"
+  },
+  {
+    "request": "024600",
+    "request_type": "Arbitrary",
+    "response": "7E8 04 42 46 00 3A \r\r>"
   }
 ]

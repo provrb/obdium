@@ -7,14 +7,15 @@
 .pid-toolbar {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 8px;
   margin-bottom: 14px;
 }
 
 /* Filter tabs: ALL / SUPPORTED / NOT SUPPORTED / CUSTOM, each with a count */
 
+/* Buttons sit on the left, as on every other screen; the tabs go right. */
 .pid-filters {
-  flex: 1 1 auto;
+  margin-left: auto;
   display: flex;
   gap: 4px;
 }

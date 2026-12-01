@@ -8,7 +8,7 @@ import { registerSearch, rerunSearch, searchQuery } from "./search.js";
 const CUSTOM_PIDS_KEY = "customPids";
 
 const summary = document.getElementById("pid-summary");
-const filterButtons = Array.from(document.querySelectorAll(".pid-filter"));
+const filterButtons = Array.from(document.querySelectorAll("#edit .pid-filter"));
 const addButton = document.getElementById("pid-add");
 const list = document.getElementById("pid-list");
 const emptyMessage = document.getElementById("pid-empty");
