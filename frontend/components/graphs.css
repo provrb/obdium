@@ -1,0 +1,308 @@
+/* Graphs screen: live readings listed on the left, up to four graphs on
+   the right. */
+
+.graphs {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+/* ------------------------------------------------------- readings list */
+
+.graph-sidebar {
+  flex: 0 0 300px;
+  /* Lets the list be dragged narrower than its search box would like */
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 6px 6px 6px;
+  background-color: #151515;
+  border-radius: 12px;
+}
+
+.graph-readings-hint {
+  margin: 0 8px 6px 8px;
+  color: #49454f;
+  font-weight: 600;
+  font-size: 0.7rem;
+}
+
+.graph-readings {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+/* A slim scrollbar that sits on the panel's own background: no track, and
+   a thumb only a shade lighter than the panel. */
+
+.graph-readings::-webkit-scrollbar {
+  width: 10px;
+}
+
+.graph-readings::-webkit-scrollbar-track {
+  background: transparent;
+  border-radius: 0;
+}
+
+.graph-readings::-webkit-scrollbar-thumb {
+  background-color: #262626;
+  border: 3px solid #151515;
+  border-radius: 10px;
+}
+
+.graph-readings::-webkit-scrollbar-thumb:hover {
+  background-color: #333333;
+}
+
+.graph-reading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
+}
+
+.graph-reading:hover {
+  background-color: #1d1d1d;
+}
+
+.graph-reading-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: #a8a2b0;
+  font-weight: 600;
+  font-size: 0.82rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.graph-reading-value {
+  flex: 0 0 auto;
+  color: #615c68;
+  font-weight: 600;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A reading that is currently on a graph */
+
+.graph-reading.graphed {
+  background-color: #1d1d1d;
+}
+
+.graph-reading.graphed .graph-reading-name,
+.graph-reading.graphed .graph-reading-value {
+  color: #f3f3f2;
+}
+
+.graph-reading.dragging {
+  opacity: 0.4;
+}
+
+/* Follows the pointer while a reading is dragged */
+.graph-drag-chip {
+  position: fixed;
+  z-index: 2000;
+  padding: 6px 10px;
+  background-color: #1d1d1d;
+  border: 1px solid #333333;
+  border-radius: 4px;
+  color: #f3f3f2;
+  font-weight: 600;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* The strip between the list and the graphs. Dragging it resizes the
+   list; it shows a line while hovered or dragged. */
+
+.graph-resizer {
+  flex: 0 0 12px;
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.graph-resizer::after {
+  content: "";
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 5px;
+  width: 2px;
+  border-radius: 2px;
+  background-color: transparent;
+  transition: background 0.15s;
+}
+
+.graph-resizer:hover::after,
+.graph-resizer.resizing::after {
+  background-color: #333333;
+}
+
+/* ---------------------------------------------------------- graph area */
+
+.graph-area {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+/* One graph fills the area, two stack, three and four form a grid (with
+   three, the first graph spans the top). */
+
+.graph-area[data-count="2"] {
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.graph-area[data-count="3"],
+.graph-area[data-count="4"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+/* The empty-state message is the area's first child, so the first graph
+   is its second. */
+.graph-area[data-count="3"] .graph-card:nth-child(2) {
+  grid-column: 1 / -1;
+}
+
+.graph-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed #202020;
+  border-radius: 12px;
+  color: #49454f;
+  font-weight: 600;
+  font-size: 0.8rem;
+  text-align: center;
+  user-select: none;
+}
+
+.graph-area.dragging .graph-empty {
+  border-color: #333333;
+  color: #a8a2b0;
+}
+
+/* ---------------------------------------------------------- graph card */
+
+.graph-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px 10px 10px 14px;
+  background-color: #151515;
+  border: 2px solid transparent;
+  border-radius: 12px;
+}
+
+/* A dragged reading is over this graph and would replace it */
+.graph-card.drop-target {
+  border-color: #3b8ed6;
+}
+
+.graph-card-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 28px;
+  margin-bottom: 8px;
+}
+
+.graph-card-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: #f3f3f2;
+  font-weight: 700;
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Lowest and highest value in the minute on screen */
+.graph-card-range {
+  flex: 0 0 auto;
+  color: #49454f;
+  font-weight: 600;
+  font-size: 0.7rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.graph-readout {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.graph-value {
+  font-size: 1.3rem;
+  font-weight: 700;
+  color: #f7f3ff;
+  font-variant-numeric: tabular-nums;
+}
+
+.graph-unit {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #615c68;
+}
+
+.graph-card-close {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  background-color: transparent;
+  border: none;
+  border-radius: 4px;
+  color: #615c68;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.graph-card-close:hover {
+  background-color: #1d1d1d;
+  color: #f3f3f2;
+}
+
+/* Chart area. The canvas is sized by Chart.js to fill this box. */
+
+.graph-card-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.graph-card-body canvas {
+  position: absolute;
+  inset: 0;
+}
+
+/* With four graphs open the header is narrow: drop the low/high figures
+   before anything gets squeezed. */
+.graph-area[data-count="3"] .graph-card:not(:nth-child(2)) .graph-card-range,
+.graph-area[data-count="4"] .graph-card-range {
+  display: none;
+}

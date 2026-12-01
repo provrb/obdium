@@ -1,0 +1,400 @@
+/* PID List and I/M Readiness screens. Both are a toolbar over a list of
+   rows, each row ending in a small status tag (the same tags the serial
+   port list uses). */
+
+/* ---------------------------------------------------------------- toolbar */
+
+.pid-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+/* Filter tabs: ALL / SUPPORTED / NOT SUPPORTED / CUSTOM, each with a count */
+
+/* Buttons sit on the left, as on every other screen; the tabs go right. */
+.pid-filters {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+}
+
+.pid-filter {
+  height: 28px;
+  padding: 0 10px;
+  background-color: transparent;
+  border: none;
+  border-radius: 4px;
+  color: #615c68;
+  font-family: "Montserrat", sans-serif;
+  font-weight: 700;
+  font-size: 0.75rem;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.pid-filter:hover {
+  background-color: #1d1d1d;
+}
+
+.pid-filter.active {
+  background-color: #1f1f1f;
+  color: #f3f3f2;
+}
+
+.pid-filter-count {
+  margin-left: 4px;
+  color: #49454f;
+  font-variant-numeric: tabular-nums;
+}
+
+.pid-filter.active .pid-filter-count {
+  color: #8a8491;
+}
+
+#edit .btn,
+#readiness-tests .btn {
+  width: 105px;
+  margin-top: 0;
+  background-color: #1f1f1f;
+  font-family: "Montserrat", sans-serif;
+}
+
+#edit .btn:hover,
+#readiness-tests .btn:hover {
+  background-color: #1d1d1d;
+}
+
+/* ------------------------------------------------------- custom PID form */
+
+.pid-form {
+  margin-bottom: 14px;
+  padding: 14px 16px;
+  background-color: #151515;
+  border-radius: 12px;
+}
+
+.pid-form-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 18px;
+  align-items: flex-end;
+}
+
+.pid-form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.pid-form-field label,
+.pid-form-field .pid-form-label {
+  color: #f3f3f2;
+  font-weight: 700;
+  font-size: 0.8rem;
+}
+
+.pid-form-field input {
+  height: 30px;
+  padding: 0 0 2px 0;
+  background-color: transparent;
+  border: none;
+  border-bottom: 2px solid #494949;
+  outline: none;
+  color: #f7f3ff;
+  font-family: "Montserrat", sans-serif;
+  font-weight: 600;
+  font-size: 14px;
+  text-transform: uppercase;
+}
+
+.pid-form-field input::placeholder {
+  color: #49454f;
+  opacity: 1;
+}
+
+.pid-form-field input:focus {
+  border-bottom-color: #3b8ed6;
+}
+
+.pid-form-field.name input {
+  width: 230px;
+}
+
+.pid-form-field.mode input,
+.pid-form-field.pid input {
+  width: 62px;
+}
+
+.pid-form-field.equation input {
+  width: 190px;
+}
+
+/* The app's dropdown, sized to sit in the form row */
+.pid-form-field .dropdown {
+  width: 130px;
+  margin-right: 0;
+}
+
+.pid-form-field .dropdown-toggle {
+  height: 30px;
+  padding-top: 0;
+  background-color: #1b1b1b;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.pid-form-field .dropdown-toggle::after {
+  float: none;
+  margin: 0;
+  height: 20px;
+}
+
+.pid-form-field .dropdown-menu {
+  max-height: 190px;
+  overflow-y: auto;
+  background-color: #1b1b1b;
+}
+
+.pid-form-field .dropdown-menu::-webkit-scrollbar {
+  width: 10px;
+}
+
+.pid-form-field .dropdown-menu::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.pid-form-field .dropdown-menu::-webkit-scrollbar-thumb {
+  background-color: #333333;
+  border: 3px solid #1b1b1b;
+  border-radius: 10px;
+}
+
+.pid-form-field .dropdown-menu::-webkit-scrollbar-thumb:hover {
+  background-color: #49454f;
+}
+
+/* The command the form will send, worked out from MODE and PID */
+.pid-form-command {
+  height: 30px;
+  display: flex;
+  align-items: center;
+  color: #8a8491;
+  font-family: monospace;
+  font-size: 0.95rem;
+}
+
+.pid-form-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.pid-form-hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: #615c68;
+  font-weight: 600;
+  font-size: 0.7rem;
+}
+
+.pid-form-footer .btn:disabled {
+  background-color: #1b1b1b;
+  color: #49454f;
+}
+
+/* -------------------------------------------------------------- the lists */
+
+.pid-list,
+.readiness-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-right: 4px;
+}
+
+.pid-list::-webkit-scrollbar,
+.readiness-list::-webkit-scrollbar {
+  width: 10px;
+}
+
+.pid-list::-webkit-scrollbar-track,
+.readiness-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.pid-list::-webkit-scrollbar-thumb,
+.readiness-list::-webkit-scrollbar-thumb {
+  background-color: #262626;
+  border: 3px solid #121212;
+  border-radius: 10px;
+}
+
+.pid-list::-webkit-scrollbar-thumb:hover,
+.readiness-list::-webkit-scrollbar-thumb:hover {
+  background-color: #333333;
+}
+
+.pid-empty,
+.readiness-empty {
+  padding: 14px 2px;
+  color: #49454f;
+  font-weight: 600;
+  font-size: 0.8rem;
+}
+
+.pid-row,
+.readiness-row {
+  flex: 0 0 auto;
+  background-color: #151515;
+  border-radius: 4px;
+}
+
+.pid-row-main,
+.readiness-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 40px;
+  padding: 0 14px;
+}
+
+.pid-row-main {
+  cursor: pointer;
+  border-radius: 4px;
+  user-select: none;
+}
+
+.pid-row-main:hover {
+  background-color: #1d1d1d;
+}
+
+.pid-row-name,
+.readiness-row-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: #f3f3f2;
+  font-weight: 600;
+  font-size: 0.9rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The request that reads this PID, e.g. "01 0C" */
+.pid-row-code {
+  flex: 0 0 auto;
+  color: #615c68;
+  font-family: monospace;
+  font-size: 0.85rem;
+}
+
+.pid-row-tag,
+.readiness-row-tag {
+  flex: 0 0 104px;
+  text-align: right;
+  font-size: 11px;
+  font-weight: 700;
+  color: #49454f;
+}
+
+.pid-row.supported .pid-row-tag,
+.readiness-row.ready .readiness-row-tag {
+  color: #6fcf97;
+}
+
+.pid-row.custom .pid-row-tag {
+  color: #3b8ed6;
+}
+
+.readiness-row.not-ready .readiness-row-tag {
+  color: #f3f3f2;
+}
+
+/* What the vehicle does not have is still listed, but steps back */
+.pid-row.unsupported .pid-row-name,
+.readiness-row.unsupported .readiness-row-name {
+  color: #615c68;
+}
+
+/* A PID's details, shown when its row is clicked */
+
+.pid-row-details {
+  display: none;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 36px;
+  padding: 6px 14px 14px 14px;
+}
+
+.pid-row.expanded .pid-row-details {
+  display: flex;
+}
+
+.pid-detail-label {
+  margin-bottom: 3px;
+  color: #615c68;
+  font-weight: 700;
+  font-size: 0.7rem;
+}
+
+.pid-detail-value {
+  color: #f3f3f2;
+  font-family: monospace;
+  font-size: 0.9rem;
+}
+
+.pid-row-remove {
+  margin-left: auto;
+  height: 26px;
+  padding: 0 12px;
+  background-color: #2a2a2a;
+  border: none;
+  border-radius: 4px;
+  color: #f7f3ff;
+  font-family: "Montserrat", sans-serif;
+  font-weight: 700;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.pid-row-remove:hover {
+  background-color: #1d1d1d;
+}
+
+/* ---------------------------------------------------------------- readiness */
+
+#readiness-tests .button-row {
+  margin-bottom: 14px;
+}
+
+#readiness-tests .btn:disabled {
+  background-color: #1b1b1b;
+  color: #49454f;
+}
+
+/* How many of the vehicle's monitors are ready, as a bar */
+
+.readiness-progress {
+  flex: 0 0 auto;
+  height: 4px;
+  margin-bottom: 14px;
+  background-color: #1f1f1f;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.readiness-progress-fill {
+  height: 100%;
+  width: 0;
+  background-color: #3b8ed6;
+  border-radius: 2px;
+  transition: width 0.3s ease;
+}

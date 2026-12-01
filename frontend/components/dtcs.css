@@ -1,0 +1,709 @@
+/* Trouble codes screen. Same row and tag language as the PID List and I/M
+   Readiness screens. Opening a code shows what it means, then (one click)
+   an explanation for this car, laid out as plain sections. */
+
+#view-dtcs {
+  --dtc-stored: #eb6b6b;
+  --dtc-pending: #e0b15a;
+  --dtc-permanent: #a8a2b0;
+  --dtc-ok: #6fcf97;
+  --dtc-accent: #3b8ed6;
+  --dtc-text: #d4dadf;
+  --dtc-muted: #9a94a3;
+  --dtc-faint: #615c68;
+}
+
+/* ---------------------------------------------------------------- toolbar */
+
+#view-dtcs .dtc-toolbar .btn {
+  width: 105px;
+  margin-top: 0;
+  background-color: #1f1f1f;
+  font-family: "Montserrat", sans-serif;
+  font-size: 0.85rem;
+}
+
+#view-dtcs .dtc-toolbar .btn:hover:not(:disabled) {
+  background-color: #262626;
+}
+
+#view-dtcs .dtc-hold {
+  position: relative;
+}
+
+#view-dtcs .dtc-hold span {
+  position: relative;
+  z-index: 5;
+}
+
+/* ------------------------------------------------------------------- list */
+
+.dtc-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-right: 4px;
+}
+
+.dtc-list::-webkit-scrollbar {
+  width: 10px;
+}
+.dtc-list::-webkit-scrollbar-thumb {
+  background-color: #262626;
+  border: 3px solid #121212;
+  border-radius: 10px;
+}
+
+.dtc-empty {
+  padding: 14px 2px;
+  color: #49454f;
+  font-weight: 600;
+  font-size: 0.8rem;
+}
+
+.dtc-empty.all-clear {
+  color: var(--dtc-ok);
+}
+
+/* ------------------------------------------------------------------- rows */
+
+.dtc-row {
+  /* where the description starts: head padding, letter, code and gaps */
+  --dtc-indent: 186px;
+  flex: 0 0 auto;
+  background-color: #151515;
+  border-radius: 4px;
+  transition: background 0.2s;
+}
+
+/* Hovering the head lights up the whole row, open or not, so the highlight
+   never stops halfway down an open code. */
+.dtc-row:has(.dtc-row-head:hover) {
+  background-color: #191919;
+}
+
+.dtc-row-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 54px;
+  padding: 8px 14px;
+  border-radius: 4px;
+  font-family: "Montserrat", sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dtc-row-head:focus-visible {
+  outline: 1px solid var(--dtc-accent);
+  outline-offset: -1px;
+}
+
+/* The system letter (P, C, B or U), big, as a quick visual cue */
+.dtc-letter {
+  flex: 0 0 34px;
+  text-align: center;
+  font-size: 2.3rem;
+  font-weight: 900;
+  line-height: 1;
+  color: #f7f3ff;
+}
+
+.dtc-code-box {
+  flex: 0 0 106px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dtc-code {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #f7f3ff;
+  font-variant-numeric: tabular-nums;
+}
+
+.dtc-copy {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  border-radius: 4px;
+  color: #49454f;
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+
+.dtc-copy:hover {
+  background-color: #262626;
+  color: #f7f3ff;
+}
+
+.dtc-copy.copied {
+  color: var(--dtc-ok);
+}
+
+.dtc-copy.failed {
+  color: var(--dtc-stored);
+}
+
+.dtc-copy svg {
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+}
+
+.dtc-row-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dtc-desc {
+  color: var(--dtc-text);
+  font-size: 0.9rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dtc-row.open .dtc-desc {
+  white-space: normal;
+}
+
+.dtc-meta {
+  color: var(--dtc-faint);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.dtc-tag {
+  flex: 0 0 84px;
+  text-align: right;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.status-stored .dtc-tag {
+  color: var(--dtc-stored);
+}
+.status-pending .dtc-tag {
+  color: var(--dtc-pending);
+}
+.status-permanent .dtc-tag {
+  color: var(--dtc-permanent);
+}
+
+.dtc-chevron {
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid #49454f;
+  border-bottom: 2px solid #49454f;
+  transform: rotate(45deg) translateY(-3px);
+  transition: transform 0.2s;
+}
+
+.dtc-row.open .dtc-chevron {
+  transform: rotate(-135deg) translateY(-2px);
+}
+
+/* ----------------------------------------------------------------- detail */
+
+.dtc-detail {
+  padding: 2px 14px 16px var(--dtc-indent); /* lines up with the description */
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 880px;
+}
+
+.dtc-facts {
+  margin: 0;
+  color: var(--dtc-muted);
+  font-size: 0.85rem;
+  line-height: 1.55;
+}
+
+.dtc-facts-note {
+  color: #c9b38a;
+}
+
+.dtc-error {
+  margin: 0 0 10px 0;
+  color: var(--dtc-stored);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+/* ------------------------------------------------------------ freeze frame */
+
+/* The car's sensor readings at the moment it set the code */
+.dtc-freeze-note {
+  margin: 0 0 8px 0;
+  color: var(--dtc-faint);
+  font-size: 0.78rem;
+}
+
+.dtc-freeze-grid {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 4px;
+}
+
+.dtc-freeze-item {
+  padding: 6px 10px;
+  border-radius: 4px;
+  background-color: #1b1b1b;
+}
+
+.dtc-freeze-item dt {
+  color: var(--dtc-faint);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.dtc-freeze-item dd {
+  margin: 2px 0 0 0;
+  color: var(--dtc-text);
+  font-size: 0.88rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------- explain button + setup */
+
+.dtc-explain-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+#view-dtcs .btn.dtc-primary {
+  width: auto;
+  height: 30px;
+  margin-top: 0;
+  padding: 0 16px;
+  background-color: #1f1f1f;
+  font-family: "Montserrat", sans-serif;
+  font-size: 0.8rem;
+}
+
+#view-dtcs .btn.dtc-primary:hover {
+  background-color: #262626;
+}
+
+.dtc-explain-note {
+  color: var(--dtc-faint);
+  font-size: 0.8rem;
+}
+
+/* The AI setup opens as a popup over the screen; everything behind it is
+   dimmed. The panel looks like a notification: row colour, thin border. */
+.dtc-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 3000; /* above everything, notifications (1000) included */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  /* Dim and blur what's behind. The blur carries some of the dimming, so
+     the tint is lighter than it would need to be on its own. */
+  background-color: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+/* Fades and blurs in, with the panel settling into place. */
+.dtc-modal-backdrop.opening {
+  animation: dtc-fade 0.2s ease;
+}
+
+.dtc-modal-backdrop.opening .dtc-modal {
+  animation: dtc-pop 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes dtc-pop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.dtc-modal {
+  width: 560px;
+  max-width: 100%;
+  padding: 18px 20px;
+  background-color: #151515;
+  border: 1px solid #242424;
+  border-radius: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  font-family: "Montserrat", sans-serif;
+}
+
+.dtc-modal-title {
+  color: #f7f3ff;
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.dtc-modal-sub {
+  margin-top: 2px;
+  color: var(--dtc-faint);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+@keyframes dtc-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Laid out like the PID List's custom PID form: labelled fields, a line of
+   text, then a footer with the buttons on the right. */
+.dtc-key-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dtc-key-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 18px;
+  align-items: flex-end;
+}
+
+.dtc-key-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dtc-key-field.grow {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.dtc-key-label {
+  color: #f3f3f2;
+  font-weight: 700;
+  font-size: 0.8rem;
+}
+
+.dtc-key-text {
+  margin: 0;
+  color: var(--dtc-muted);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.dtc-key-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dtc-key-hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--dtc-stored);
+  font-weight: 600;
+  font-size: 0.75rem;
+}
+
+#view-dtcs .dtc-key-footer .btn {
+  width: auto;
+  min-width: 105px;
+  margin-top: 0;
+  padding: 0 14px;
+  background-color: #1f1f1f;
+  font-family: "Montserrat", sans-serif;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+#view-dtcs .dtc-key-footer .btn:hover {
+  background-color: #262626;
+}
+
+/* Small secondary buttons, as on the Agent screen (COPY URL, CLEAR) */
+.dtc-small-btn {
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 10px;
+  background-color: #2a2a2a;
+  border: none;
+  border-radius: 4px;
+  color: #f7f3ff;
+  font-family: "Montserrat", sans-serif;
+  font-weight: 700;
+  font-size: 0.7rem;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.dtc-small-btn:hover {
+  background-color: #333333;
+}
+
+/* ------------------------------------------------------------- explaining */
+
+.dtc-explaining {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--dtc-muted);
+  font-size: 0.85rem;
+}
+
+.dtc-progress {
+  position: relative;
+  height: 3px;
+  max-width: 320px;
+  border-radius: 2px;
+  background-color: #1f1f1f;
+  overflow: hidden;
+}
+
+.dtc-progress::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 30%;
+  border-radius: 2px;
+  background-color: var(--dtc-accent);
+  animation: dtc-slide 1.4s ease-in-out infinite;
+}
+
+@keyframes dtc-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+/* ------------------------------------------------------------ explanation */
+
+.dtc-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dtc-section-title {
+  margin: 0 0 4px 0;
+  color: #8a8491;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.dtc-section p,
+.dtc-list-numbered {
+  margin: 0;
+  color: var(--dtc-muted);
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+
+.dtc-severity {
+  font-weight: 600;
+}
+
+.sev-low {
+  color: var(--dtc-ok);
+}
+.sev-moderate {
+  color: var(--dtc-pending);
+}
+.sev-high {
+  color: var(--dtc-stored);
+}
+
+.dtc-list-numbered {
+  padding-left: 18px;
+}
+
+.dtc-list-numbered li {
+  margin-bottom: 4px;
+}
+
+.dtc-list-numbered li::marker {
+  color: #49454f;
+}
+
+.dtc-cause {
+  color: var(--dtc-text);
+  font-weight: 600;
+}
+
+.dtc-caution {
+  margin: 0;
+  color: #c9b38a;
+  font-size: 0.85rem;
+}
+
+/* While the explanation is still being written */
+.dtc-answer-foot.writing {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.dtc-answer-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px solid #1f1f1f;
+  color: var(--dtc-faint);
+  font-size: 0.78rem;
+}
+
+/* -------------------------------------------------- Settings: API key */
+
+.ai-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 720px;
+}
+
+.ai-settings-text {
+  color: #8a8491;
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+
+.ai-key-row {
+  display: flex;
+  gap: 8px;
+}
+
+/* Underlined, like the inputs in the custom PID form */
+.ai-key-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0 0 2px 0;
+  background-color: transparent;
+  border: none;
+  border-bottom: 2px solid #494949;
+  outline: none;
+  color: #f7f3ff;
+  font-family: "Montserrat", sans-serif;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.ai-key-input::placeholder {
+  color: #49454f;
+  opacity: 1;
+}
+
+.ai-key-input:focus {
+  border-bottom-color: #3b8ed6;
+}
+
+#settings .ai-key-row .btn {
+  width: 110px;
+  height: 32px;
+  margin-top: 0;
+  background-color: #1f1f1f;
+  font-family: "Montserrat", sans-serif;
+  font-size: 0.8rem;
+}
+
+.ai-key-status {
+  color: #615c68;
+  font-size: 0.78rem;
+}
+
+.ai-key-status.ok {
+  color: #6fcf97;
+}
+
+.ai-key-status.error {
+  color: #eb6b6b;
+}
+
+/* AI service picker (Settings and the inline setup): the app's dropdown,
+   sized to sit in a form row */
+.ai-dropdown {
+  width: 290px;
+  max-width: 100%;
+  margin-right: 0;
+}
+
+.ai-dropdown .dropdown-toggle {
+  height: 30px;
+  padding-top: 0;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ai-dropdown .dropdown-toggle::after {
+  float: none;
+  margin: 0;
+  height: 20px;
+}
+
+.ai-dropdown .dropdown-menu li {
+  font-size: 13px;
+}
+
+/* In the setup panel the dropdown takes the buttons' colour */
+.dtc-key-setup .dropdown-toggle,
+.dtc-key-setup .dropdown-menu {
+  background-color: #1f1f1f;
+}
+
+.dtc-key-setup .dropdown-toggle,
+.dtc-key-setup .dropdown-menu li {
+  color: #8a8491;
+}
+
+.dtc-key-setup .dropdown-menu li:hover {
+  background-color: #151515;
+}
+
+/* "Hide AI features" in Settings: no code explanation settings and no
+   Agent (MCP) screen. The Trouble Codes screen leaves its AI parts out. */
+body.no-ai .ai-settings,
+body.no-ai .ai-settings-label,
+body.no-ai #agent-sidebar-button {
+  display: none;
+}

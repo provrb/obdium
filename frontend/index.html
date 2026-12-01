@@ -4,11 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>OBDII Dashboard</title>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="assets/vendor/chart.umd.min.js"></script>
+    <script type="module" src="scripts/search.js"></script>
     <script type="module" src="scripts/events.js"></script>
     <script type="module" src="scripts/settings.js"></script>
     <script type="module" src="scripts/main.js"></script>
     <script type="module" src="scripts/features.js"></script>
+    <script type="module" src="scripts/agent.js"></script>
+    <script type="module" src="scripts/graphs.js"></script>
+    <script type="module" src="scripts/pids.js"></script>
+    <script type="module" src="scripts/readiness.js"></script>
+    <script type="module" src="scripts/dtcs.js"></script>
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="layout.css" />
     <link rel="stylesheet" href="scrollbar.css" />
@@ -19,48 +25,15 @@
     <link rel="stylesheet" href="components/sidebar.css" />
     <link rel="stylesheet" href="components/vin.css" />
     <link rel="stylesheet" href="components/buttons.css" />
+    <link rel="stylesheet" href="components/agent.css" />
+    <link rel="stylesheet" href="components/graphs.css" />
+    <link rel="stylesheet" href="components/pid-list.css" />
+    <link rel="stylesheet" href="components/dtcs.css" />
 
-    <link
-      href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
+    <link rel="stylesheet" href="fonts.css" />
   </head>
 
   <body>
-    <div
-      class="freeze-frame-status"
-      id="freeze-frame-status"
-      style="display: none"
-    >
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        width="24"
-        height="17"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        <path d="M14 21h1" />
-        <path d="M14 3h1" />
-        <path d="M19 3a2 2 0 0 1 2 2" />
-        <path d="M21 14v1" />
-        <path d="M21 19a2 2 0 0 1-2 2" />
-        <path d="M21 9v1" />
-        <path d="M3 14v1" />
-        <path d="M3 9v1" />
-        <path d="M5 21a2 2 0 0 1-2-2" />
-        <path d="M5 3a2 2 0 0 0-2 2" />
-        <path d="M7 12h10" />
-        <path d="M7 16h6" />
-        <path d="M7 8h8" />
-        <path d="M9 21h1" />
-        <path d="M9 3h1" />
-      </svg>
-      <label>FREEZE FRAME ACTIVE | READING FROM FREEZE FRAME</label>
-    </div>
     <div class="demo-status" id="demo-status" style="display: none">
       <label>DEMO MODE ACTIVE | READING FAKE DATA</label>
     </div>
@@ -248,6 +221,32 @@
       <div style="flex: 1 1 auto"></div>
       <button
         class="sidebar-button"
+        data-tooltip="AGENT (MCP)"
+        data-screen="agent"
+        id="agent-sidebar-button"
+      >
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="30"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.9"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="sidebar-button-img"
+        >
+          <path d="M12 8V4H8" />
+          <rect width="16" height="12" x="4" y="8" rx="2" />
+          <path d="M2 14h2" />
+          <path d="M20 14h2" />
+          <path d="M15 13v2" />
+          <path d="M9 13v2" />
+        </svg>
+        <span class="agent-badge" id="agent-badge"></span>
+      </button>
+      <button
+        class="sidebar-button"
         data-tooltip="TERMINAL"
         data-screen="terminal"
       >
@@ -304,13 +303,34 @@
           <div class="car-model">UNAVAILABLE</div>
           <div class="vin">VIN: ?????????????????</div>
         </div>
-        <div class="search-container">
-          <input class="search" type="text" placeholder="Search" />
-          <img
-            src="/assets/icons/search.png"
-            alt="Search"
+        <div class="search-container" id="search-container">
+          <svg
             class="search-icon"
+            xmlns="http://www.w3.org/2000/svg"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.4"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+          </svg>
+          <input
+            class="search"
+            id="search"
+            type="text"
+            placeholder="SEARCH"
+            spellcheck="false"
+            autocomplete="off"
           />
+          <span class="search-count" id="search-count"></span>
+          <button class="search-clear" id="search-clear" title="Clear search">
+            &times;
+          </button>
         </div>
       </div>
 
@@ -383,10 +403,23 @@
 
           <div class="dropdown" id="baud-rate-dropdown">
             <label>BAUD RATE</label>
-            <button class="dropdown-locked-content" id="baud-rate-selected">
-              0
+            <button
+              class="dropdown-toggle"
+              id="baud-rate-selected"
+              data-value="38400"
+            >
+              38400
             </button>
+            <ul class="dropdown-menu" id="baud-rate-menu">
+              <li data-value="38400">38400</li>
+              <li data-value="115200">115200</li>
+              <li data-value="9600">9600</li>
+              <li data-value="57600">57600</li>
+              <li data-value="230400">230400</li>
+              <li data-value="4800">4800</li>
+            </ul>
           </div>
+
         </div>
 
         <div class="button-row">
@@ -412,7 +445,8 @@
             <path d="M12 16v-4" />
             <path d="M12 8h.01" />
           </svg>
-          DISCOVER AND CHOOSE SERIAL PORT AND THEN CLICK 'CONNECT'
+          CHOOSE A SERIAL PORT AND CLICK 'CONNECT'. IF YOUR ADAPTER'S PORT SAYS
+          'NO REPLY', YOU CAN STILL PICK IT AND SET THE BAUD RATE YOURSELF.
         </div>
       </div>
 
@@ -441,318 +475,227 @@
 
       <div id="view-dtcs" class="screen" style="display: none">
         <div id="dtc-header" class="screen-label">DIAGNOSTIC TROUBLE CODES</div>
-        <div class="connection-details">VIEW DETAILED DTC CODES, CLEAR CODES, OR EXPORT TO FILE</div>
-        <div class="button-row">
-          <div
-            class="btn"
-            id="dtc-scan-button"
-            style="background-color: #1f1f1f; width: 105px; margin-top: -5px"
-          >
-            SCAN
-          </div>
-          <div
-            class="btn"
-            id="dtc-clear-button"
-            style="
-              background-color: #1f1f1f;
-              width: 105px;
-              margin-top: -5px;
-              position: relative;
-              overflow: hidden;
-            "
-          >
-            <span style="z-index: 5">CLEAR</span>
+        <div class="connection-details" id="dtc-summary">
+          SCAN FOR CODES, SEE WHAT THEY MEAN, CLEAR THEM, OR EXPORT TO FILE
+        </div>
+
+        <div class="pid-toolbar dtc-toolbar">
+          <button class="btn" id="dtc-scan-button">SCAN</button>
+          <button class="btn dtc-hold" id="dtc-clear-button" title="Hold to clear codes">
+            <span>CLEAR</span>
             <div class="btn-hold-fill" id="btn-hold-fill"></div>
-          </div>
-          <div
-            class="btn"
-            id="dtc-log-file"
-            style="background-color: #1f1f1f; width: 105px; margin-top: -5px"
-          >
-           EXPORT 
+          </button>
+          <button class="btn" id="dtc-log-file">EXPORT</button>
+          <div class="pid-filters" id="dtc-filters">
+            <button class="pid-filter active" data-filter="all">
+              ALL <span class="pid-filter-count" data-count="all">0</span>
+            </button>
+            <button class="pid-filter" data-filter="STORED">
+              STORED <span class="pid-filter-count" data-count="STORED">0</span>
+            </button>
+            <button class="pid-filter" data-filter="PENDING">
+              PENDING <span class="pid-filter-count" data-count="PENDING">0</span>
+            </button>
+            <button class="pid-filter" data-filter="PERMANENT">
+              PERMANENT
+              <span class="pid-filter-count" data-count="PERMANENT">0</span>
+            </button>
           </div>
         </div>
 
-        <div
-          id="dtc-list"
-          class="info-row-scroll"
-          style="margin-top: 10px"
-        ></div>
+        <div class="dtc-empty" id="dtc-empty">
+          CONNECT TO A VEHICLE AND PRESS SCAN TO READ ITS TROUBLE CODES.
+        </div>
+        <div id="dtc-list" class="dtc-list"></div>
       </div>
 
       <!-- <div id="tests" class="screen" style="display: none"></div> -->
 
       <div id="edit" class="screen" style="display: none">
-        <div id="pid-list-header" class="screen-label">VIEW PIDS (0)</div>
-        <div class="connection-details">ADD & VIEW SUPPORTED PIDS TO 'OBD OVERVIEW'</div>
-        <div class="button-row" style="margin-bottom: 20px">
-          <div
-            class="btn"
-            id="pid-add"
-            style="background-color: #1f1f1f; width: 105px; margin-top: -5px"
-          >
-            ADD PID
+        <div id="pid-list-header" class="screen-label">PID LIST</div>
+        <div class="connection-details" id="pid-summary">
+          CONNECT TO A VEHICLE TO SEE WHICH PIDS IT SUPPORTS
+        </div>
+
+        <div class="pid-toolbar">
+          <button class="btn" id="pid-add">ADD PID</button>
+          <div class="pid-filters">
+            <button class="pid-filter active" data-filter="all">
+              ALL<span class="pid-filter-count">0</span>
+            </button>
+            <button class="pid-filter" data-filter="supported">
+              SUPPORTED<span class="pid-filter-count">0</span>
+            </button>
+            <button class="pid-filter" data-filter="unsupported">
+              NOT SUPPORTED<span class="pid-filter-count">0</span>
+            </button>
+            <button class="pid-filter" data-filter="custom">
+              CUSTOM<span class="pid-filter-count">0</span>
+            </button>
           </div>
         </div>
-        <div
-          id="pid-list"
-          class="info-row-scroll"
-          style="margin-top: -10px"
-        ></div>
+
+        <form class="pid-form" id="pid-form" style="display: none">
+          <div class="pid-form-fields">
+            <div class="pid-form-field name">
+              <label for="pid-form-name">NAME</label>
+              <input
+                type="text"
+                id="pid-form-name"
+                placeholder="E.G. TRANS FLUID TEMP"
+                maxlength="55"
+                spellcheck="false"
+                autocomplete="off"
+              />
+            </div>
+            <div class="pid-form-field mode">
+              <label for="pid-form-mode">MODE</label>
+              <input
+                type="text"
+                id="pid-form-mode"
+                placeholder="22"
+                maxlength="2"
+                spellcheck="false"
+                autocomplete="off"
+              />
+            </div>
+            <div class="pid-form-field pid">
+              <label for="pid-form-pid">PID</label>
+              <input
+                type="text"
+                id="pid-form-pid"
+                placeholder="1234"
+                maxlength="6"
+                spellcheck="false"
+                autocomplete="off"
+              />
+            </div>
+            <div class="pid-form-field equation">
+              <label for="pid-form-equation">EQUATION</label>
+              <input
+                type="text"
+                id="pid-form-equation"
+                placeholder="(256*A+B)/4"
+                spellcheck="false"
+                autocomplete="off"
+              />
+            </div>
+            <div class="pid-form-field">
+              <span class="pid-form-label">UNIT</span>
+              <div class="dropdown">
+                <button
+                  type="button"
+                  class="dropdown-toggle"
+                  id="pid-form-unit"
+                  data-value=""
+                >
+                  NONE
+                </button>
+                <ul class="dropdown-menu" id="pid-form-unit-menu">
+                    <li data-value="">NONE</li>
+                    <li data-value="%">%</li>
+                    <li data-value="RPM">RPM</li>
+                    <li data-value="°C">°C</li>
+                    <li data-value="°F">°F</li>
+                    <li data-value="°">° (DEGREES)</li>
+                    <li data-value="kPa">KPA</li>
+                    <li data-value="Pa">PA</li>
+                    <li data-value="PSI">PSI</li>
+                    <li data-value="V">V</li>
+                    <li data-value="mA">MA</li>
+                    <li data-value="km/h">KM/H</li>
+                    <li data-value="mph">MPH</li>
+                    <li data-value="km">KM</li>
+                    <li data-value="mi">MI</li>
+                    <li data-value="m">M</li>
+                    <li data-value="ft">FT</li>
+                    <li data-value="s">S</li>
+                    <li data-value="mins">MINS</li>
+                    <li data-value="h">H</li>
+                    <li data-value="g/s">G/S</li>
+                    <li data-value="Kg/s">KG/S</li>
+                    <li data-value="L/h">L/H</li>
+                    <li data-value="gal/h">GAL/H</li>
+                    <li data-value="Nm">NM</li>
+                    <li data-value="ft-lb">FT-LB</li>
+                    <li data-value="ppm">PPM</li>
+                    <li data-value="mg/stroke">MG/STROKE</li>
+                    <li data-value="ratio">RATIO</li>
+                </ul>
+              </div>
+            </div>
+            <div class="pid-form-field">
+              <span class="pid-form-label">COMMAND</span>
+              <div class="pid-form-command" id="pid-form-command">--</div>
+            </div>
+          </div>
+          <div class="pid-form-footer">
+            <div class="pid-form-hint" id="pid-form-hint"></div>
+            <button type="button" class="btn" id="pid-form-cancel">
+              CANCEL
+            </button>
+            <button type="submit" class="btn" id="pid-form-track" disabled>
+              TRACK PID
+            </button>
+          </div>
+        </form>
+
+        <div class="pid-empty" id="pid-empty"></div>
+        <div id="pid-list" class="pid-list"></div>
       </div>
 
       <div id="readiness-tests" class="screen" style="display: none">
         <div id="readiness-tests-header" class="screen-label">
           I/M READINESS TESTS
         </div>
-        <div class="connection-details">VIEW STATUS OF INSPECTION/MAINTENANCE TESTS</div>
+        <div class="connection-details" id="readiness-summary">
+          VIEW STATUS OF INSPECTION/MAINTENANCE TESTS
+        </div>
         <div class="button-row">
-          <button
-            id="readiness-test-refresh"
-            class="btn"
-            style="background-color: #1f1f1f; width: 105px; margin-top: -5px"
-          >
-            REFRESH
-          </button>
-          <button
-            id="readiness-test-export"
-            class="btn"
-            style="background-color: #1f1f1f; width: 105px; margin-top: -5px"
-          >
+          <button id="readiness-test-refresh" class="btn">REFRESH</button>
+          <button id="readiness-test-export" class="btn" disabled>
             EXPORT
           </button>
         </div>
         <div
-          id="readiness-tests-list"
-          class="info-row-scroll"
-          style="margin-top: 10px"
-        ></div>
+          class="readiness-progress"
+          id="readiness-progress"
+          style="display: none"
+        >
+          <div
+            class="readiness-progress-fill"
+            id="readiness-progress-fill"
+          ></div>
+        </div>
+        <div class="readiness-empty" id="readiness-empty">
+          CONNECT TO A VEHICLE TO SEE WHICH OF ITS EMISSIONS SELF-TESTS HAVE
+          FINISHED RUNNING.
+        </div>
+        <div id="readiness-tests-list" class="readiness-list"></div>
       </div>
 
       <div id="graphs" class="screen" style="display: none">
         <div id="graphs-header" class="screen-label">GRAPHS</div>
-        <div class="connection-details">VISUALIZE VARIOUS OBD DATA OVER TIME</div>
+        <div class="connection-details">
+          VISUALIZE VARIOUS OBD DATA OVER TIME
+        </div>
 
-        <div class="graphs" style="padding-right: 10px">
-          <div
-            class="graph-dropdown"
-            style="flex: 0 0 100%; border-radius: 3px; width: 100%"
-          >
-            <button
-              class="graph-dropdown-toggle"
-              id="chart1-selected"
-              data-value="0"
-              style="
-                width: 100%;
-                box-shadow: none;
-                color: #f3f3f2;
-                text-align: center;
-                display: flex;
-                justify-content: center;
-                height: 40px;
-              "
-            >
-              NONE SELECTED
-            </button>
-            <ul
-              class="graph-dropdown-menu"
-              id="chart1-menu"
-              style="width: 100%; box-shadow: none"
-            ></ul>
+        <div class="graphs">
+          <div class="graph-sidebar" id="graph-sidebar">
+            <div class="graph-readings-hint" id="graph-readings-hint"></div>
+            <ul class="graph-readings" id="graph-readings"></ul>
           </div>
 
           <div
-            class="graph-dropdown"
-            style="flex: 0 0 100%; border-radius: 3px; width: 100%"
-          >
-            <button
-              class="graph-dropdown-toggle"
-              id="chart2-selected"
-              data-value="0"
-              style="
-                width: 100%;
-                box-shadow: none;
-                color: #f3f3f2;
-                text-align: center;
-                display: flex;
-                justify-content: center;
-                height: 40px;
-              "
-            >
-              NONE SELECTED
-            </button>
-            <ul
-              class="graph-dropdown-menu"
-              id="chart2-menu"
-              style="width: 100%; box-shadow: none"
-            ></ul>
-          </div>
+            class="graph-resizer"
+            id="graph-resizer"
+            title="Drag to resize the list. Double-click to reset."
+          ></div>
 
-          <div
-            class="graph-container"
-            style="
-              width: 100%;
-              display: flex;
-              margin-top: -23px;
-              border-radius: 3px;
-            "
-          >
-            <div
-              style="
-                flex: 1;
-                width: 80%;
-                height: 100%;
-                aspect-ratio: 2;
-                display: flex;
-                flex-direction: column;
-              "
-            >
-              <canvas
-                id="chart1"
-                style="width: auto !important; height: auto !important"
-              ></canvas>
-            </div>
-          </div>
-
-          <div
-            class="graph-container"
-            style="
-              width: 100%;
-              display: flex;
-              margin-top: -23px;
-              border-radius: 3px;
-            "
-          >
-            <div
-              style="
-                flex: 1;
-                width: 80%;
-                height: 100%;
-                aspect-ratio: 2;
-                display: flex;
-                flex-direction: column;
-              "
-            >
-              <canvas
-                id="chart2"
-                style="width: auto !important; height: auto !important"
-              ></canvas>
-            </div>
-          </div>
-
-          <div
-            class="graph-dropdown"
-            style="
-              flex: 0 0 100%;
-              border-radius: 3px;
-              width: 100%;
-              margin-top: -6px;
-            "
-          >
-            <button
-              class="graph-dropdown-toggle"
-              id="graph3-selected"
-              data-value="0"
-              style="
-                width: 100%;
-                box-shadow: none;
-                color: #f3f3f2;
-                text-align: center;
-                display: flex;
-                justify-content: center;
-                height: 40px;
-              "
-            >
-              NONE SELECTED
-            </button>
-            <ul
-              class="graph-dropdown-menu"
-              id="chart3-menu"
-              style="width: 100%; box-shadow: none"
-            ></ul>
-          </div>
-
-          <div
-            class="graph-dropdown"
-            style="
-              flex: 0 0 100%;
-              border-radius: 3px;
-              width: 100%;
-              margin-top: -6px;
-            "
-          >
-            <button
-              class="graph-dropdown-toggle"
-              id="graph4-selected"
-              data-value="0"
-              style="
-                width: 100%;
-                box-shadow: none;
-                color: #f3f3f2;
-                text-align: center;
-                display: flex;
-                justify-content: center;
-                height: 40px;
-              "
-            >
-              NONE SELECTED
-            </button>
-            <ul
-              class="graph-dropdown-menu"
-              id="chart4-menu"
-              style="width: 100%; box-shadow: none"
-            ></ul>
-          </div>
-
-          <div
-            class="graph-container"
-            style="
-              width: 100%;
-              display: flex;
-              margin-top: -23px;
-              border-radius: 3px;
-            "
-          >
-            <div
-              style="
-                flex: 1;
-                width: 80%;
-                height: 100%;
-                aspect-ratio: 2;
-                display: flex;
-                flex-direction: column;
-              "
-            >
-              <canvas
-                id="chart3"
-                style="width: auto !important; height: auto !important"
-              ></canvas>
-            </div>
-          </div>
-
-          <div
-            class="graph-container"
-            style="
-              width: 100%;
-              display: flex;
-              margin-top: -23px;
-              border-radius: 3px;
-            "
-          >
-            <div
-              style="
-                flex: 1;
-                width: 80%;
-                height: 100%;
-                aspect-ratio: 2;
-                display: flex;
-                flex-direction: column;
-              "
-            >
-              <canvas
-                id="chart4"
-                style="width: auto !important; height: auto !important"
-              ></canvas>
+          <div class="graph-area" id="graph-area" data-count="0">
+            <div class="graph-empty" id="graph-empty">
+              CLICK A READING ON THE LEFT TO GRAPH IT.<br />YOU CAN HAVE UP TO
+              FOUR OPEN AT ONCE.
             </div>
           </div>
         </div>
@@ -780,6 +723,59 @@
           <input class="vin-input" type="text" placeholder="Enter VIN" />
         </div>
         <div class="grid" id="vin-container"></div>
+      </div>
+
+      <div id="agent" class="screen" style="display: none">
+        <div class="screen-label">AGENT ACCESS (MCP)</div>
+        <div class="connection-details" id="agent-status-line">
+          SERVER STOPPED
+        </div>
+
+        <div class="agent-panes">
+          <div class="agent-setup">
+            <div class="agent-heading">SERVER</div>
+            <div class="agent-server-row">
+              <button class="btn connect agent-server-btn" id="agent-start">
+                START SERVER
+              </button>
+              <button
+                class="btn disconnect agent-server-btn"
+                id="agent-stop"
+                disabled
+              >
+                STOP SERVER
+              </button>
+            </div>
+
+            <label class="switch agent-switch">
+              <label class="settings-label" style="margin-left: 52px"
+                >LET AGENTS CHANGE THE VEHICLE</label
+              >
+              <input type="checkbox" id="agent-allow-writes" />
+              <span class="slider"></span>
+            </label>
+            <div class="text-hint agent-switch-hint">
+              OFF: AGENTS CAN ONLY READ. ON: THEY CAN ALSO CLEAR TROUBLE CODES
+              AND SEND RAW COMMANDS.
+            </div>
+
+            <div class="agent-heading">AGENTS</div>
+            <div class="agent-clients" id="agent-clients"></div>
+          </div>
+
+          <div class="agent-feed">
+            <div class="agent-feed-header">
+              <div class="agent-heading">ACTIVITY</div>
+              <button class="agent-small-btn" id="agent-clear">CLEAR</button>
+            </div>
+            <div class="agent-activity" id="agent-activity">
+              <div class="agent-empty" id="agent-empty">
+                NOTHING YET. ONCE A CONNECTED AGENT USES THE VEHICLE, EVERY
+                REQUEST IT MAKES SHOWS UP HERE.
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div id="terminal" class="screen" style="display: none">
@@ -870,13 +866,6 @@
             </label>
             <label class="switch">
               <label class="settings-label" style="margin-left: 52px"
-                >READ FROM FREEZE FRAME</label
-              >
-              <input type="checkbox" id="use-freeze-frame" />
-              <span class="slider"></span>
-            </label>
-            <label class="switch">
-              <label class="settings-label" style="margin-left: 52px"
                 >AUTO. CONNECT ON STARTUP</label
               >
               <input type="checkbox" id="auto-connect" />
@@ -898,6 +887,13 @@
                 >DELETE LOGS ON EXIT APP</label
               >
               <input type="checkbox" id="del-logs" />
+              <span class="slider"></span>
+            </label>
+            <label class="switch" title="Hides code explanations and the Agent (MCP) screen">
+              <label class="settings-label" style="margin-left: 52px"
+                >HIDE AI FEATURES</label
+              >
+              <input type="checkbox" id="hide-ai" />
               <span class="slider"></span>
             </label>
           </div>
@@ -993,6 +989,32 @@
             </ul>
           </div>
         </div>
+
+        <div class="screen-label ai-settings-label" style="margin-top: 14px">CODE EXPLANATIONS</div>
+        <div class="ai-settings">
+          <div class="ai-settings-text">
+            Pick the AI that writes code explanations on the Trouble Codes
+            screen. OBDium sends it the codes and your car's year, make, model,
+            engine and transmission, never the VIN.
+          </div>
+          <div class="ai-key-row">
+            <div id="ai-provider"></div>
+          </div>
+          <div class="ai-key-row" id="ai-key-fields">
+            <input
+              type="password"
+              id="ai-api-key"
+              class="ai-key-input"
+              placeholder="Paste your API key"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button class="btn" id="ai-key-save">SAVE KEY</button>
+            <button class="btn" id="ai-key-remove" disabled>REMOVE</button>
+            <button class="btn" id="ai-key-get">GET A KEY</button>
+          </div>
+          <div class="ai-key-status" id="ai-key-status"></div>
+        </div>
       </div>
     </div>
 
@@ -1001,128 +1023,6 @@
 
   <script>
     const { listen, emit } = window.__TAURI__.event;
-
-    window.charts = {};
-
-    function createChart(graphId) {
-      const chart = document.getElementById(graphId);
-      if (!chart) return;
-
-      const ctx = chart.getContext("2d");
-
-      return new Chart(ctx, {
-        type: "line",
-        data: {
-          labels: [],
-          datasets: [
-            {
-              data: [],
-              borderColor: "#f7f3ff",
-              borderWidth: 2,
-              fill: false,
-              tension: 0.1,
-            },
-          ],
-        },
-        options: {
-          animation: false,
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: {
-            legend: {
-              display: false,
-            },
-            title: {
-              display: false,
-            },
-          },
-          scales: {
-            x: {
-              ticks: {
-                color: "#f7f3ff",
-                font: {
-                  family: "Montserrat, Arial, sans-serif",
-                  size: 12,
-                  weight: "normal",
-                },
-              },
-              title: {
-                display: true,
-                text: "",
-                color: "#f7f3ff",
-                font: {
-                  family: "Montserrat, Arial, sans-serif",
-                  size: 12,
-                  weight: "bold",
-                },
-              },
-            },
-            y: {
-              beginAtZero: true,
-              ticks: {
-                color: "#f7f3ff",
-                font: {
-                  family: "Montserrat, Arial, sans-serif",
-                  size: 12,
-                  weight: "normal",
-                },
-              },
-              title: {
-                display: true,
-                text: "",
-                color: "#f7f3ff",
-                font: {
-                  family: "Montserrat, Arial, sans-serif",
-                  size: 12,
-                  weight: "bold",
-                },
-              },
-            },
-          },
-          elements: {
-            point: {
-              radius: 0,
-            },
-          },
-        },
-      });
-    }
-
-    window.charts.chart1 = createChart("chart1");
-    window.charts.chart2 = createChart("chart2");
-    window.charts.chart3 = createChart("chart3");
-    window.charts.chart4 = createChart("chart4");
-
-    window.addEventListener("resize", function () {
-      Object.values(window.charts).forEach((chart) => {
-        chart.resize();
-      });
-    });
-
-    /// Search bar functionality for dashboard
-
-    const searchInput = document.querySelector(".search");
-
-    searchInput.addEventListener("input", () => {
-      const query = searchInput.value.toLowerCase();
-      const cards = document.querySelectorAll(".card");
-      const rows = document.querySelectorAll(".info-row");
-
-      // Filter cards in dashboard
-      cards.forEach((card) => {
-        const title = card.querySelector("h3").textContent.toLowerCase();
-        const match = title.includes(query);
-        card.style.display = match ? "flex" : "none";
-      });
-
-      // Filter PID rows in edit screen
-      rows.forEach((row) => {
-        const name = row.querySelector(".name").textContent.toLowerCase();
-        const match = name.includes(query);
-        const group = row.closest(".pid-group");
-        group.style.display = match ? "block" : "none";
-      });
-    });
 
     const decodeVinBtn = document.getElementById("vin-decode-start");
     const vinInput = document.querySelector(".vin-input");

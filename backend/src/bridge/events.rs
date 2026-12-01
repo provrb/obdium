@@ -7,16 +7,14 @@
 use super::{
     ConnectPaylod, ConnectionStatus, Dtc, Setting, VehicleInfo, VehicleInfoExtended, ACTIVE_OBD,
 };
-use crate::bridge::{
-    unlisten_events, CustomPid, CUSTOM_PIDS_TRACKED, READINESS_TESTS_LISTENER,
-    USER_COMMAND_LISTENER,
-};
+use crate::bridge::{for_connection, unlisten_events, CustomPid, CUSTOM_PIDS_TRACKED};
 use crate::{connect_obd, track_data, OBD};
 use obdium::dicts::PID_INFOS;
 use obdium::scalar::UnitPreferences;
 use obdium::vin::VIN;
-use obdium::{Command, PAUSE_OBD_COUNT};
-use std::sync::atomic::Ordering;
+use obdium::{Command, SerialPortCandidate, PAUSE_OBD_COUNT};
+use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{async_runtime::spawn, WebviewWindow};
@@ -79,11 +77,19 @@ pub fn listen_track_custom_pid(window: &Arc<WebviewWindow>) {
     });
 
     window.listen("remove-custom-pid", move |event| {
-        let pid_name = event.payload();
+        // The name arrives as a JSON string, quotes included; without
+        // decoding it, it never matches the name the PID is stored under.
+        let pid_name: String = match serde_json::from_str(event.payload()) {
+            Ok(name) => name,
+            Err(e) => {
+                println!("Failed to parse custom pid name: {e}");
+                return;
+            }
+        };
         println!("Request to remove custom pid: {pid_name}");
 
         let mut pids = CUSTOM_PIDS_TRACKED.lock().unwrap();
-        pids.remove(pid_name);
+        pids.remove(&pid_name);
     });
 }
 
@@ -107,18 +113,74 @@ pub fn listen_send_readiness_test(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<O
         let _ = window_arc.emit("update-readiness-tests", tests);
     });
 
-    {
-        let mut handler = READINESS_TESTS_LISTENER.lock().unwrap();
-        *handler = Some(readiness_test_event);
-    }
+    for_connection(readiness_test_event);
+}
+
+static PORT_SCAN_RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// What the Connect screen receives for its serial port dropdown.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct SerialPortList {
+    ports: Vec<SerialPortCandidate>,
+    /// True while the ports are still being checked for an ELM327; a second
+    /// list with the results follows.
+    scanning: bool,
+    /// Whether these ports have been checked. False for the first, instant
+    /// list, and while connected (the adapter is busy, so nothing is probed).
+    checked: bool,
 }
 
 pub fn listen_send_ports(window: &Arc<WebviewWindow>) {
     let window_arc = Arc::new(window.clone());
     let window_clone = Arc::clone(&window_arc);
     window_clone.listen("get-serial-ports", move |_| {
-        println!("sending serial ports!");
-        let _ = window_arc.emit("update-serial-ports", OBD::get_open_serial_ports());
+        // One scan at a time: two scans would fight over the same ports.
+        if PORT_SCAN_RUNNING.swap(true, Ordering::SeqCst) {
+            return;
+        }
+
+        // Checking every port takes several seconds, so do it off the event
+        // thread and show the port names straight away.
+        let window = Arc::clone(&window_arc);
+        std::thread::spawn(move || {
+            println!("sending serial ports!");
+
+            let unchecked: Vec<SerialPortCandidate> = OBD::list_serial_ports()
+                .into_iter()
+                .map(|name| SerialPortCandidate {
+                    name,
+                    baud_rate: None,
+                    is_elm: false,
+                })
+                .collect();
+
+            // While connected, the adapter is busy answering the dashboard,
+            // so the ports are listed without being probed.
+            let connected = ACTIVE_OBD.lock().unwrap().is_some();
+
+            let _ = window.emit(
+                "update-serial-ports",
+                SerialPortList {
+                    ports: unchecked,
+                    scanning: !connected,
+                    checked: false,
+                },
+            );
+
+            if !connected {
+                let _ = window.emit(
+                    "update-serial-ports",
+                    SerialPortList {
+                        ports: OBD::scan_serial_ports(),
+                        scanning: false,
+                        checked: true,
+                    },
+                );
+            }
+
+            PORT_SCAN_RUNNING.store(false, Ordering::SeqCst);
+        });
     });
 }
 
@@ -225,6 +287,11 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
         );
 
         if let Some(obd) = obd {
+            // Handlers from an earlier connection (one that dropped rather
+            // than being disconnected) would otherwise answer too, once per
+            // old connection.
+            unlisten_events(&window_arc);
+
             let obd = Arc::new(Mutex::new(obd));
 
             {
@@ -242,9 +309,10 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
             let window_arc_clone = Arc::clone(&window_arc);
             let obd_clone = Arc::clone(&obd);
             spawn(async move {
+                let mut was_responding = true;
                 loop {
                     sleep(Duration::from_secs(1)).await;
-                    let obd = obd_clone.lock().unwrap();
+                    let mut obd = obd_clone.lock().unwrap();
                     if !obd.is_connected() {
                         do_send_connection_status(
                             &window_arc_clone,
@@ -254,7 +322,26 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
                         );
                         let mut active = ACTIVE_OBD.lock().unwrap();
                         *active = None;
+                        drop(obd);
+                        unlisten_events(&window_arc_clone);
                         break;
+                    }
+
+                    // The USB adapter stays connected when the ignition is
+                    // turned off, so also watch whether the car answers.
+                    // Skip while another task has paused polling.
+                    if PAUSE_OBD_COUNT.load(Ordering::Relaxed) > 0 {
+                        continue;
+                    }
+                    let responding = obd.check_vehicle_responding(Duration::from_secs(4));
+                    if responding != was_responding {
+                        was_responding = responding;
+                        let message = if responding {
+                            "The vehicle is answering again.".to_string()
+                        } else {
+                            "The adapter is still connected, but the vehicle stopped answering. Turn the ignition on to resume.".to_string()
+                        };
+                        do_send_connection_status(&window_arc_clone, &obd, message, true);
                     }
                 }
             });
@@ -277,7 +364,7 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
 
 pub fn listen_disconnect_elm(window: &Arc<WebviewWindow>) {
     let window_arc_for_listen = Arc::clone(window);
-    window_arc_for_listen.listen("disconnect-elm", {
+    for_connection(window_arc_for_listen.listen("disconnect-elm", {
         let window_arc_for_listen = Arc::clone(&window_arc_for_listen);
         move |_| {
             PAUSE_OBD_COUNT.fetch_add(1, Ordering::Relaxed);
@@ -297,6 +384,7 @@ pub fn listen_disconnect_elm(window: &Arc<WebviewWindow>) {
                         false,
                     );
                     obd.disconnect();
+                    obdium::explain::forget();
                 }
 
                 unlisten_events(&window_arc_for_listen);
@@ -304,12 +392,12 @@ pub fn listen_disconnect_elm(window: &Arc<WebviewWindow>) {
 
             PAUSE_OBD_COUNT.fetch_sub(1, Ordering::Relaxed);
         }
-    });
+    }));
 }
 
 pub fn listen_change_obd_settings(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
     let obd_arc = Arc::clone(obd);
-    window.listen("settings-changed", move |event| {
+    for_connection(window.listen("settings-changed", move |event| {
         let payload = event.payload();
         let setting: Setting = match serde_json::from_str(payload) {
             Ok(p) => p,
@@ -330,53 +418,83 @@ pub fn listen_change_obd_settings(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<O
                 }
             }
             "replay-responses" => obd.replay_requests(setting.checked),
-            "use-freeze-fram" => obd.query_freeze_frame(setting.checked),
             _ => (),
         }
-    });
+    }));
 }
 
 pub fn listen_send_dtcs(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
     let obd_arc = Arc::clone(obd);
     let window_arc = Arc::clone(window);
-    window.listen("get-dtcs", move |_| {
+    for_connection(window.listen("get-dtcs", move |_| {
         let mut obd = obd_arc.lock().unwrap();
         std::thread::sleep(Duration::from_secs(1));
 
-        let codes = [obd.get_trouble_codes(), obd.get_permanant_trouble_codes()].concat();
-        println!("codes: {:?}", codes);
+        let check_engine_light = obd.has_check_engine_light();
+        let groups = [
+            ("STORED", obd.get_trouble_codes()),
+            ("PENDING", obd.get_pending_trouble_codes()),
+            ("PERMANENT", obd.get_permanant_trouble_codes()),
+        ];
+        println!("codes: {:?}", groups);
+
+        // Remember the scan so a code can be explained without asking the
+        // car again (by the Claude API path or an agent over MCP).
+        obdium::explain::remember_codes(
+            groups
+                .iter()
+                .flat_map(|(status, codes)| {
+                    codes.iter().map(move |dtc| obdium::explain::ScannedCode {
+                        code: dtc.dtc.clone(),
+                        status: status.to_string(),
+                        description: dtc.description.clone(),
+                    })
+                })
+                .collect(),
+            Some(check_engine_light),
+        );
 
         // create serializable DTC struct from TroubleCode struct
-        let serialized: Vec<Dtc> = codes
+        let serialized: Vec<Dtc> = groups
             .into_iter()
-            .map(|dtc| Dtc {
+            .flat_map(|(status, codes)| codes.into_iter().map(move |dtc| (status, dtc)))
+            .map(|(status, dtc)| Dtc {
+                offline: obdium::explain::offline_explanation(&dtc.dtc),
+                status_meaning: obdium::explain::status_meaning(status).to_string(),
                 name: dtc.dtc,
                 category: dtc.category.system_letter().to_string(),
                 description: dtc.description,
                 permanant: dtc.permanant,
+                status: status.to_string(),
                 location: dtc.category.as_str().to_string(),
             })
             .collect();
 
+        // The conditions saved when a code was set. Only stored codes have
+        // one, and asking a car without codes would only cost time.
+        let has_stored = serialized.iter().any(|dtc| dtc.status == "STORED");
+        let freeze_frame = if has_stored { obd.get_freeze_frame() } else { None };
+        let _ = window_arc.emit("freeze-frame", freeze_frame);
+
         let _ = window_arc.emit("update-dtcs", serialized);
-    });
+    }));
 }
 
 pub fn listen_clear_dtcs(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
     let obd_arc = Arc::clone(obd);
-    window.listen("clear-dtcs", move |_| {
+    for_connection(window.listen("clear-dtcs", move |_| {
         let mut obd = obd_arc.lock().unwrap();
         let _ = obd.clear_trouble_codes();
-    });
+    }));
 }
 
 pub fn listen_send_connection_status(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
     let obd_arc = Arc::clone(obd);
     let window_arc = Arc::clone(window);
-    window.listen("get-connection-status", move |_| {
+    for_connection(window.listen("get-connection-status", move |_| {
         let obd = obd_arc.lock().unwrap();
         do_send_connection_status(&window_arc, &obd, "".into(), obd.is_connected());
-    });
+    }));
 }
 
 pub fn listen_run_user_command(window: &Arc<WebviewWindow>) {
@@ -420,15 +538,12 @@ pub fn listen_run_user_command(window: &Arc<WebviewWindow>) {
         PAUSE_OBD_COUNT.fetch_sub(1, Ordering::Relaxed);
     });
 
-    {
-        let mut handler = USER_COMMAND_LISTENER.lock().unwrap();
-        *handler = Some(user_command_event);
-    }
+    for_connection(user_command_event);
 }
 
 pub fn listen_set_unit_preferences(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
     let obd_arc = Arc::clone(obd);
-    window.listen("set-unit-preferences", move |event| {
+    for_connection(window.listen("set-unit-preferences", move |event| {
         let payload = event.payload();
         println!("Setting unit preference to {}", payload);
 
@@ -442,7 +557,7 @@ pub fn listen_set_unit_preferences(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<
         };
 
         obd.set_unit_preferences(unit_preferences);
-    });
+    }));
 }
 
 // Calls to the frontend from the backend
@@ -490,10 +605,13 @@ pub fn do_send_vehicle_details(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>
                     }
                 };
 
+                obdium::explain::remember_vehicle(obdium::explain::VehicleContext::from_vin(&vin));
+
                 let v_info = VehicleInfo {
                     vin: vin.get_vin().to_string(),
                     make,
                     model,
+                    year: vin.get_model_year().ok(),
                 };
 
                 window.emit("vehicle-details", v_info).unwrap();
@@ -517,6 +635,7 @@ pub fn do_send_connection_status(
     let baud = obd.serial_port_baud_rate().unwrap_or_default();
     let conn_status = ConnectionStatus {
         connected,
+        vehicle_responding: obd.vehicle_responding(),
         message,
         serial_port: port,
         baud_rate: baud,

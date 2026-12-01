@@ -1,38 +1,88 @@
-/* Simple search bars */
+/* The search box in the app's header (scripts/search.js). It searches the
+   screen that is open, and steps out of the way on screens with nothing to
+   search. */
 
 .search-container {
-  position: relative;
   width: 50%;
+  height: 36px;
   display: flex;
   align-items: center;
+  gap: 10px;
+  padding: 0 6px 0 14px;
   background-color: #151515;
-  border-radius: 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  transition:
+    border-color 0.15s,
+    opacity 0.15s;
 }
 
-.search {
-  position: relative;
-  font-size: 0.95rem;
-  background-color: #151515;
-  border-radius: 10px;
-  padding: 6px 20px;
-  width: 100%;
-  height: 35px;
-  border: none;
-  outline: none;
-  color: #f7f3ff;
+.search-container:focus-within {
+  border-color: #333333;
+}
+
+.search-container.unavailable {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .search-icon {
-  position: absolute;
-  right: 15px;
-  width: 16px;
-  height: 16px;
-  pointer-events: none;
+  flex: 0 0 auto;
+  color: #49454f;
+}
+
+.search-container:focus-within .search-icon {
+  color: #a8a2b0;
+}
+
+.search {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  background-color: transparent;
+  border: none;
+  outline: none;
+  color: #f7f3ff;
+  font-family: "Montserrat", sans-serif;
+  font-weight: 600;
+  font-size: 14px;
 }
 
 .search::placeholder {
   color: #49454f;
   opacity: 1;
+}
+
+/* How many items match, shown while there is something typed */
+.search-count {
+  flex: 0 0 auto;
+  color: #615c68;
+  font-weight: 700;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.search-clear {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  background-color: transparent;
+  border: none;
+  border-radius: 4px;
+  color: #615c68;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  visibility: hidden;
+}
+
+.search-container.has-text .search-clear {
+  visibility: visible;
+}
+
+.search-clear:hover {
+  background-color: #1d1d1d;
+  color: #f3f3f2;
 }
 
 .vin-input-container {
@@ -83,86 +133,6 @@ input[type="file"] {
   gap: 8px;
   padding: 8px;
   box-sizing: border-box;
-}
-
-.graph-container {
-  background-color: #151515;
-  border-radius: 12px;
-  padding-left: 5px;
-  padding-top: 5px;
-  padding-bottom: 5px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 8px;
-  user-select: none;
-}
-
-.graph-dropdown {
-  position: relative;
-  display: inline-block;
-  width: 290px;
-  margin-right: 10px;
-}
-
-.graph-dropdown label {
-  margin-left: 1.5px;
-  font-size: 18px;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: #f7f3ff;
-  margin-bottom: 5px;
-  display: block;
-}
-
-.graph-dropdown-toggle {
-  font-family: "Montserrat", sans-serif;
-  width: 100%;
-  padding-top: 10px;
-  padding-left: 11px;
-  padding-right: 11px;
-  background-color: #151515;
-  border: none;
-  color: #f7f3ff;
-  font-weight: 600;
-  font-size: 17px;
-  cursor: pointer;
-  text-align: left;
-  border-radius: 4px;
-}
-
-.graph-dropdown-toggle::after {
-  content: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="%23f7f3ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" height="20" viewBox="0 0 24 24" width="24"><path d="m6 9 6 6 6-6"/></svg>');
-  color: #f7f3ff;
-  float: right;
-  font-size: 0.5em;
-  margin-bottom: 4px;
-  padding-right: 5px;
-}
-
-.graph-dropdown-menu {
-  list-style: none;
-  margin: 5px 0 0 0;
-  position: absolute;
-  width: 100%;
-  background-color: #151515;
-  border-radius: 0 0 5px 5px;
-  display: none;
-  z-index: 100;
-}
-
-.graph-dropdown-menu li {
-  padding: 8px;
-  padding-left: 11px;
-  font-weight: 600;
-  font-size: 14px;
-  cursor: pointer;
-  color: #f7f3ff;
-  border-radius: 0 0 5px 5px;
-}
-
-.graph-dropdown-menu li:hover {
-  background-color: #0f0f0f;
 }
 
 .terminal-output {

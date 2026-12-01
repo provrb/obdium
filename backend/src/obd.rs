@@ -1,4 +1,3 @@
-use serialport::ErrorKind::{Io, NoDevice};
 use serialport::SerialPort;
 use sqlite::State;
 use std::collections::HashMap;
@@ -50,13 +49,20 @@ pub enum Error {
     InvalidProtocol(u8),
     #[error("Received invalid or mangled response to command via serial connection")]
     InvalidResponse,
-    #[error("Received response explicitly containing 'NODATA' thus no meaningful data was received")]
+    #[error(
+        "Received response explicitly containing 'NODATA' thus no meaningful data was received"
+    )]
     NoData,
     #[error("No positive response received after sending OBD request to clear DTCs. Expected positive response '44' but got '{0}'")]
     DTCClearFailed(String),
 
-    #[error("Error occured during I/O operation via serial communication. Error details (if any): {0}")]
-    AdapterReadWriteError(String)
+    #[error(
+        "Error occured during I/O operation via serial communication. Error details (if any): {0}"
+    )]
+    AdapterReadWriteError(String),
+
+    #[error("Adapter connected, but the vehicle did not respond - {0}")]
+    VehicleNotResponding(String),
 }
 
 pub enum Service {
@@ -164,6 +170,87 @@ impl Write for DummySerialPort {
     }
 }
 
+/// Baud rates tried when looking for an ELM327, most common first.
+pub const PROBE_BAUD_RATES: [u32; 6] = [38400, 115200, 9600, 57600, 230400, 4800];
+
+/// One serial port found by [`OBD::scan_serial_ports`].
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SerialPortCandidate {
+    pub name: String,
+    /// The speed an ELM327 answered at, if one did.
+    pub baud_rate: Option<u32>,
+    pub is_elm: bool,
+}
+
+/// Sorts and de-duplicates port names. macOS lists every adapter twice, as
+/// `/dev/cu.NAME` and `/dev/tty.NAME`; only the `cu` one is kept, since both
+/// lead to the same device and `cu` is the one meant for outgoing connections.
+fn tidy_port_names(mut names: Vec<String>) -> Vec<String> {
+    names.sort();
+    names.dedup();
+
+    let callout: Vec<String> = names
+        .iter()
+        .filter_map(|name| name.strip_prefix("/dev/cu."))
+        .map(str::to_string)
+        .collect();
+
+    names.retain(|name| match name.strip_prefix("/dev/tty.") {
+        Some(rest) => !callout.iter().any(|kept| kept == rest),
+        None => true,
+    });
+    names
+}
+
+/// Collects a probe's reply: everything up to the ELM327 prompt (`>`), or
+/// whatever arrived before `wait` ran out.
+fn read_probe_reply<R: Read + ?Sized>(connection: &mut R, wait: Duration) -> Vec<u8> {
+    let deadline = std::time::Instant::now() + wait;
+    let mut reply = Vec::new();
+    let mut buffer = [0u8; 64];
+
+    while std::time::Instant::now() < deadline && reply.len() < 512 {
+        match connection.read(&mut buffer) {
+            Ok(0) => std::thread::sleep(Duration::from_millis(10)),
+            Ok(read) => {
+                reply.extend_from_slice(&buffer[..read]);
+                if reply.contains(&b'>') {
+                    break;
+                }
+            }
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    std::io::ErrorKind::TimedOut
+                        | std::io::ErrorKind::WouldBlock
+                        | std::io::ErrorKind::Interrupted
+                ) => {}
+            Err(_) => break,
+        }
+    }
+
+    reply
+}
+
+/// Whether a probe reply came from an ELM327 talking at the right speed.
+///
+/// An adapter either names itself (`ELM327 v1.5`) or, if it was mid-command,
+/// answers with an error and its `>` prompt. At the wrong speed the bytes
+/// come back as noise, which is rejected for not being plain text.
+fn is_elm_reply(reply: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(reply);
+    if text.contains("ELM") {
+        return true;
+    }
+
+    let plain_text = reply
+        .iter()
+        .all(|byte| byte.is_ascii_graphic() || matches!(byte, b' ' | b'\r' | b'\n'));
+
+    plain_text && text.trim_end().ends_with('>')
+}
+
 #[derive(Default)]
 pub struct OBD {
     connection: Option<Box<dyn SerialPort>>,
@@ -176,12 +263,43 @@ pub struct OBD {
     pub(crate) replay_requests: bool,
 
     pub(crate) unit_preferences: UnitPreferences,
+
+    /// When an ECU last answered anything (see `has_vehicle_data`).
+    last_vehicle_reply: Option<std::time::Instant>,
+    /// Whether the vehicle is currently answering, as last decided by
+    /// `check_vehicle_responding`. Starts true: `connect` only succeeds once
+    /// the vehicle has answered.
+    vehicle_responding: bool,
+    last_vehicle_probe: Option<std::time::Instant>,
+}
+
+/// True if an ELM327 reply contains at least one line of vehicle data
+/// (e.g. `7E8 03 41 0C 1A F8` or `41 0C 1A F8`), as opposed to adapter text
+/// like `OK`, `NO DATA`, `CAN ERROR`, `UNABLE TO CONNECT` or `12.3V`.
+pub(crate) fn has_vehicle_data(reply: &str) -> bool {
+    reply.replace("SEARCHING...", "").split(['\r', '\n']).any(|line| {
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        tokens.len() >= 3
+            && tokens.iter().all(|t| {
+                (t.len() == 2 || t.len() == 3) && t.chars().all(|c| c.is_ascii_hexdigit())
+            })
+    })
 }
 
 impl OBD {
+    /// Test hook: an `OBD` that talks to the given (fake) serial port.
+    #[cfg(test)]
+    pub(crate) fn with_port(port: Box<dyn SerialPort>) -> Self {
+        Self {
+            connection: Some(port),
+            ..Self::new()
+        }
+    }
+
     pub fn new() -> Self {
         Self {
             requests_path: "./data/requests.json".to_string(),
+            vehicle_responding: true,
             ..Default::default()
         }
     }
@@ -223,13 +341,88 @@ impl OBD {
                 _ => return Err(Error::InvalidProtocol(protocol)),
             };
 
+            initialized?;
+
             self.send_command(&mut command)?;
+            // Consume the "OK>" so it does not leak into the next response.
+            let _ = self.get_at_response();
             self.protocol = protocol;
 
-            initialized
+            // Make sure the vehicle actually answers before reporting success.
+            // This also lets the ELM finish its protocol search once, up front,
+            // instead of during the first live-data polls.
+            self.verify_vehicle_responds()
         } else {
             Err(Error::ConnectionFailed)
         }
+    }
+
+    /// Sends `0100` and checks that an ECU replied. On failure, the error
+    /// includes the voltage the adapter measures on OBD pin 16, which tells
+    /// apart "adapter not powered by the car" from "car not answering".
+    fn verify_vehicle_responds(&mut self) -> Result<(), Error> {
+        self.send_command(&mut Command::new_pid(b"0100"))?;
+        let reply = self
+            .read_until(b'>')
+            .unwrap_or_else(|_| "UNABLE TO CONNECT".into());
+        let reply = reply.replace("SEARCHING...", "").replace('\r', " ");
+        let reply = reply.trim().to_string();
+
+        let ecu_answered = reply.split_whitespace().any(|t| t == "41");
+        if ecu_answered {
+            return Ok(());
+        }
+
+        let voltage = self
+            .send_command(&mut Command::new_at(b"ATRV"))
+            .and_then(|_| self.get_at_response())
+            .ok()
+            .and_then(|r| r.formatted_response)
+            .map(|v| v.trim().to_string())
+            .unwrap_or_else(|| "unknown".into());
+
+        let volts: Option<f32> = voltage.trim_end_matches(['V', 'v']).trim().parse().ok();
+        let hint = if volts.is_some_and(|v| v < 9.0) {
+            "the adapter sees no power from the OBD port. Check it is fully seated in the car and the car's OBD/12V fuse is good"
+        } else {
+            "turn the ignition ON (or start the engine) and try protocol 6 (ISO 15765-4 CAN 11 bit @500k)"
+        };
+
+        self.connection = None;
+        Err(Error::VehicleNotResponding(format!(
+            "adapter replied '{reply}', voltage {voltage}: {hint}"
+        )))
+    }
+
+    /// Whether the vehicle was answering at the last check. The adapter can
+    /// stay connected over USB after the ignition is turned off; this is how
+    /// the app tells the two apart.
+    pub fn vehicle_responding(&self) -> bool {
+        self.vehicle_responding
+    }
+
+    /// Re-checks whether the vehicle is answering and returns the result.
+    ///
+    /// Cheap when live data is flowing: any ECU reply in the last
+    /// `quiet_after` counts. Otherwise sends `0100` (supported by every
+    /// OBD-II vehicle), at most once per `quiet_after`, so a car that was
+    /// turned off is noticed, and one turned back on is picked up again.
+    pub fn check_vehicle_responding(&mut self, quiet_after: Duration) -> bool {
+        if self.replay_requests {
+            return true;
+        }
+
+        let recent = |t: Option<std::time::Instant>| t.is_some_and(|t| t.elapsed() < quiet_after);
+        if recent(self.last_vehicle_reply) {
+            self.vehicle_responding = true;
+        } else if !recent(self.last_vehicle_probe) {
+            self.last_vehicle_probe = Some(std::time::Instant::now());
+            let answered = self.send_command(&mut Command::new_pid(b"0100")).is_ok()
+                && self.read_until(b'>').is_ok_and(|reply| has_vehicle_data(&reply));
+            self.vehicle_responding = answered;
+        }
+
+        self.vehicle_responding
     }
 
     pub fn disconnect(&mut self) {
@@ -257,83 +450,122 @@ impl OBD {
         }
     }
 
-    pub fn get_open_serial_ports() -> Vec<(String, u32)> {
-        let ports = match serialport::available_ports() {
-            Ok(p) => p,
+    /// Names of every serial port the operating system reports, whether or
+    /// not anything answers on it.
+    pub fn list_serial_ports() -> Vec<String> {
+        let mut names: Vec<String> = match serialport::available_ports() {
+            Ok(ports) => ports.into_iter().map(|port| port.port_name).collect(),
             Err(err) => {
                 println!("error getting available serial ports: {err}");
-                return Vec::new();
+                Vec::new()
             }
         };
 
-        const BAUD_RATES: [u32; 6] = [38400, 9600, 115200, 57600, 230400, 4800];
-        let handles: Vec<_> = ports
+        // Bluetooth serial links made with `rfcomm bind` are not always
+        // reported by the OS port list, so look for them directly.
+        if cfg!(target_os = "linux") {
+            if let Ok(entries) = std::fs::read_dir("/dev") {
+                names.extend(
+                    entries
+                        .filter_map(Result::ok)
+                        .filter_map(|entry| entry.file_name().into_string().ok())
+                        .filter(|name| name.starts_with("rfcomm"))
+                        .map(|name| format!("/dev/{name}")),
+                );
+            }
+        }
+
+        tidy_port_names(names)
+    }
+
+    /// Asks whatever is on `port_name` to identify itself, trying each common
+    /// ELM327 speed in turn. Returns the baud rate an ELM327 answered at.
+    ///
+    /// The probe is a plain `ATI`. It deliberately does not reset the adapter
+    /// (`ATZ`): a reset takes about a second, during which the adapter ignores
+    /// input, so anything sent right after it is lost.
+    pub fn probe_serial_port(port_name: &str) -> Option<u32> {
+        for (attempt, baud_rate) in PROBE_BAUD_RATES.iter().enumerate() {
+            let mut connection = match serialport::new(port_name, *baud_rate)
+                .timeout(Duration::from_millis(100))
+                .open()
+            {
+                Ok(connection) => connection,
+                // A port that cannot be opened (in use, or gone) will not
+                // open at another speed either.
+                Err(_) if attempt == 0 => return None,
+                Err(_) => continue,
+            };
+
+            // The most common speed gets a second try and a longer wait, in
+            // case the adapter was busy when the first request arrived.
+            let (tries, wait) = if attempt == 0 {
+                (2, Duration::from_millis(1200))
+            } else {
+                (1, Duration::from_millis(800))
+            };
+
+            for _ in 0..tries {
+                let _ = connection.clear(serialport::ClearBuffer::Input);
+                if connection.write_all(b"ATI\r").is_err() {
+                    break;
+                }
+
+                let reply = read_probe_reply(connection.as_mut(), wait);
+                println!(
+                    "- response: `{}` for port: {} @ {} baud",
+                    String::from_utf8_lossy(&reply).escape_debug(),
+                    port_name,
+                    baud_rate
+                );
+
+                if is_elm_reply(&reply) {
+                    return Some(*baud_rate);
+                }
+            }
+        }
+
+        None
+    }
+
+    /// Lists every serial port and checks each one for an ELM327.
+    ///
+    /// Ports that do not answer are still returned (with `is_elm` false), so
+    /// the user can pick one by hand when the check does not recognise their
+    /// adapter.
+    pub fn scan_serial_ports() -> Vec<SerialPortCandidate> {
+        let handles: Vec<_> = Self::list_serial_ports()
             .into_iter()
-            .map(|port| {
+            .map(|name| {
                 std::thread::spawn(move || {
-                    let port_name = port.port_name;
-                    for baud_rate in BAUD_RATES.iter() {
-                        let Ok(mut con) = serialport::new(&port_name, *baud_rate)
-                            .timeout(Duration::from_millis(500))
-                            .open()
-                        else {
-                            continue;
-                        };
-
-                        let _ = con.clear(serialport::ClearBuffer::All);
-
-                        if con.write_all(b"ATZ\r").is_err() {
-                            continue;
-                        }
-
-                        std::thread::sleep(Duration::from_millis(500));
-                        let _ = con.clear(serialport::ClearBuffer::All);
-
-                        if con.write_all(b"ATI\r").is_err() {
-                            continue;
-                        }
-
-                        let mut buffer: [u8; 256] = [0u8; 256];
-                        let mut total_read = 0;
-                        loop {
-                            match con.read(&mut buffer[total_read..]) {
-                                Ok(n) if n > 0 => total_read += n,
-                                Ok(_) => break,
-                                Err(e)
-                                    if e.kind() == std::io::ErrorKind::TimedOut
-                                        || e.kind() == std::io::ErrorKind::WouldBlock =>
-                                {
-                                    break
-                                }
-                                Err(_) => break,
-                            }
-                        }
-
-                        let response = String::from_utf8_lossy(&buffer[..total_read]);
-                        let cleaned = response.trim_matches(|c: char| !c.is_ascii_graphic());
-
-                        println!(
-                            "- response: `{}` for port: {}",
-                            cleaned.escape_debug(),
-                            port_name
-                        );
-
-                        if cleaned.ends_with('>') || cleaned.contains("ELM") {
-                            return Some((port_name, *baud_rate));
-                        }
+                    let baud_rate = Self::probe_serial_port(&name);
+                    SerialPortCandidate {
+                        name,
+                        baud_rate,
+                        is_elm: baud_rate.is_some(),
                     }
-                    None
                 })
             })
             .collect();
 
-        let open_serial_ports: Vec<(String, u32)> = handles
+        let mut candidates: Vec<SerialPortCandidate> = handles
             .into_iter()
-            .filter_map(|h| h.join().ok().flatten())
+            .filter_map(|handle| handle.join().ok())
             .collect();
 
-        println!("Ports: {:?}", open_serial_ports);
-        open_serial_ports
+        // Adapters first, then everything else, each group in name order.
+        candidates.sort_by(|a, b| b.is_elm.cmp(&a.is_elm).then_with(|| a.name.cmp(&b.name)));
+
+        println!("Ports: {:?}", candidates);
+        candidates
+    }
+
+    /// The serial ports an ELM327 answered on, with the baud rate it used.
+    pub fn get_open_serial_ports() -> Vec<(String, u32)> {
+        Self::scan_serial_ports()
+            .into_iter()
+            .filter_map(|port| Some((port.name, port.baud_rate?)))
+            .collect()
     }
 
     pub fn init(&mut self) -> Result<(), Error> {
@@ -662,33 +894,51 @@ impl OBD {
             None => return Err(Error::NoConnection),
         };
 
-        port.clear(serialport::ClearBuffer::All)
-            .map_err(|error| 
-                match error.kind() {
-                    NoDevice => Error::NoConnection,
-                    Io(_) => Error::AdapterReadWriteError(error.description),
-                    _ => Error::AdapterReadWriteError("unknown i/o error".to_string()),
-                } 
-        )?;
+        // NOTE: the input buffer is already cleared in `send_command` *before*
+        // the request is written. Clearing it again here (after the write) can
+        // throw away the adapter's reply if it arrives quickly.
 
-
-        let mut buffer = [0u8; 1];
+        // The ELM327 can go quiet for several seconds while it is
+        // "SEARCHING..." for the vehicle's protocol, so a single read timeout
+        // must not end the response. Keep reading until the prompt arrives or
+        // an overall deadline passes.
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let mut buffer = [0u8; 64];
         let mut response = String::new();
 
-        loop {
+        'outer: while std::time::Instant::now() < deadline {
             match port.read(&mut buffer) {
-                Ok(1) => {
-                    let byte = buffer[0];
-                    if byte == until {
-                        break;
+                Ok(0) => std::thread::sleep(Duration::from_millis(10)),
+                Ok(n) => {
+                    for &byte in &buffer[..n] {
+                        if byte == until {
+                            break 'outer;
+                        }
+                        response.push(byte as char);
                     }
-
-                    response.push(byte as char);
                 }
-                Ok(0) => std::thread::sleep(std::time::Duration::from_millis(10)),
-                Ok(_) => break,
-                Err(_) => break,
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::TimedOut
+                        || e.kind() == std::io::ErrorKind::WouldBlock
+                        || e.kind() == std::io::ErrorKind::Interrupted =>
+                {
+                    continue;
+                }
+                Err(e) => {
+                    let kind = e.kind();
+                    if kind == std::io::ErrorKind::BrokenPipe
+                        || kind == std::io::ErrorKind::NotConnected
+                    {
+                        self.connection = None;
+                        return Err(Error::NoConnection);
+                    }
+                    return Err(Error::AdapterReadWriteError(e.to_string()));
+                }
             }
+        }
+
+        if has_vehicle_data(&response) {
+            self.last_vehicle_reply = Some(std::time::Instant::now());
         }
 
         if response.contains("UNABLE TO CONNECT") {
@@ -1005,6 +1255,147 @@ impl OBD {
                 println!("when evaluating dynamic equation {equation}. {err}");
                 Err(Box::new(err))
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod port_scan_tests {
+    use super::*;
+
+    #[test]
+    fn recognises_an_elm327_identifying_itself() {
+        assert!(is_elm_reply(b"ATI\rELM327 v1.5\r\r>"));
+        assert!(is_elm_reply(b"\r\rELM327 v2.1\r\r>"));
+        // Cut off before the prompt, but the name is enough.
+        assert!(is_elm_reply(b"ELM327 v1.5"));
+    }
+
+    #[test]
+    fn accepts_a_prompt_from_an_adapter_that_was_mid_command() {
+        assert!(is_elm_reply(b"?\r\r>"));
+        assert!(is_elm_reply(b"STOPPED\r\r>\r"));
+    }
+
+    #[test]
+    fn rejects_silence_and_wrong_speed_noise() {
+        assert!(!is_elm_reply(b""));
+        assert!(!is_elm_reply(b"hello from some other device\r\n"));
+        // Noise that happens to end in the prompt character.
+        assert!(!is_elm_reply(&[0xF8, 0x00, 0x9C, 0xE6, b'>']));
+    }
+
+    #[test]
+    fn keeps_one_name_per_macos_adapter() {
+        let names = vec![
+            "/dev/tty.usbserial-10".to_string(),
+            "/dev/cu.usbserial-10".to_string(),
+            "/dev/tty.only-dialin".to_string(),
+            "/dev/cu.usbserial-10".to_string(),
+        ];
+
+        assert_eq!(
+            tidy_port_names(names),
+            vec![
+                "/dev/cu.usbserial-10".to_string(),
+                "/dev/tty.only-dialin".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn leaves_other_port_names_alone() {
+        let names = vec![
+            "COM7".to_string(),
+            "COM3".to_string(),
+            "/dev/ttyUSB0".to_string(),
+            "/dev/rfcomm0".to_string(),
+        ];
+
+        assert_eq!(
+            tidy_port_names(names),
+            vec![
+                "/dev/rfcomm0".to_string(),
+                "/dev/ttyUSB0".to_string(),
+                "COM3".to_string(),
+                "COM7".to_string(),
+            ]
+        );
+    }
+}
+
+#[cfg(test)]
+mod probe_reply_tests {
+    use super::*;
+    use std::collections::VecDeque;
+
+    /// Hands out scripted results, then times out forever, like a quiet port.
+    struct ScriptedPort(VecDeque<std::io::Result<Vec<u8>>>);
+
+    impl Read for ScriptedPort {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            match self.0.pop_front() {
+                Some(Ok(bytes)) => {
+                    buffer[..bytes.len()].copy_from_slice(&bytes);
+                    Ok(bytes.len())
+                }
+                Some(Err(err)) => Err(err),
+                None => {
+                    std::thread::sleep(Duration::from_millis(5));
+                    Err(std::io::ErrorKind::TimedOut.into())
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn waits_through_timeouts_for_a_slow_adapter() {
+        let mut port = ScriptedPort(VecDeque::from([
+            Err(std::io::ErrorKind::TimedOut.into()),
+            Err(std::io::ErrorKind::TimedOut.into()),
+            Ok(b"ELM327".to_vec()),
+            Err(std::io::ErrorKind::TimedOut.into()),
+            Ok(b" v1.5\r\r>".to_vec()),
+            Ok(b"never read".to_vec()),
+        ]));
+
+        let reply = read_probe_reply(&mut port, Duration::from_secs(5));
+        assert_eq!(reply, b"ELM327 v1.5\r\r>");
+        assert!(is_elm_reply(&reply));
+    }
+
+    #[test]
+    fn gives_up_on_a_silent_port_when_the_wait_runs_out() {
+        let mut port = ScriptedPort(VecDeque::new());
+        let started = std::time::Instant::now();
+
+        let reply = read_probe_reply(&mut port, Duration::from_millis(60));
+        assert!(reply.is_empty());
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(!is_elm_reply(&reply));
+    }
+}
+
+#[cfg(test)]
+mod vehicle_reply_tests {
+    use super::has_vehicle_data;
+
+    #[test]
+    fn recognises_vehicle_data() {
+        assert!(has_vehicle_data("7E8 04 41 0C 1A F8 \r\r"));
+        assert!(has_vehicle_data("SEARCHING...\r7E9 06 41 00 98 18 80 13 \r7E8 06 41 00 BE 3F A8 13 \r"));
+        assert!(has_vehicle_data("41 0C 1A F8\r"));
+        assert!(has_vehicle_data("7E8 03 7F 22 31\r")); // negative reply still means the ECU is awake
+    }
+
+    #[test]
+    fn adapter_text_is_not_vehicle_data() {
+        for reply in [
+            "", "OK\r", "NO DATA\r", "CAN ERROR\r", "SEARCHING...\rUNABLE TO CONNECT\r",
+            "12.3V\r", "ELM327 v1.5\r", "AUTO, ISO 15765-4 (CAN 11/500)\r", "A6\r", "STOPPED\r",
+            "BUS INIT: ...ERROR\r", "?\r",
+        ] {
+            assert!(!has_vehicle_data(reply), "{reply:?}");
         }
     }
 }

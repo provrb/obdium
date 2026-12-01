@@ -1,4 +1,7 @@
+pub mod ai;
 pub mod events;
+pub mod mcp;
+pub mod mcp_clients;
 
 use obdium::OBD;
 use once_cell::sync::Lazy;
@@ -10,24 +13,26 @@ use std::{
 use tauri::{EventId, Listener, WebviewWindow};
 
 pub static ACTIVE_OBD: Lazy<Mutex<Option<Arc<Mutex<OBD>>>>> = Lazy::new(|| Mutex::new(None));
-pub static USER_COMMAND_LISTENER: Lazy<Mutex<Option<EventId>>> = Lazy::new(|| Mutex::new(None));
-pub static READINESS_TESTS_LISTENER: Lazy<Mutex<Option<EventId>>> = Lazy::new(|| Mutex::new(None));
+/// Event handlers that belong to the current vehicle connection. They are
+/// removed when it ends, so a new connection doesn't add a second set (which
+/// would answer every request once per connection made so far).
+static CONNECTION_LISTENERS: Lazy<Mutex<Vec<EventId>>> = Lazy::new(|| Mutex::new(Vec::new()));
+
+/// Marks a handler as belonging to the current connection.
+pub(crate) fn for_connection(id: EventId) {
+    CONNECTION_LISTENERS.lock().unwrap_or_else(|p| p.into_inner()).push(id);
+}
 
 pub(crate) static CUSTOM_PIDS_TRACKED: Lazy<Mutex<HashMap<String, CustomPid>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
 
+/// Removes the current connection's event handlers.
 pub fn unlisten_events(window: &Arc<WebviewWindow>) {
-    {
-        let mut handler = USER_COMMAND_LISTENER.lock().unwrap();
-        if let Some(id) = handler.take() {
-            window.unlisten(id);
-        }
-    }
-    {
-        let mut handler = READINESS_TESTS_LISTENER.lock().unwrap();
-        if let Some(id) = handler.take() {
-            window.unlisten(id);
-        }
+    let ids: Vec<EventId> = std::mem::take(
+        &mut *CONNECTION_LISTENERS.lock().unwrap_or_else(|p| p.into_inner()),
+    );
+    for id in ids {
+        window.unlisten(id);
     }
 }
 
@@ -41,6 +46,7 @@ struct VehicleInfo {
     vin: String,
     make: String,
     model: String,
+    year: Option<i32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -118,6 +124,9 @@ struct VehicleInfoExtended {
 #[serde(rename_all = "camelCase")]
 struct ConnectionStatus {
     connected: bool,
+    /// The adapter can stay connected while the car stops answering
+    /// (ignition turned off). Only meaningful when `connected` is true.
+    vehicle_responding: bool,
     message: String,
     serial_port: String,
     baud_rate: u32,
@@ -150,5 +159,13 @@ struct Dtc {
     description: String,
     name: String,
     permanant: bool,
+    /// "STORED" (service 03), "PENDING" (07) or "PERMANENT" (0A)
+    status: String,
+    /// What the status means, in plain words
+    status_meaning: String,
+    /// What can be read from the code itself (generic or manufacturer
+    /// specific, subsystem)
+    #[serde(skip_deserializing)]
+    offline: Option<obdium::explain::OfflineExplanation>,
     location: String,
 }

@@ -1,4 +1,4 @@
-import { connectElm, freezeFrameDisclaimer } from "./features.js";
+import { connectElm } from "./features.js";
 const { emit } = window.__TAURI__.event;
 
 const defaultUserSettings = {
@@ -13,6 +13,7 @@ const defaultUserSettings = {
       },
       showPartialVin: false,
       deleteLogsOnExit: false,
+      hideAi: false,
       unitPreferences: {
         speed: "KilometersPerHour",
         distance: "Kilometers",
@@ -56,8 +57,20 @@ function importSettings() {
   document.getElementById("auto-connect").checked = settings.autoConnect;
   document.getElementById("hide-vin").checked = settings.showPartialVin;
   document.getElementById("del-logs").checked = settings.deleteLogsOnExit;
+  document.getElementById("hide-ai").checked = Boolean(settings.hideAi);
+  if (settings.hideAi) applyHideAi(true);
 
   updateUnitConversionDropdowns();
+}
+
+// Hides everything AI: code explanations on the Trouble Codes screen, their
+// settings, and the Agent (MCP) screen. The screens listen for "ai-hidden".
+function applyHideAi(hidden) {
+  window.hideAi = hidden;
+  document.body.classList.toggle("no-ai", hidden);
+  // An MCP server left running would have no screen to stop it from.
+  if (hidden) emit("mcp-stop");
+  window.dispatchEvent(new CustomEvent("ai-hidden", { detail: hidden }));
 }
 
 export function saveConnectionConfig() {
@@ -145,10 +158,13 @@ async function settingChange(event) {
     case "del-logs":
       settings.deleteLogsOnExit = checked;
       break;
+    case "hide-ai":
+      settings.hideAi = checked;
+      applyHideAi(checked);
+      break;
     // the rest will have the frontend send an event
     // record response
     // replay response
-    // use freeze frame
     case "record-responses":
       // uncheck replay requests
       document.getElementById("replay-responses").checked = false;
@@ -166,10 +182,6 @@ async function settingChange(event) {
     case "hide-notifications":
       settings.hideNotifications = checked;
       window.hideNotifications = settings.hideNotifications;
-      break;
-    case "use-freeze-frame":
-      emit("settings-changed", { tId, checked });
-      freezeFrameDisclaimer(checked);
       break;
   }
 
@@ -198,11 +210,9 @@ window.addEventListener("DOMContentLoaded", async () => {
     .getElementById("auto-check-codes")
     .addEventListener("change", settingChange);
   document
-    .getElementById("use-freeze-frame")
-    .addEventListener("change", settingChange);
-  document
     .getElementById("auto-connect")
     .addEventListener("change", settingChange);
   document.getElementById("hide-vin").addEventListener("change", settingChange);
   document.getElementById("del-logs").addEventListener("change", settingChange);
+  document.getElementById("hide-ai").addEventListener("change", settingChange);
 });

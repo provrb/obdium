@@ -3,7 +3,10 @@
   background-color: #151515;
   color: #d4dadf;
   border-radius: 5px;
-  height: 120px;
+  /* Grow with the message (connection errors can run to a few lines) */
+  min-height: 120px;
+  box-sizing: border-box;
+  padding-bottom: 14px;
   width: 350px;
   border: 1px solid #242424;
   opacity: 1;
@@ -42,11 +45,16 @@
   font-size: 0.9rem;
   padding-top: 3px;
   padding-left: 12px;
+  padding-right: 12px;
   color: #f7f3ff;
   font-weight: 400;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  overflow-wrap: anywhere;
+  /* Very long messages are cut at 6 lines; hover shows the full text */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  line-clamp: 6;
+  overflow: hidden;
 }
 
 .notification-close {
@@ -92,10 +100,14 @@
   }
 }
 
+/* Shares the main area's grid cell and hugs its bottom-right corner, so
+   notifications also stay clear of the status bars. */
 #notification-container {
-  position: fixed;
-  bottom: 20px;
-  right: 20px;
+  grid-column: 2;
+  grid-row: 1;
+  align-self: end;
+  justify-self: end;
+  margin: 0 20px 20px 0;
   display: flex;
   flex-direction: column-reverse;
   gap: 12px;

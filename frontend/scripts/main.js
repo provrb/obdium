@@ -4,15 +4,11 @@ const { writeFile, removeFile } = window.__TAURI__.fs;
 const { appWindow } = window.__TAURI__.window;
 
 import {
-  clearDtcs,
-  exportDtcs,
   connectElm,
   disconnectElm,
   clearObdView,
   appendTerminalOutput,
   addNotification,
-  btnHoldToActivate,
-  addCustomPIDRow,
 } from "./features.js";
 
 import { saveUnitPreference } from "./settings.js";
@@ -35,12 +31,10 @@ let logFilePath = "";
 
 // UI Components
 const dropdowns = document.querySelectorAll(".dropdown");
-const graphDropdowns = document.querySelectorAll(".graph-dropdown");
 const connectButton = document.getElementById("btn-connect");
 const disconnectButton = document.getElementById("btn-disconnect");
 const clearObdButton = document.getElementById("obd-clear");
 const pauseObdButton = document.getElementById("obd-pause");
-const dtcClearButton = document.getElementById("dtc-clear-button");
 
 // When frontend gets loaded
 // alert the backend with an event.
@@ -97,15 +91,7 @@ pauseObdButton.addEventListener("click", () => {
 });
 
 dropdowns.forEach((dropdown) => {
-  if (dropdown.id == "baud-rate-dropdown") {
-    return;
-  }
-
   handleDropdown(dropdown, ".dropdown-toggle", ".dropdown-menu");
-});
-
-graphDropdowns.forEach((dropdown) => {
-  handleDropdown(dropdown, ".graph-dropdown-toggle", ".graph-dropdown-menu");
 });
 
 document.addEventListener("click", () => {
@@ -128,21 +114,7 @@ connectButton.addEventListener("click", async () => {
 
 disconnectButton.addEventListener("click", disconnectElm);
 
-const dtcScanButton = document.getElementById("dtc-scan-button");
-dtcScanButton.addEventListener("click", async () => {
-  await new Promise((r) => setTimeout(r, 500));
-
-  addNotification("TROUBLE CODES", "Scanned for diagnostic trouble codes.");
-
-  emit("get-dtcs");
-});
-
-const fill = document.getElementById("btn-hold-fill");
-btnHoldToActivate(dtcClearButton, fill, clearDtcs);
-
-const dtcLogButton = document.getElementById("dtc-log-file");
-const dtcList = document.getElementById("dtc-list");
-dtcLogButton.addEventListener("click", () => exportDtcs(false));
+// Trouble codes: see dtcs.js
 
 const logFileButton = document.getElementById("log-file-button");
 logFileButton.addEventListener("click", async () => {
@@ -159,55 +131,6 @@ logFileButton.addEventListener("click", async () => {
   }
 
   document.getElementById("log-file-path").textContent = window.logFilePath;
-});
-
-const imTestRefreshButton = document.getElementById("readiness-test-refresh");
-const imTestExportButton = document.getElementById("readiness-test-export");
-const imTestList = document.getElementById("readiness-tests-list");
-
-imTestRefreshButton.addEventListener("click", () => {
-  emit("get-readiness-tests");
-});
-
-imTestExportButton.addEventListener("click", async () => {
-  let totalJSON = [];
-  imTestList.childNodes.forEach((testRow) => {
-    if (testRow.nodeType == 1) {
-      const available =
-        testRow.querySelector("#test-availability").textContent.trim() ==
-        "AVAILABLE"
-          ? true
-          : false;
-      const complete =
-        testRow.querySelector("#test-completeness").textContent.trim() ==
-        "COMPLETE"
-          ? true
-          : false;
-
-      const testJSON = {
-        name: testRow
-          .querySelector("#test-name")
-          .textContent.replace("TEST: ", "")
-          .trim(),
-        available: available,
-        complete: complete,
-      };
-
-      totalJSON.push(testJSON);
-    }
-  });
-
-  const path = await save({
-    title: "Save as JSON",
-    defaultPath: "readiness_tests.json",
-    filters: [{ name: "JSON", extensions: ["json"] }],
-  });
-
-  if (!path) {
-    return;
-  }
-
-  await writeFile({ path, contents: JSON.stringify(totalJSON, null, 2) });
 });
 
 const vinExportButton = document.getElementById("vin-export");
@@ -236,7 +159,7 @@ vinExportButton.addEventListener("click", async () => {
     return;
   }
 
-  await writeFile({ path, contents: JSON.stringify(vinObj, null, 2) });
+  await writeFile(path, new TextEncoder().encode(JSON.stringify(vinObj, null, 2)));
 });
 
 // appWindow.listen("tauri://close-requested", async () => {
@@ -282,7 +205,3 @@ input.addEventListener("keydown", (e) => {
   }
 });
 
-const addPidsButton = document.getElementById("pid-add");
-addPidsButton.addEventListener("click", () => {
-  addCustomPIDRow();
-});

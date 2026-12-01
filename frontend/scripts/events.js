@@ -1,10 +1,7 @@
 const { listen, emit } = window.__TAURI__.event;
 import {
-  exportDtcs,
-  addGraphDropdownOption,
   appendTerminalOutput,
   addNotification,
-  listenExpandPID,
 } from "./features.js";
 import {
   saveConnectionConfig,
@@ -127,23 +124,47 @@ listen("vehicle-details", (event) => {
   ).toUpperCase();
 });
 
+// The USB adapter can stay connected while the car stops answering
+// (ignition off). Show that instead of claiming a working connection.
+function showVehicleState(payload, notify) {
+  const status = document.getElementById("connection-details");
+  const port = (payload.serialPort || "").toUpperCase();
+
+  if (payload.vehicleResponding === false) {
+    connectionLabel.textContent = "ELM327 CONNECTED · VEHICLE NOT RESPONDING";
+    status.textContent =
+      "ADAPTER CONNECTED THROUGH " +
+      port +
+      ", BUT THE VEHICLE IS NOT RESPONDING. IS THE IGNITION ON?";
+    connectionIcon.src = "/assets/icons/connected.png";
+    connectionIcon.classList.add("vehicle-quiet");
+    if (notify) addNotification("VEHICLE NOT RESPONDING", payload.message);
+  } else {
+    connectionLabel.textContent = "ELM327 CONNECTED VIA " + port;
+    status.textContent = "CONNECTED THROUGH SERIAL PORT " + port;
+    connectionIcon.src = "/assets/icons/connected.png";
+    connectionIcon.classList.remove("vehicle-quiet");
+    if (notify) addNotification("VEHICLE RESPONDING", payload.message);
+  }
+}
+
 listen("connection-status", async (event) => {
   const protocolDropdown = document.getElementById("protocol-menu");
   const protocolSelected = document.getElementById("protocol-selected");
   const status = document.getElementById("connection-details");
 
   if (event.payload.connected) {
-    if (window.connected) return;
+    if (window.connected) {
+      // Already connected: this is the vehicle starting or stopping to answer.
+      showVehicleState(event.payload, true);
+      return;
+    }
 
     const serialPort = event.payload.serialPort;
     const baudRate = event.payload.baudRate;
     const protocol = event.payload.protocol;
 
-    connectionLabel.textContent =
-      "ELM327 CONNECTED VIA " + serialPort.toUpperCase();
-    status.textContent =
-      "CONNECTED THROUGH SERIAL PORT " + serialPort.toUpperCase();
-    connectionIcon.src = "/assets/icons/connected.png";
+    showVehicleState(event.payload, false);
     window.connected = true;
 
     // Features only accessible in real mode
@@ -195,11 +216,21 @@ listen("connection-status", async (event) => {
       emit("get-readiness-tests");
     }
   } else {
-    if (!window.connected) return;
+    if (!window.connected) {
+      // A connect attempt failed. Say why, and let the user try again
+      // (CONNECT is disabled while an attempt is in progress).
+      connectButton.disabled = false;
+      if (event.payload.message) {
+        status.textContent = event.payload.message.toUpperCase();
+        addNotification("COULD NOT CONNECT", event.payload.message);
+      }
+      return;
+    }
 
     connectionLabel.textContent = "ELM327 NOT CONNECTED";
     status.textContent = "NO CONNECTION ESTABLISHED";
     connectionIcon.src = "/assets/icons/not-connected.png";
+    connectionIcon.classList.remove("vehicle-quiet");
     window.connected = false;
     recordResponses.disabled = true;
     replayResponses.disabled = true;
@@ -212,123 +243,8 @@ listen("connection-status", async (event) => {
   }
 });
 
-listen("update-pids", (event) => {
-  const pids = event.payload;
-  const pidList = document.getElementById("pid-list");
-  pidList.innerHTML = ``;
 
-  for (const pidInfo of pids) {
-    const pidGroup = document.createElement("div");
-    pidGroup.className = "pid-group";
-    pidGroup.innerHTML = `
-        <div class="pid-container" ${!pidInfo.supported ? 'style="opacity: 0.15"' : ""} >
-            <div class="info-row">
-            <button class="arrow-icon"><img src="/assets/icons/arrow-icon.png"></button>
-            <span class="name">${pidInfo.supported ? "[SUPPORTED]" : "[UNSUPPORTED]"}  ${pidInfo.pidName.toUpperCase()}</span>
-            </div>
-            <div class="pid-details" style="display: none; height: 0;">
-            <div class="pid-data-columns">
-                <div class="pid-column">
-                <div class="pid-label">MODE</div>
-                <div class="pid-value">$${pidInfo.mode}</div>
-                </div>
-                <div class="pid-column">
-                <div class="pid-label">PID</div>
-                <div class="pid-value">${pidInfo.pid}</div>
-                </div>
-                <div class="pid-column">
-                <div class="pid-label">COMMAND</div>
-                <div class="pid-value">${pidInfo.mode + pidInfo.pid}</div>
-                </div>
-                <div class="pid-column">
-                <div class="pid-label">EQUATION</div>
-                <div class="pid-value">${pidInfo.formula == "" ? "??" : pidInfo.formula}</div>
-                </div>
-                <div class="pid-column">
-                <div class="pid-label">UNIT</div>
-                <div class="pid-value">${pidInfo.unit == "" ? "??" : pidInfo.unit.toUpperCase()}</div>
-                </div>
-            </div>
-            <button class="pid-button" id="remove-pid">REMOVE</button>
-            </div>
-        </div>
-        `;
-
-    pidList.appendChild(pidGroup);
-
-    listenExpandPID(pidGroup);
-
-    addGraphDropdownOption(
-      pidInfo.pid,
-      pidInfo.pidName,
-      pidInfo.unit,
-      pidInfo.formula,
-    );
-  }
-
-  // Increment results counter
-  const header = document.getElementById("pid-list-header");
-  if (header.textContent != "VIEW PIDS (" + pidList.children.length + ")") {
-    addNotification("PID INDEX", "Updated list of supported parameter ID's.");
-  }
-
-  header.textContent = "VIEW PIDS (" + pidList.children.length + ")";
-});
-
-const dtcList = document.getElementById("dtc-list");
-const dtcHeader = document.getElementById("dtc-header");
-
-listen("update-dtcs", (event) => {
-  const dtcs = event.payload;
-  if (!dtcs) {
-    dtcHeader.textContent = "DIAGNOSTIC TROUBLE CODES (0)";
-    return;
-  }
-
-  dtcHeader.textContent = "DIAGNOSTIC TROUBLE CODES (" + dtcs.length + ")";
-
-  // clear dtc list
-  dtcList.innerHTML = ``;
-
-  for (const troubleCode of dtcs) {
-    const description = troubleCode.permanant
-      ? troubleCode.description + " [PERMANANT CODE]"
-      : troubleCode.description + " [PENDING CODE]";
-
-    let dtcRow = document.createElement("div");
-    dtcRow.className = "info-row";
-    dtcRow.style = "height: 60px; position: relative;";
-    dtcRow.innerHTML = `
-          <div class="category" id="dtc-category" style="font-size: 40px; font-weight: 900; margin-left: 6px; min-width: 70px; text-align: center; display: inline-block;">
-              ${troubleCode.category}
-          </div>
-          <div class="name" style="display: inline-block; vertical-align: top;">
-              <span class="name" id="dtc-name" style="font-size: 25px; font-weight: 700;">${troubleCode.name}</span>
-              <div class="name" id="dtc-location" style="color: #BDBDBD; font-size: 15px; margin-top: -5px; font-weight: 600;">
-              ${troubleCode.location}
-              </div>
-          </div>
-          
-          <svg xmlns="http://www.w3.org/2000/svg" width="40" height="30" viewBox="0 0 24 24" fill="none"
-              stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"
-              style="margin-left: 190px; position: absolute; top: 50%; transform: translateY(-50%);">
-              <path d="M5 12h14" />
-              <path d="m12 5 7 7-7 7" />
-          </svg>
-          
-          <div class="name" id="dtc-description"
-              style="position: absolute; color: #BDBDBD; left: 240px; top: 0; bottom: 0; max-width: 600px; overflow-wrap: break-word; display: flex; align-items: center; height: 100%;">
-              ${description}
-          </div>
-          `;
-
-    dtcList.appendChild(dtcRow);
-  }
-
-  if (window.autoSaveCodes) {
-    exportDtcs(true);
-  }
-});
+// update-dtcs is handled by dtcs.js
 
 const serialPortMenu = document.getElementById("serial-port-dropdown-menu");
 const serialPortSelected = document.getElementById("serial-port-selected");
@@ -349,48 +265,104 @@ listen("update-serial-ports", (event) => {
   if (!event.payload) {
     return;
   }
-  
+
   console.log("received serial ports:", event);
 
-  for (const [port, baudRate] of event.payload) {
-    // append serial port connect option
+  // Every port the computer has is listed, and every one says where it
+  // stands: still being checked, answered as an ELM327 (these come first and
+  // bring their baud rate with them), or gave no reply. A port that gave no
+  // reply can still be picked, with the baud rate chosen by hand.
+  const { ports, scanning, checked } = event.payload;
+
+  for (const port of ports) {
     const portOption = document.createElement("li");
-    portOption.textContent = port;
-    portOption.dataset.value = port;
+    portOption.textContent = port.name;
+    portOption.dataset.value = port.name;
+    if (scanning) portOption.classList.add("port-checking");
+    else if (port.isElm) portOption.classList.add("port-elm");
+    else if (checked) portOption.classList.add("port-no-reply");
     serialPortMenu.appendChild(portOption);
 
     portOption.addEventListener("click", () => {
-      baudRateSelected.textContent = baudRate;
+      if (port.isElm) {
+        setBaudRate(port.baudRate);
+      } else {
+        useDefaultBaudRateIfUnset();
+      }
     });
   }
 
-  const refreshButton = document.getElementById("refresh-serial-ports");
-  const refreshIcon = refreshButton.querySelector("svg");
+  // Last entry: a port the computer does not list, such as a virtual port
+  // or a symlink. It looks like any other entry until it is clicked, then
+  // becomes a field to type the name into.
+  const otherOption = document.createElement("li");
+  otherOption.className = "port-other";
 
-  refreshIcon.classList.remove("spinning");
-});
+  const otherLabel = document.createElement("span");
+  otherLabel.textContent = "OTHER PORT";
 
-const readinessTests = document.getElementById("readiness-tests-list");
-listen("update-readiness-tests", (event) => {
-  readinessTests.innerHTML = ``;
+  const otherInput = document.createElement("input");
+  otherInput.type = "text";
+  otherInput.placeholder = "PORT NAME";
+  otherInput.spellcheck = false;
+  otherInput.autocomplete = "off";
 
-  addNotification("READINESS TESTS", "Updated I/M readiness test information.");
+  otherOption.append(otherLabel, otherInput);
+  serialPortMenu.appendChild(otherOption);
 
-  const tests = event.payload;
-  for (const test of tests) {
-    const testRow = document.createElement("div");
-    testRow.className = "info-row";
-    testRow.style = "justify-content: space-between;";
-    testRow.innerHTML = `
-<div class="name" id="test-name" style="flex: 2; font-weight: 700; color: #f7f3ff;">TEST: ${test.name}</div>
-    <div class="name" id="test-availability" style="flex: 1; font-size: 0.97rem; font-weight: 500; text-transform: uppercase; color: #d4dadf;">${test.available ? "COMPLETE" : "NOT COMPLETE"}</div>
-      <div class="name" id="test-completeness" style="flex: 1; font-size: 0.97rem; font-weight: 500; text-transform: uppercase; color: #d4dadf;">${test.complete ? "READY" : "NOT READY"}</div>
+  const stopTyping = () => {
+    otherInput.value = "";
+    otherOption.classList.remove("typing");
+  };
 
-    `;
+  // The menu treats a click on any entry as a pick, so keep this one to
+  // itself and start typing instead.
+  otherOption.addEventListener("click", (clickEvent) => {
+    clickEvent.stopPropagation();
+    otherOption.classList.add("typing");
+    otherInput.focus();
+  });
 
-    readinessTests.appendChild(testRow);
+  otherInput.addEventListener("keydown", (keyEvent) => {
+    if (keyEvent.key === "Escape") {
+      stopTyping();
+      return;
+    }
+    if (keyEvent.key !== "Enter") return;
+
+    const port = otherInput.value.trim();
+    if (!port) return;
+
+    serialPortSelected.textContent = port;
+    serialPortSelected.dataset.value = port;
+    serialPortMenu.style.display = "none";
+    useDefaultBaudRateIfUnset();
+    stopTyping();
+  });
+
+  // Clicking away without typing anything puts the entry back as it was.
+  otherInput.addEventListener("blur", () => {
+    if (otherInput.value.trim() === "") stopTyping();
+  });
+
+  // The first list arrives straight away and a second one follows once
+  // every port has been checked, so keep spinning until then.
+  if (!scanning) {
+    const refreshButton = document.getElementById("refresh-serial-ports");
+    refreshButton.querySelector("svg").classList.remove("spinning");
   }
 });
+
+// Demo mode shows a baud rate of 0. When moving to a real port whose speed
+// is not known, start from the most common ELM327 speed.
+function useDefaultBaudRateIfUnset() {
+  if (baudRateSelected.textContent.trim() === "0") setBaudRate(38400);
+}
+
+function setBaudRate(baudRate) {
+  baudRateSelected.textContent = baudRate;
+  baudRateSelected.dataset.value = baudRate;
+}
 
 listen("update-command-output", (event) => {
   appendTerminalOutput(event.payload);

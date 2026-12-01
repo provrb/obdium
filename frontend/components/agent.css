@@ -1,0 +1,299 @@
+/* Agent (MCP) screen.
+   Left pane: the server and the agents allowed to use it.
+   Right pane: what a connected agent is doing. */
+
+#agent {
+  min-height: 0;
+}
+
+#agent .btn,
+.agent-small-btn {
+  font-family: "Montserrat", sans-serif;
+}
+
+.agent-panes {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 30px;
+}
+
+.agent-setup {
+  flex: 0 0 460px;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.agent-feed {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.agent-heading {
+  margin-left: 1.5px;
+  margin-bottom: 10px;
+  font-size: 18px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #f3f3f2;
+}
+
+/* Server: start/stop buttons and the write switch */
+
+.agent-server-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 22px;
+}
+
+.btn.agent-server-btn {
+  width: 150px;
+  margin-top: 0;
+}
+
+.agent-switch {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.agent-switch-hint {
+  margin-top: 8px;
+  margin-bottom: 26px;
+}
+
+/* One row per agent, with a switch that connects or disconnects it */
+
+.agent-clients {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.agent-client {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 36px;
+  padding: 0 10px 0 14px;
+  background-color: #151515;
+  border-radius: 4px;
+}
+
+.agent-client-dot {
+  flex: 0 0 auto;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background-color: #2b2b2b;
+}
+
+.agent-client.connected .agent-client-dot {
+  background-color: #6fcf97;
+}
+
+.agent-client-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: #f3f3f2;
+  font-weight: 600;
+  font-size: 0.95rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.agent-client-note {
+  flex: 0 0 auto;
+  color: #49454f;
+  font-weight: 600;
+  font-size: 0.75rem;
+}
+
+.agent-client.missing .agent-client-name {
+  color: #49454f;
+}
+
+.agent-small-btn {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 12px;
+  background-color: #2a2a2a;
+  border: none;
+  border-radius: 4px;
+  color: #f7f3ff;
+  font-weight: 700;
+  font-size: 0.75rem;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.agent-small-btn:hover {
+  background-color: #1d1d1d;
+}
+
+.agent-small-btn:disabled {
+  background-color: #1b1b1b;
+  color: #49454f;
+  cursor: not-allowed;
+}
+
+.agent-client .agent-small-btn {
+  height: 24px;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+/* The Preferences switch, sized down to sit inside a row */
+.agent-client .switch {
+  flex: 0 0 42px;
+  margin: 0;
+}
+
+/* Activity feed */
+
+.agent-feed-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.agent-feed-header .agent-small-btn {
+  margin-top: -3px;
+}
+
+.agent-activity {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  background-color: #151515;
+  border: 1px solid #202020;
+  border-radius: 3px;
+  padding: 6px;
+}
+
+.agent-setup::-webkit-scrollbar,
+.agent-activity::-webkit-scrollbar {
+  width: 13px;
+  height: 13px;
+}
+
+.agent-setup::-webkit-scrollbar-track,
+.agent-activity::-webkit-scrollbar-track {
+  background: #0f0f0f;
+  border-radius: 10px;
+}
+
+.agent-setup::-webkit-scrollbar-thumb,
+.agent-activity::-webkit-scrollbar-thumb {
+  background-color: #29272c;
+  border-radius: 10px;
+  border: 2px solid #0f0f0f;
+}
+
+.agent-empty {
+  padding: 14px 10px;
+  color: #49454f;
+  font-weight: 600;
+  font-size: 0.8rem;
+}
+
+.agent-entry {
+  border-radius: 3px;
+  padding: 7px 9px;
+  cursor: pointer;
+}
+
+.agent-entry:hover {
+  background-color: #1b1b1b;
+}
+
+.agent-entry-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  font-family: monospace;
+  font-size: 0.85rem;
+}
+
+.agent-entry-time {
+  flex: 0 0 auto;
+  color: #49454f;
+}
+
+.agent-entry-tool {
+  flex: 0 0 auto;
+  color: #f7f3ff;
+  font-weight: 700;
+}
+
+.agent-entry-args {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: #8a8491;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.agent-entry-state {
+  flex: 0 0 auto;
+  font-family: "Montserrat", sans-serif;
+  font-weight: 700;
+  font-size: 0.7rem;
+  padding: 2px 7px;
+  border-radius: 3px;
+  background-color: #202020;
+  color: #8a8491;
+}
+
+.agent-entry.ok .agent-entry-state {
+  color: #6fcf97;
+}
+
+.agent-entry.failed .agent-entry-state {
+  color: #eb6b6b;
+}
+
+.agent-entry-detail {
+  display: none;
+  margin-top: 7px;
+  padding: 9px 10px;
+  background-color: #0f0f0f;
+  border-radius: 3px;
+  color: #c9c3d1;
+  font-family: monospace;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  cursor: text;
+  user-select: text;
+}
+
+.agent-entry.expanded .agent-entry-detail {
+  display: block;
+}
+
+/* Small status dot on the corner of the sidebar robot: grey = stopped,
+   green = server running */
+
+.agent-badge {
+  position: absolute;
+  top: 6px;
+  right: 5px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid #0f0f0f;
+  background-color: #49454f;
+  pointer-events: none;
+}
+
+.agent-badge.running {
+  background-color: #6fcf97;
+}
