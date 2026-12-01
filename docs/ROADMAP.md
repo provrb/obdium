@@ -68,7 +68,7 @@ Legenda: **E** = implementação identificada/documentada, sem certificação f�
 | Wi-Fi/TCP | N | Sim | F06 |
 | Windows | E/P | Sim | F01/F12 |
 | macOS Intel/ARM | E/P | BLOCKED — suspenso temporariamente | F01/F12 |
-| Linux | E/P | Histórico; não listado nos requisitos atuais | F01/F12 |
+| Linux | E/P | Sim — plataforma ativa | F01/F12 |
 | Android/iOS | N | Sim (funcionalidades variam) | F13 |
 | PT-PT e internacionalização | N | Idiomas por confirmar | F07 |
 | VIN detalhado offline (vPIC) | E/P | ? | F09 |
