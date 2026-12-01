@@ -677,9 +677,7 @@ mod tests {
 
     #[test]
     fn signed_milliseconds_decode_all_three_words_before_comparison() {
-        let scaled = raw_monitor(0x90, 0xFFFF, 0x8000, 0x7FFF)
-            .scale()
-            .unwrap();
+        let scaled = raw_monitor(0x90, 0xFFFF, 0x8000, 0x7FFF).scale().unwrap();
         assert_eq!(scaled.value, -1.0);
         assert_eq!(scaled.min, -32768.0);
         assert_eq!(scaled.max, 32767.0);
