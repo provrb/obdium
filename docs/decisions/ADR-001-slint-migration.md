@@ -2,6 +2,10 @@
 
 Status: proposed for independent review. Owner authorized the migration on 2026-11-27; this PR does not approve itself or change the running application. Baseline main: 314fa378b4de35cd9c44a6bc2df2aab9dddefa11. PR #13 exact head cc3046abfe1e5e7811ea8d8c7aed32178d7816bc: CI 45972903586 and House Rules 45972903417 passed. All existing PRs remain separate; integrate reviewed fixes individually and rebase before extracting shared code.
 
+## Active platform scope (2026-12-01)
+
+Windows and Linux are the active development and acceptance targets. macOS Intel/ARM development, hosted validation and new distribution are deferred, not passed or permanently removed. Retain portable source and historical evidence. Apply the same active platform scope to the preview and extracted core after synchronization; preserve X11/Wayland and all applicable safety, license, parity and installation gates. Restore macOS only through a dedicated reviewed scope change and fresh acceptance evidence.
+
 ## Verified baseline
 
 - backend/Cargo.toml: Rust package with Tauri 2, tauri-build, shell/fs/dialog plugins; SQLite, serialport, Tokio and other core libraries.
@@ -24,7 +28,7 @@ Target: Slint declarative .slint UI compiled to Rust, typed Rust application ser
 | F22.05 | Read-only parity | Adapter discovery, protocol selection (all nine with evidence), connect/disconnect, live values and charts, DTC states, readiness, freeze frame, VIN, demo/replay, custom PIDs, terminal read-only restrictions. Preserve actual capabilities; distinguish absent/stale from zero, show demo label. |
 | F22.06 | Persistence and UX | Explicit app-data/resource roots on all OS, reuse existing SQLite/recordings/settings, transactional migration + backup/restore, no data loss; PT-PT/EN, units, keyboard/focus/screen reader validation, contrast and scalable layouts. |
 | F22.07 | Sensitive operations | Independent review and backend authorization, explicit confirmation, target-specific preconditions, no automatic replay; test acknowledgment/error semantics. No hardware actions in CI. |
-| F22.08 | Packaging and quality | Locked native matrix, fast format preflight, security/license audit, clean installation and upgrade tests on Windows/macOS/Linux incl. X11/Wayland, native dialogs, offline startup, metrics vs legacy (startup/RSS/CPU/chart refresh), rollback. No publishing without permission. |
+| F22.08 | Packaging and quality | Locked native matrix, fast format preflight, security/license audit, clean installation and upgrade tests on active Windows/Linux incl. X11/Wayland (macOS deferred), native dialogs, offline startup, metrics vs legacy (startup/RSS/CPU/chart refresh), rollback. No publishing without permission. |
 | F22.09 | Cutover | Verify feature and migration parity, human review and physical test requirements, switch default only after acceptance. Then remove Tauri build/plugins/IPC/WebView/frontend and obsolete JS gates in separate reviewed PR, replace with native equivalents. Preserve old release and data backup; no history rewrite. |
 
 ## Safety, trade-offs and risks
