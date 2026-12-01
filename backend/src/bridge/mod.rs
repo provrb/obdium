@@ -152,5 +152,7 @@ struct Dtc {
     description: String,
     name: String,
     permanant: bool,
+    /// "STORED" (service 03), "PENDING" (07) or "PERMANENT" (0A)
+    status: String,
     location: String,
 }
