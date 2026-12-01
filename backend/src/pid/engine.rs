@@ -207,32 +207,10 @@ impl OBD {
         })
     }
 
+    /// No generic dual oil-temperature PID has been validated for these channels.
+    /// Keep the legacy event/API shape without querying coolant sensors as oil.
     pub fn engine_oil_temp_sensors(&mut self) -> (Scalar, Scalar) {
-        let mut oil_temp = (Scalar::no_data(), Scalar::no_data());
-        let response = self.query(Command::new_pid(b"0167"));
-        if *response.get_payload_size() == 0 {
-            return oil_temp;
-        }
-
-        let sensors_supported = self.sensors_supported_for(response.a_value() as u8);
-
-        if sensors_supported.contains(&SensorNumber::Sensor1) {
-            oil_temp.0 = Scalar::new(
-                response.b_value() - 40.0,
-                Unit::Celsius,
-                Some(self.unit_preferences),
-            )
-        }
-
-        if sensors_supported.contains(&SensorNumber::Sensor2) {
-            oil_temp.1 = Scalar::new(
-                response.c_value() - 40.0,
-                Unit::Celsius,
-                Some(self.unit_preferences),
-            );
-        }
-
-        oil_temp
+        (Scalar::no_data(), Scalar::no_data())
     }
 
     pub fn engine_oil_pressure(&mut self) -> Scalar {

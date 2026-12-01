@@ -2488,6 +2488,39 @@ mod serial_prompt_tests {
     }
 
     #[test]
+    fn unverified_oil_sensor_channels_do_not_consume_coolant_replies() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            scripted_replies: VecDeque::from([
+                b"7E8 05 41 67 03 78 82\r>".to_vec(),
+                b"7E8 03 41 5C 8C\r>".to_vec(),
+                b"NO DATA\r>".to_vec(),
+            ]),
+            ..Default::default()
+        });
+        let (oil_a, oil_b) = obd.engine_oil_temp_sensors();
+        assert_eq!(oil_a.unit, Unit::NoData);
+        assert_eq!(oil_b.unit, Unit::NoData);
+        {
+            let state = state.lock().unwrap();
+            assert!(state.events.is_empty());
+            assert!(state.written.is_empty());
+            assert_eq!(state.scripted_replies.len(), 3);
+        }
+
+        let (coolant_a, coolant_b) = obd.coolant_temp_sensors();
+        assert_eq!(coolant_a.unit, Unit::Celsius);
+        assert_eq!(coolant_a.value, 80.0);
+        assert_eq!(coolant_b.unit, Unit::Celsius);
+        assert_eq!(coolant_b.value, 90.0);
+        let oil = obd.engine_oil_temp(crate::Service::Mode01);
+        assert_eq!(oil.unit, Unit::Celsius);
+        assert_eq!(oil.value, 100.0);
+        let missing = obd.engine_oil_temp(crate::Service::Mode01);
+        assert_eq!(missing.unit, Unit::NoData);
+        assert_eq!(state.lock().unwrap().written, b"0167\r015C\r015C\r");
+    }
+
+    #[test]
     fn complete_no_data_reply_keeps_transport_synchronized() {
         let (mut obd, state) = fixture_obd(FixtureState::default());
         obd.send_command(&mut Command::new_pid(b"010C")).unwrap();
