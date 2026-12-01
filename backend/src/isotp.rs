@@ -475,7 +475,10 @@ mod tests {
         let padded = [frame(A, &[3, 0x41, 0x0D, 0, 0xAA, 0xAA, 0xAA, 0xAA])];
         let policy = ReceivePadding::FullLengthWithByte(0xAA);
         let expected = [0x41, 0x0D, 0];
-        assert_eq!(assemble_classic_can_replies(&compact).unwrap()[0].payload, expected);
+        assert_eq!(
+            assemble_classic_can_replies(&compact).unwrap()[0].payload,
+            expected
+        );
         assert_eq!(
             assemble_classic_can_replies_with_padding(&padded, policy).unwrap()[0].payload,
             expected
@@ -490,8 +493,9 @@ mod tests {
     fn padding_length_and_content_are_distinct() {
         let frames = [frame(A, &[2, 0x43, 0, 0xAA, 0xAA, 0xBB, 0xAA, 0xAA])];
         assert_eq!(
-            assemble_classic_can_replies_with_padding(&frames, ReceivePadding::FullLength)
-                .unwrap()[0].payload,
+            assemble_classic_can_replies_with_padding(&frames, ReceivePadding::FullLength).unwrap()
+                [0]
+            .payload,
             [0x43, 0]
         );
         assert_eq!(
