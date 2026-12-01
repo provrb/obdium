@@ -3,6 +3,52 @@ use crate::{
     Command, SensorNumber, OBD,
 };
 
+use crate::isotp::{parse_elm_classic_can_reply, CanId, IsoTpError};
+
+/// Reported PID 4F configuration bytes from one ECU. These are not effective
+/// scaling coefficients, nor evidence of an active diagnostic session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SensorMaximaEvidence {
+    pub ecu: CanId,
+    pub raw: [u8; 4],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum SensorMaximaError {
+    #[error("ISO-TP configuration reply: {0}")]
+    Transport(#[from] IsoTpError),
+    #[error("Unexpected PID 4F response from {0:?}")]
+    UnexpectedResponse(CanId),
+    #[error("Negative configuration response from {ecu:?}: {code:#04x}")]
+    NegativeResponse { ecu: CanId, code: u8 },
+    #[error("Invalid PID 4F response length from {0:?}")]
+    InvalidLength(CanId),
+}
+
+/// Decode a collected classic CAN Mode 01 PID 4F reply without combining
+/// responding ECUs. Preserve raw zeroes and nonzero configuration bytes.
+/// Caller owns session and transaction provenance. No default scale is
+/// inferred for absent, negative or malformed replies; no vehicle I/O.
+pub fn parse_can_sensor_maxima(raw: &str) -> Result<Vec<SensorMaximaEvidence>, SensorMaximaError> {
+    parse_elm_classic_can_reply(raw)?
+        .iter()
+        .map(|reply| {
+            let ecu = reply.ecu;
+            match reply.payload.as_slice() {
+                [0x41, 0x4F, a, b, c, d] => Ok(SensorMaximaEvidence {
+                    ecu,
+                    raw: [*a, *b, *c, *d],
+                }),
+                [0x41, 0x4F, ..] => Err(SensorMaximaError::InvalidLength(ecu)),
+                [0x7F, 0x01, code] => {
+                    Err(SensorMaximaError::NegativeResponse { ecu, code: *code })
+                }
+                _ => Err(SensorMaximaError::UnexpectedResponse(ecu)),
+            }
+        })
+        .collect()
+}
+
 impl OBD {
     pub fn vehicle_speed(&mut self) -> Scalar {
         self.query(Command::new_pid(b"010D"))
@@ -234,5 +280,63 @@ mod tests {
         let reply = obd.parse_pid_response("7E8 03 41 49 FF\r").unwrap();
         assert_eq!(decode_position(&reply, 0x49).value, 100.0);
         assert_eq!(decode_position(&reply, 0x4A).unit, Unit::NoData);
+    }
+
+    #[test]
+    fn configuration_evidence_preserves_distinct_ecus_and_raw_zeroes() {
+        let raw = "7E9 06 41 4F 02 08 10 20\r7E8 06 41 4F 00 00 00 00";
+        let evidence = parse_can_sensor_maxima(raw).unwrap();
+        assert_eq!(
+            evidence,
+            [
+                SensorMaximaEvidence {
+                    ecu: CanId::Standard(0x7E8),
+                    raw: [0; 4],
+                },
+                SensorMaximaEvidence {
+                    ecu: CanId::Standard(0x7E9),
+                    raw: [2, 8, 16, 32],
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn configuration_evidence_retains_extended_identifier_width() {
+        let raw = "18DAF110 06 41 4F 01 02 03 04";
+        let evidence = parse_can_sensor_maxima(raw).unwrap();
+        assert_eq!(
+            evidence,
+            [SensorMaximaEvidence {
+                ecu: CanId::Extended(0x18DAF110),
+                raw: [1, 2, 3, 4],
+            }]
+        );
+    }
+
+    #[test]
+    fn configuration_evidence_rejects_bad_responder_without_partial_success() {
+        let good = "7E8 06 41 4F 00 00 00 00";
+        let ecu = CanId::Standard(0x7E9);
+        for (bad, expected) in [
+            ("7E9 05 41 4F 01 02 03", SensorMaximaError::InvalidLength(ecu)),
+            ("7E9 06 41 50 01 02 03 04", SensorMaximaError::UnexpectedResponse(ecu)),
+            ("7E9 03 7F 01 11", SensorMaximaError::NegativeResponse { ecu, code: 0x11 }),
+        ] {
+            let raw = format!("{good}\r{bad}");
+            assert_eq!(parse_can_sensor_maxima(&raw), Err(expected));
+        }
+    }
+
+    #[test]
+    fn configuration_evidence_never_assumes_defaults_after_transport_failure() {
+        assert!(matches!(
+            parse_can_sensor_maxima(""),
+            Err(SensorMaximaError::Transport(IsoTpError::NoFrames))
+        ));
+        assert!(matches!(
+            parse_can_sensor_maxima("7E8 06 41 4F 00 00 00 00\r7E8 06 41 4F 00 00 00 00"),
+            Err(SensorMaximaError::Transport(IsoTpError::UnexpectedFrame(_)))
+        ));
     }
 }
