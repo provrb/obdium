@@ -19,3 +19,8 @@ Layout cross-checked against [obd-diag protocol documentation](https://phprell.g
 ## Clippy 1.100.0 regression
 
 Headless run 46741468252, Linux job 142979721528: chunks_exact_to_as_chunks blocked the previous head at a constant nine-byte record width. Replace dynamic chunk iteration with as_chunks::<9>(), explicitly reject nonempty remainder and empty record array, destructure fixed-size records directly. Existing invalid-length and multi-record fixtures retained. No lint suppression; exact new-head validation pending. Existing unrelated manifest warnings were not modified.
+
+## Follow-up — bounded sequential discovery
+
+- Add an offline monitor inventory: start with MID 00, accept only the next reported page and exactly the ECUs that advertised continuation. Missing/extra responders and wrong pages fail without mutating earlier evidence; unqueried monitors remain unknown. At most eight pages, no wrap at E0. Same-session provenance remains an explicit caller precondition; no automatic dispatch or live connection claim.
+- Three regression functions cover independent ECU continuation, atomic failure/retry, and final-page bounds. Total 18 new tests in #98. Reuse existing PID inventory design principles rather than importing another implementation. Prior 846fb9ec head passed Headless Core on Windows/Linux; new revision needs fresh evidence.

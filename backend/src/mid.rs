@@ -232,6 +232,94 @@ pub fn parse_can_monitor_support(
         .collect()
 }
 
+/// A failed discovery step must not modify previously collected evidence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum MonitorDiscoveryError {
+    #[error("Monitor support reply: {0}")]
+    Parse(#[from] Mode06ParseError),
+    #[error("No further monitor support page was reported")]
+    NoContinuation,
+    #[error("Unexpected monitor support responder: {0:?}")]
+    UnexpectedEcu(CanId),
+    #[error("Missing monitor support responder: {0:?}")]
+    MissingEcu(CanId),
+}
+
+/// Bounded, sequential Mode 06 CAN capability collection. The caller must
+/// ensure same-session provenance and discard this evidence on session change.
+/// This does not send requests or establish that a monitor has completed.
+#[derive(Debug)]
+pub struct MonitorInventory {
+    pages: Vec<MonitorSupportPage>,
+    next_base: Option<u8>,
+    expected: Vec<CanId>,
+}
+
+impl MonitorInventory {
+    pub fn from_initial_reply(raw: &str) -> Result<Self, MonitorDiscoveryError> {
+        let pages = parse_can_monitor_support(raw, 0)?;
+        let expected = pages
+            .iter()
+            .filter(|page| page.next_base().is_some())
+            .map(MonitorSupportPage::ecu)
+            .collect::<Vec<_>>();
+        let next_base = (!expected.is_empty()).then_some(0x20);
+        Ok(Self {
+            pages,
+            next_base,
+            expected,
+        })
+    }
+
+    pub fn next_base(&self) -> Option<u8> {
+        self.next_base
+    }
+
+    pub fn expected_ecus(&self) -> &[CanId] {
+        &self.expected
+    }
+
+    /// Missing or unqueried positions return None, never false.
+    pub fn reports_monitor(&self, ecu: CanId, mid: u8) -> Option<bool> {
+        self.pages
+            .iter()
+            .filter(|page| page.ecu() == ecu)
+            .find_map(|page| page.reports_monitor(mid))
+    }
+
+    /// Accept only the next advertised page and exactly its expected ECUs.
+    /// Validation is atomic: a failed reply can be retried by the caller
+    /// without losing previously collected evidence.
+    pub fn append_reply(&mut self, raw: &str) -> Result<(), MonitorDiscoveryError> {
+        let base = self.next_base.ok_or(MonitorDiscoveryError::NoContinuation)?;
+        let pages = parse_can_monitor_support(raw, base)?;
+        for page in &pages {
+            if !self.expected.contains(&page.ecu()) {
+                return Err(MonitorDiscoveryError::UnexpectedEcu(page.ecu()));
+            }
+        }
+        for &ecu in &self.expected {
+            if !pages.iter().any(|page| page.ecu() == ecu) {
+                return Err(MonitorDiscoveryError::MissingEcu(ecu));
+            }
+        }
+
+        let expected = pages
+            .iter()
+            .filter(|page| page.next_base().is_some())
+            .map(MonitorSupportPage::ecu)
+            .collect::<Vec<_>>();
+        self.next_base = if expected.is_empty() {
+            None
+        } else {
+            base.checked_add(0x20)
+        };
+        self.expected = expected;
+        self.pages.extend(pages);
+        Ok(())
+    }
+}
+
 pub enum EvapLeakSize {
     Large,  // 0.150"
     Medium, // 0.090"
@@ -725,5 +813,71 @@ mod tests {
         assert_eq!(scaled.value, 100.0);
         assert_eq!(scaled.min, 0.0);
         assert_eq!(scaled.max, 200.0);
+    }
+
+    #[test]
+    fn monitor_discovery_follows_only_advertised_ecus() {
+        let initial = "7E8 06 46 00 80 00 00 01\r7E9 06 46 00 00 00 00 00";
+        let mut inventory = MonitorInventory::from_initial_reply(initial).unwrap();
+        assert_eq!(inventory.next_base(), Some(0x20));
+        assert_eq!(inventory.expected_ecus(), &[ECU_A]);
+        assert_eq!(inventory.reports_monitor(ECU_A, 1), Some(true));
+        assert_eq!(inventory.reports_monitor(ECU_B, 1), Some(false));
+        assert_eq!(inventory.reports_monitor(ECU_A, 0x21), None);
+        inventory
+            .append_reply("7E8 06 46 20 80 00 00 00")
+            .unwrap();
+        assert_eq!(inventory.reports_monitor(ECU_A, 0x21), Some(true));
+        assert_eq!(inventory.reports_monitor(ECU_B, 0x21), None);
+        assert_eq!(inventory.next_base(), None);
+        assert!(inventory.expected_ecus().is_empty());
+        assert_eq!(
+            inventory.append_reply("7E8 06 46 40 80 00 00 00"),
+            Err(MonitorDiscoveryError::NoContinuation)
+        );
+    }
+
+    #[test]
+    fn monitor_discovery_rejects_missing_extra_and_wrong_pages_atomically() {
+        let initial = "7E8 06 46 00 80 00 00 01\r7E9 06 46 00 80 00 00 01";
+        let mut inventory = MonitorInventory::from_initial_reply(initial).unwrap();
+        assert_eq!(
+            inventory.append_reply("7E8 06 46 20 80 00 00 00"),
+            Err(MonitorDiscoveryError::MissingEcu(ECU_B))
+        );
+        let extra = "7E8 06 46 20 80 00 00 00\r7EA 06 46 20 80 00 00 00";
+        assert_eq!(
+            inventory.append_reply(extra),
+            Err(MonitorDiscoveryError::UnexpectedEcu(CanId::Standard(0x7EA)))
+        );
+        assert!(matches!(
+            inventory.append_reply("7E8 06 46 40 80 00 00 00"),
+            Err(MonitorDiscoveryError::Parse(Mode06ParseError::UnexpectedMid { .. }))
+        ));
+        assert_eq!(inventory.next_base(), Some(0x20));
+        assert_eq!(inventory.expected_ecus(), &[ECU_A, ECU_B]);
+        assert_eq!(inventory.reports_monitor(ECU_A, 0x21), None);
+        assert_eq!(inventory.reports_monitor(ECU_A, 1), Some(true));
+        inventory
+            .append_reply("7E9 06 46 20 00 00 00 00\r7E8 06 46 20 80 00 00 00")
+            .unwrap();
+        assert_eq!(inventory.reports_monitor(ECU_A, 0x21), Some(true));
+        assert_eq!(inventory.reports_monitor(ECU_B, 0x21), Some(false));
+    }
+
+    #[test]
+    fn monitor_discovery_stops_at_last_page_even_with_continuation_bit() {
+        let mut inventory =
+            MonitorInventory::from_initial_reply("7E8 06 46 00 00 00 00 01").unwrap();
+        for base in (0x20..=0xE0).step_by(0x20) {
+            assert_eq!(inventory.next_base(), Some(base));
+            let raw = format!("7E8 06 46 {base:02X} 80 00 00 01");
+            inventory.append_reply(&raw).unwrap();
+        }
+        assert_eq!(inventory.next_base(), None);
+        assert_eq!(inventory.reports_monitor(ECU_A, 0xE1), Some(true));
+        assert_eq!(inventory.reports_monitor(ECU_A, 0), None);
+        assert_eq!(inventory.reports_monitor(ECU_A, 0x20), None);
+        assert_eq!(inventory.reports_monitor(ECU_B, 0xE1), None);
     }
 }
