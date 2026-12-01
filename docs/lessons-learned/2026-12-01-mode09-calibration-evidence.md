@@ -7,3 +7,8 @@ References: [obd-diag services](https://phprell.github.io/obd-diag/en/technik/di
 - Keep CALID raw bytes rather than guessing padding/text convention; CVN hex display fixed at eight digits. A reported CVN is not a trusted signature or proof of authentic calibration.
 - Five synthetic regression functions cover reassembly, count/length, leading zeroes, ECU separation, wrong response and incomplete/negative transactions. No new dependencies or I/O.
 - Cross-transaction same-session provenance and CALID/CVN association/count consistency, legacy formats, presentation and live acquisition remain pending. No automatic pairing or authenticity claim. Pinned formatter, CI, review and physical acceptance pending.
+
+## Follow-up — cross-response consistency
+
+- Add a detached comparison of two collected CAN replies. Require equal sets of responders (including CAN identifier width) and equal record counts for each ECU; preserve both ordered lists independently. Never infer authenticity or positional pairing. Same vehicle, session and addressing profile are explicit caller preconditions, not proven by this function.
+- Five additional synthetic regression functions cover reordered responders, missing/extra ECU, mismatched counts, 11/29-bit identity and typed failure origin. Total ten new regression functions. Live acquisition/session ownership and physical validation remain pending.
