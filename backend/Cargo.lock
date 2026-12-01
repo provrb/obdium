@@ -341,10 +341,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
 dependencies = [
  "iana-time-zone",
- "js-sys",
  "num-traits",
  "serde",
- "wasm-bindgen",
  "windows-link",
 ]
 
@@ -2140,7 +2138,6 @@ dependencies = [
 name = "obdium"
 version = "1.5.0"
 dependencies = [
- "chrono",
  "evalexpr",
  "num_enum",
  "once_cell",
@@ -2156,6 +2153,7 @@ dependencies = [
  "tauri-plugin-fs",
  "tauri-plugin-shell",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "xz2",
 ]
