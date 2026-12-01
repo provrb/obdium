@@ -73,6 +73,17 @@ impl VIN {
             return Err(Error::InvalidVinLength);
         }
 
+        // WMI and descriptor extraction use fixed byte offsets.
+        for (pos, ch) in vin_string.chars().enumerate() {
+            if !ch.is_ascii() {
+                return Err(Error::InvalidCharacter {
+                    ch,
+                    pos,
+                    msg: "VIN must contain only ASCII characters.",
+                });
+            }
+        }
+
         let mut _vin = Self::default();
         match _vin.vin.set(vin_string) {
             Ok(()) => (),
@@ -236,5 +247,31 @@ impl VIN {
         }
 
         self.vpic_connection()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_non_ascii_before_wmi_or_database_lookup() {
+        for (vin, expected_ch, expected_pos) in [
+            ("AAéAAAAAAAAAAAAA", 'é', 2),
+            ("AA²AAAAAAAAAAAAA", '²', 2),
+            ("AB9AAAAAAAéAAAAA", 'é', 10),
+        ] {
+            assert_eq!(vin.len(), 17);
+            assert!(matches!(
+                VIN::new(vin),
+                Err(Error::InvalidCharacter { ch, pos, .. })
+                    if ch == expected_ch && pos == expected_pos
+            ));
+        }
+    }
+
+    #[test]
+    fn incorrect_byte_length_retains_existing_error() {
+        assert!(matches!(VIN::new("AAé"), Err(Error::InvalidVinLength)));
     }
 }
