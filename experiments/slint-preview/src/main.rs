@@ -32,6 +32,7 @@ fn render_session(ui: &PreviewWindow, state: &PreviewSession) {
     if !state.is_active() {
         ui.set_sensor_index(-1);
         ui.set_sensor_detail("".into());
+        ui.set_dtc_detail("".into());
     }
     ui.set_sample_available(state.can_request());
     ui.set_rpm_text(state.rpm_text().into());
@@ -174,6 +175,7 @@ fn smoke_idle(ui: &PreviewWindow) -> bool {
         && ui.get_diagnostic_preview().is_empty()
         && ui.get_sensor_index() == -1
         && ui.get_sensor_detail().is_empty()
+        && ui.get_dtc_detail().is_empty()
 }
 
 fn smoke_pending(ui: &PreviewWindow) -> bool {
@@ -314,7 +316,31 @@ fn start_window_smoke(
                     let speed_ok = ui.get_sensor_index() == 1
                         && ui.get_sensor_detail().as_str()
                             == "SYNTHETIC recorded Speed support: CAN 7E8=yes, CAN 7E9=yes";
-                    if rpm_ok && invalid_clears && speed_ok {
+                    ui.invoke_inspect_dtc(0);
+                    let confirmed = ui.get_dtc_detail();
+                    let confirmed_ok = confirmed.contains("Confirmed DTCs")
+                        && confirmed.contains("CAN 7E8: P143C")
+                        && confirmed.contains("CAN 7E9: no reply");
+                    ui.invoke_inspect_dtc(1);
+                    let pending = ui.get_dtc_detail();
+                    let pending_ok = pending.contains("Pending DTCs")
+                        && pending.contains("CAN 7E8: Zero codes reported")
+                        && pending.contains("CAN 7E9: P143C");
+                    ui.invoke_inspect_dtc(-1);
+                    let dtc_invalid_clears = ui.get_dtc_detail().is_empty();
+                    ui.invoke_inspect_dtc(2);
+                    let permanent = ui.get_dtc_detail();
+                    let permanent_ok = permanent.contains("Permanent DTCs")
+                        && permanent.contains("CAN 7E9: Zero codes reported")
+                        && permanent.contains("CAN 7E8: no reply");
+                    if rpm_ok
+                        && invalid_clears
+                        && speed_ok
+                        && confirmed_ok
+                        && pending_ok
+                        && dtc_invalid_clears
+                        && permanent_ok
+                    {
                         ui.invoke_request_sample();
                         if smoke_pending(&ui) {
                             next = Some(SmokePhase::RepeatSample);
@@ -329,6 +355,7 @@ fn start_window_smoke(
                     if smoke_pending(&ui) {
                         ui.invoke_toggle_demo();
                         ui.invoke_inspect_sensor(0);
+                        ui.invoke_inspect_dtc(0);
                         if smoke_idle(&ui) {
                             next = Some(SmokePhase::Stopped(now));
                         }
@@ -422,6 +449,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let detail = diagnostic_view::sensor_detail(&choices, ui.get_demo_active(), index);
             ui.set_sensor_index(if detail.is_empty() { -1 } else { index });
             ui.set_sensor_detail(detail.into());
+        }
+    });
+    let weak = ui.as_weak();
+    ui.on_inspect_dtc(move |index| {
+        if let Some(ui) = weak.upgrade() {
+            let detail = diagnostic_view::synthetic_dtc_detail(ui.get_demo_active(), index);
+            ui.set_dtc_detail(detail.into());
         }
     });
     render_session(&ui, &state.borrow());

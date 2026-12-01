@@ -1,11 +1,11 @@
-import { Button, ComboBox, VerticalBox } from "std-widgets.slint";
+import { Button, ComboBox, ScrollView, VerticalBox } from "std-widgets.slint";
 
 export component PreviewWindow inherits Window {
     title: "OBDium | Slint preview";
     preferred-width: 720px;
     preferred-height: 850px;
     min-width: 360px;
-    min-height: 780px;
+    min-height: 480px;
     in property <bool> demo-active: false;
     in property <bool> demo-available: false;
     in property <bool> sample-available: false;
@@ -17,6 +17,8 @@ export component PreviewWindow inherits Window {
     in property <int> sensor-index: -1;
     in property <string> sensor-detail: "";
     callback inspect-sensor(int);
+    in property <string> dtc-detail: "";
+    callback inspect-dtc(int);
     in property <bool> port-scan-available: false;
     in property <string> port-status: "Serial ports not scanned";
     in property <[string]> port-names;
@@ -28,106 +30,121 @@ export component PreviewWindow inherits Window {
     callback toggle-demo();
     callback request-sample();
 
-    VerticalBox {
-        padding: 24px;
-        spacing: 16px;
-        Text {
-            text: "OBDium";
-            font-size: 28px;
-        }
-        Text {
-            text: "Native desktop migration preview";
-            font-size: 18px;
-            wrap: word-wrap;
-        }
-        Text {
-            text: root.demo-active ? "SYNTHETIC DEMO — no vehicle connected" : "DISCONNECTED — no vehicle connected";
-            wrap: word-wrap;
-        }
-        Text {
-            text: root.core-status;
-            wrap: word-wrap;
-        }
-        Text {
-            text: root.demo-status;
-            wrap: word-wrap;
-        }
-        Text {
-            text: "Engine speed";
-        }
-        Text {
-            text: root.rpm-text;
-            font-size: 24px;
-            wrap: word-wrap;
-        }
-        Text {
-            visible: root.demo-active;
-            text: root.diagnostic-preview;
-            wrap: word-wrap;
-        }
-        if root.demo-active : ComboBox {
-            model: root.sensor-names;
-            current-index: 0;
-            selected(value) => { root.inspect-sensor(self.current-index - 1); }
-        }
-        Text {
-            visible: root.demo-active;
-            text: root.sensor-detail;
-            wrap: word-wrap;
-        }
-        Button {
-            text: root.demo-active ? "End synthetic demo" : "Start synthetic demo";
-            enabled: root.demo-available;
-            clicked => { root.toggle-demo(); }
-        }
-        Button {
-            text: "Read synthetic sample again";
-            enabled: root.demo-available && root.sample-available;
-            clicked => { root.request-sample(); }
-        }
-        Button {
-            text: "List serial ports";
-            enabled: root.port-scan-available;
-            clicked => { root.scan-ports(); }
-        }
-        Text {
-            text: root.port-status;
-            wrap: word-wrap;
-        }
-        ComboBox {
-            model: root.port-names;
-            current-index <=> root.port-index;
-            enabled: root.selection-available;
-            selected(value) => {
-                root.selection-status = "Selection changed; validate again";
+    ScrollView {
+        VerticalBox {
+            padding: 24px;
+            spacing: 16px;
+            Text {
+                text: "OBDium";
+                font-size: 28px;
             }
-        }
-        baud-choice := ComboBox {
-            model: ["38400", "9600", "115200", "57600", "230400", "4800"];
-            enabled: root.selection-available;
-            selected(value) => {
-                root.selection-status = "Selection changed; validate again";
+            Text {
+                text: "Native desktop migration preview";
+                font-size: 18px;
+                wrap: word-wrap;
             }
-        }
-        protocol-choice := ComboBox {
-            model: ["Automatic", "J1850 PWM", "J1850 VPW", "ISO 9141-2", "KWP slow", "KWP fast", "CAN 11-bit 500k", "CAN 29-bit 500k", "CAN 11-bit 250k", "CAN 29-bit 250k"];
-            enabled: root.selection-available;
-            selected(value) => {
-                root.selection-status = "Selection changed; validate again";
+            Text {
+                text: root.demo-active ? "SYNTHETIC DEMO — no vehicle connected" : "DISCONNECTED — no vehicle connected";
+                wrap: word-wrap;
             }
-        }
-        Button {
-            text: "Validate connection selection";
-            enabled: root.selection-available && root.port-index >= 0;
-            clicked => { root.prepare-connection(root.port-index, baud-choice.current-index, protocol-choice.current-index); }
-        }
-        Text {
-            text: root.selection-status;
-            wrap: word-wrap;
-        }
-        Text {
-            text: "Passive discovery only. No port opening, ECU commands or database writes.";
-            wrap: word-wrap;
+            Text {
+                text: root.core-status;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.demo-status;
+                wrap: word-wrap;
+            }
+            Text {
+                text: "Engine speed";
+            }
+            Text {
+                text: root.rpm-text;
+                font-size: 24px;
+                wrap: word-wrap;
+            }
+            Text {
+                visible: root.demo-active;
+                text: root.diagnostic-preview;
+                wrap: word-wrap;
+            }
+            if root.demo-active : ComboBox {
+                model: root.sensor-names;
+                current-index: 0;
+                selected(value) => { root.inspect-sensor(self.current-index - 1); }
+            }
+            Text {
+                visible: root.demo-active;
+                text: root.sensor-detail;
+                wrap: word-wrap;
+            }
+            if root.demo-active : Text {
+                text: "Recorded diagnostic trouble codes";
+                font-size: 18px;
+            }
+            if root.demo-active : ComboBox {
+                model: ["Select a DTC category", "Confirmed", "Pending", "Permanent"];
+                current-index: 0;
+                selected(value) => { root.inspect-dtc(self.current-index - 1); }
+            }
+            if root.demo-active : Text {
+                text: root.dtc-detail;
+                wrap: word-wrap;
+            }
+            Button {
+                text: root.demo-active ? "End synthetic demo" : "Start synthetic demo";
+                enabled: root.demo-available;
+                clicked => { root.toggle-demo(); }
+            }
+            Button {
+                text: "Read synthetic sample again";
+                enabled: root.demo-available && root.sample-available;
+                clicked => { root.request-sample(); }
+            }
+            Button {
+                text: "List serial ports";
+                enabled: root.port-scan-available;
+                clicked => { root.scan-ports(); }
+            }
+            Text {
+                text: root.port-status;
+                wrap: word-wrap;
+            }
+            ComboBox {
+                model: root.port-names;
+                current-index <=> root.port-index;
+                enabled: root.selection-available;
+                selected(value) => {
+                    root.selection-status = "Selection changed; validate again";
+                }
+            }
+            baud-choice := ComboBox {
+                model: ["38400", "9600", "115200", "57600", "230400", "4800"];
+                enabled: root.selection-available;
+                selected(value) => {
+                    root.selection-status = "Selection changed; validate again";
+                }
+            }
+            protocol-choice := ComboBox {
+                model: ["Automatic", "J1850 PWM", "J1850 VPW", "ISO 9141-2", "KWP slow", "KWP fast", "CAN 11-bit 500k", "CAN 29-bit 500k", "CAN 11-bit 250k", "CAN 29-bit 250k"];
+                enabled: root.selection-available;
+                selected(value) => {
+                    root.selection-status = "Selection changed; validate again";
+                }
+            }
+            Button {
+                text: "Validate connection selection";
+                enabled: root.selection-available && root.port-index >= 0;
+                clicked => { root.prepare-connection(root.port-index, baud-choice.current-index, protocol-choice.current-index); }
+            }
+            Text {
+                text: root.selection-status;
+                wrap: word-wrap;
+            }
+            Text {
+                text: "Passive discovery only. No port opening, ECU commands or database writes.";
+                wrap: word-wrap;
+            }
         }
     }
 }

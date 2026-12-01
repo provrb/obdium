@@ -196,22 +196,42 @@ pub(crate) fn synthetic_diagnostic_preview() -> String {
         missing_sources: vec![EcuSource::Can11(0x7E9)],
     };
     format!(
-        "SYNTHETIC EXAMPLES — not vehicle data\n{}\n{}\n{}",
-        synthetic_dtc_preview(),
+        "SYNTHETIC EXAMPLES — not vehicle data\n{}\n{}",
         format_live_read(&read),
         synthetic_capability_preview()
     )
 }
 
-fn synthetic_dtc_preview() -> String {
-    let service = DtcService::Confirmed;
-    let Ok(replies) = decode_elm_dtc_transaction("7E8 04 43 01 14 3C", service) else {
+/// Explicit, static fixtures only. Selecting a category never dispatches a request.
+pub(crate) fn synthetic_dtc_detail(active: bool, index: i32) -> String {
+    if !active {
+        return String::new();
+    }
+    let (service, raw, missing_sources) = match index {
+        0 => (
+            DtcService::Confirmed,
+            "7E8 04 43 01 14 3C",
+            vec![EcuSource::Can11(0x7E9)],
+        ),
+        1 => (
+            DtcService::Pending,
+            "7E8 02 47 00\r7E9 04 47 01 14 3C",
+            Vec::new(),
+        ),
+        2 => (
+            DtcService::Permanent,
+            "7E9 02 4A 00",
+            vec![EcuSource::Can11(0x7E8)],
+        ),
+        _ => return String::new(),
+    };
+    let Ok(replies) = decode_elm_dtc_transaction(raw, service) else {
         return "Synthetic DTC fixture rejected".into();
     };
     let read = DtcRead {
         service,
         replies,
-        missing_sources: vec![EcuSource::Can11(0x7E9)],
+        missing_sources,
     };
     format!(
         "SYNTHETIC EXAMPLE — not vehicle data\n{}",
@@ -331,10 +351,37 @@ mod tests {
 
     #[test]
     fn synthetic_preview_keeps_code_and_missing_ecu_separate() {
-        let text = synthetic_dtc_preview();
+        let text = synthetic_dtc_detail(true, 0);
         assert!(text.starts_with("SYNTHETIC EXAMPLE"));
         assert!(text.contains("CAN 7E8: P143C"));
         assert!(text.contains("CAN 7E9: no reply"));
+    }
+
+    #[test]
+    fn dtc_category_selection_preserves_service_and_source_evidence() {
+        let pending = synthetic_dtc_detail(true, 1);
+        assert!(pending.starts_with("SYNTHETIC EXAMPLE"));
+        assert!(pending.contains("Pending DTCs"));
+        assert!(pending.contains("CAN 7E8: Zero codes reported"));
+        assert!(pending.contains("CAN 7E9: P143C"));
+        assert!(!pending.contains("no reply"));
+
+        let permanent = synthetic_dtc_detail(true, 2);
+        assert!(permanent.starts_with("SYNTHETIC EXAMPLE"));
+        assert!(permanent.contains("Permanent DTCs"));
+        assert!(permanent.contains("CAN 7E9: Zero codes reported"));
+        assert!(permanent.contains("CAN 7E8: no reply"));
+        assert!(!permanent.contains("P143C"));
+    }
+
+    #[test]
+    fn dtc_detail_is_empty_outside_demo_or_for_invalid_selection() {
+        for index in [-1, 0, 1, 2, 3, i32::MAX] {
+            assert!(synthetic_dtc_detail(false, index).is_empty());
+        }
+        for index in [-1, 3, i32::MAX] {
+            assert!(synthetic_dtc_detail(true, index).is_empty());
+        }
     }
 
     #[test]
