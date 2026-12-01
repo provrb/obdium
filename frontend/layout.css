@@ -86,22 +86,6 @@
 /* Status bars along the bottom of the window. Each sits in its own grid
    row (see `body`), so it takes up space rather than covering content. */
 
-.freeze-frame-status {
-  display: flex;
-  grid-column: 1 / -1;
-  grid-row: 2;
-  background-color: #2578c0;
-  height: 22px;
-  align-items: center;
-  vertical-align: middle;
-  justify-content: center;
-}
-
-.freeze-frame-status label {
-  font-size: 13px;
-  font-weight: 500;
-}
-
 .demo-status {
   display: flex;
   grid-column: 1 / -1;

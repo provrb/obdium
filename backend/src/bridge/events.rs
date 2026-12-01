@@ -7,10 +7,7 @@
 use super::{
     ConnectPaylod, ConnectionStatus, Dtc, Setting, VehicleInfo, VehicleInfoExtended, ACTIVE_OBD,
 };
-use crate::bridge::{
-    unlisten_events, CustomPid, CUSTOM_PIDS_TRACKED, READINESS_TESTS_LISTENER,
-    USER_COMMAND_LISTENER,
-};
+use crate::bridge::{for_connection, unlisten_events, CustomPid, CUSTOM_PIDS_TRACKED};
 use crate::{connect_obd, track_data, OBD};
 use obdium::dicts::PID_INFOS;
 use obdium::scalar::UnitPreferences;
@@ -116,10 +113,7 @@ pub fn listen_send_readiness_test(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<O
         let _ = window_arc.emit("update-readiness-tests", tests);
     });
 
-    {
-        let mut handler = READINESS_TESTS_LISTENER.lock().unwrap();
-        *handler = Some(readiness_test_event);
-    }
+    for_connection(readiness_test_event);
 }
 
 static PORT_SCAN_RUNNING: AtomicBool = AtomicBool::new(false);
@@ -293,6 +287,11 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
         );
 
         if let Some(obd) = obd {
+            // Handlers from an earlier connection (one that dropped rather
+            // than being disconnected) would otherwise answer too, once per
+            // old connection.
+            unlisten_events(&window_arc);
+
             let obd = Arc::new(Mutex::new(obd));
 
             {
@@ -323,6 +322,8 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
                         );
                         let mut active = ACTIVE_OBD.lock().unwrap();
                         *active = None;
+                        drop(obd);
+                        unlisten_events(&window_arc_clone);
                         break;
                     }
 
@@ -363,7 +364,7 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
 
 pub fn listen_disconnect_elm(window: &Arc<WebviewWindow>) {
     let window_arc_for_listen = Arc::clone(window);
-    window_arc_for_listen.listen("disconnect-elm", {
+    for_connection(window_arc_for_listen.listen("disconnect-elm", {
         let window_arc_for_listen = Arc::clone(&window_arc_for_listen);
         move |_| {
             PAUSE_OBD_COUNT.fetch_add(1, Ordering::Relaxed);
@@ -391,12 +392,12 @@ pub fn listen_disconnect_elm(window: &Arc<WebviewWindow>) {
 
             PAUSE_OBD_COUNT.fetch_sub(1, Ordering::Relaxed);
         }
-    });
+    }));
 }
 
 pub fn listen_change_obd_settings(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
     let obd_arc = Arc::clone(obd);
-    window.listen("settings-changed", move |event| {
+    for_connection(window.listen("settings-changed", move |event| {
         let payload = event.payload();
         let setting: Setting = match serde_json::from_str(payload) {
             Ok(p) => p,
@@ -417,16 +418,15 @@ pub fn listen_change_obd_settings(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<O
                 }
             }
             "replay-responses" => obd.replay_requests(setting.checked),
-            "use-freeze-fram" => obd.query_freeze_frame(setting.checked),
             _ => (),
         }
-    });
+    }));
 }
 
 pub fn listen_send_dtcs(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
     let obd_arc = Arc::clone(obd);
     let window_arc = Arc::clone(window);
-    window.listen("get-dtcs", move |_| {
+    for_connection(window.listen("get-dtcs", move |_| {
         let mut obd = obd_arc.lock().unwrap();
         std::thread::sleep(Duration::from_secs(1));
 
@@ -470,25 +470,31 @@ pub fn listen_send_dtcs(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
             })
             .collect();
 
+        // The conditions saved when a code was set. Only stored codes have
+        // one, and asking a car without codes would only cost time.
+        let has_stored = serialized.iter().any(|dtc| dtc.status == "STORED");
+        let freeze_frame = if has_stored { obd.get_freeze_frame() } else { None };
+        let _ = window_arc.emit("freeze-frame", freeze_frame);
+
         let _ = window_arc.emit("update-dtcs", serialized);
-    });
+    }));
 }
 
 pub fn listen_clear_dtcs(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
     let obd_arc = Arc::clone(obd);
-    window.listen("clear-dtcs", move |_| {
+    for_connection(window.listen("clear-dtcs", move |_| {
         let mut obd = obd_arc.lock().unwrap();
         let _ = obd.clear_trouble_codes();
-    });
+    }));
 }
 
 pub fn listen_send_connection_status(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
     let obd_arc = Arc::clone(obd);
     let window_arc = Arc::clone(window);
-    window.listen("get-connection-status", move |_| {
+    for_connection(window.listen("get-connection-status", move |_| {
         let obd = obd_arc.lock().unwrap();
         do_send_connection_status(&window_arc, &obd, "".into(), obd.is_connected());
-    });
+    }));
 }
 
 pub fn listen_run_user_command(window: &Arc<WebviewWindow>) {
@@ -532,15 +538,12 @@ pub fn listen_run_user_command(window: &Arc<WebviewWindow>) {
         PAUSE_OBD_COUNT.fetch_sub(1, Ordering::Relaxed);
     });
 
-    {
-        let mut handler = USER_COMMAND_LISTENER.lock().unwrap();
-        *handler = Some(user_command_event);
-    }
+    for_connection(user_command_event);
 }
 
 pub fn listen_set_unit_preferences(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
     let obd_arc = Arc::clone(obd);
-    window.listen("set-unit-preferences", move |event| {
+    for_connection(window.listen("set-unit-preferences", move |event| {
         let payload = event.payload();
         println!("Setting unit preference to {}", payload);
 
@@ -554,7 +557,7 @@ pub fn listen_set_unit_preferences(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<
         };
 
         obd.set_unit_preferences(unit_preferences);
-    });
+    }));
 }
 
 // Calls to the frontend from the backend

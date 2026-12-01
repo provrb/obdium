@@ -71,38 +71,96 @@
 /* ------------------------------------------------------------------- rows */
 
 .dtc-row {
+  /* where the description starts: head padding, letter, code and gaps */
+  --dtc-indent: 186px;
   flex: 0 0 auto;
   background-color: #151515;
   border-radius: 4px;
+  transition: background 0.2s;
+}
+
+/* Hovering the head lights up the whole row, open or not, so the highlight
+   never stops halfway down an open code. */
+.dtc-row:has(.dtc-row-head:hover) {
+  background-color: #191919;
 }
 
 .dtc-row-head {
-  width: 100%;
   display: flex;
   align-items: center;
   gap: 16px;
   min-height: 54px;
   padding: 8px 14px;
-  background: none;
-  border: none;
   border-radius: 4px;
-  color: inherit;
   font-family: "Montserrat", sans-serif;
   text-align: left;
   cursor: pointer;
 }
 
-.dtc-row-head:hover {
-  background-color: #191919;
+.dtc-row-head:focus-visible {
+  outline: 1px solid var(--dtc-accent);
+  outline-offset: -1px;
+}
+
+/* The system letter (P, C, B or U), big, as a quick visual cue */
+.dtc-letter {
+  flex: 0 0 34px;
+  text-align: center;
+  font-size: 2.3rem;
+  font-weight: 900;
+  line-height: 1;
+  color: #f7f3ff;
+}
+
+.dtc-code-box {
+  flex: 0 0 106px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .dtc-code {
-  flex: 0 0 auto;
-  min-width: 76px;
   font-size: 1.15rem;
   font-weight: 700;
   color: #f7f3ff;
   font-variant-numeric: tabular-nums;
+}
+
+.dtc-copy {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  border-radius: 4px;
+  color: #49454f;
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+
+.dtc-copy:hover {
+  background-color: #262626;
+  color: #f7f3ff;
+}
+
+.dtc-copy.copied {
+  color: var(--dtc-ok);
+}
+
+.dtc-copy.failed {
+  color: var(--dtc-stored);
+}
+
+.dtc-copy svg {
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
 }
 
 .dtc-row-text {
@@ -167,7 +225,7 @@
 /* ----------------------------------------------------------------- detail */
 
 .dtc-detail {
-  padding: 2px 14px 16px 106px; /* lines up with the description */
+  padding: 2px 14px 16px var(--dtc-indent); /* lines up with the description */
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -190,6 +248,42 @@
   color: var(--dtc-stored);
   font-size: 0.85rem;
   line-height: 1.45;
+}
+
+/* ------------------------------------------------------------ freeze frame */
+
+/* The car's sensor readings at the moment it set the code */
+.dtc-freeze-note {
+  margin: 0 0 8px 0;
+  color: var(--dtc-faint);
+  font-size: 0.78rem;
+}
+
+.dtc-freeze-grid {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 4px;
+}
+
+.dtc-freeze-item {
+  padding: 6px 10px;
+  border-radius: 4px;
+  background-color: #1b1b1b;
+}
+
+.dtc-freeze-item dt {
+  color: var(--dtc-faint);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.dtc-freeze-item dd {
+  margin: 2px 0 0 0;
+  color: var(--dtc-text);
+  font-size: 0.88rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ------------------------------------------------- explain button + setup */
@@ -220,19 +314,108 @@
   font-size: 0.8rem;
 }
 
-.dtc-key-setup {
-  padding: 14px 16px;
-  border-radius: 6px;
-  background-color: #111111;
-  border: 1px solid #1f1f1f;
+/* The AI setup opens as a popup over the screen; everything behind it is
+   dimmed. The panel looks like a notification: row colour, thin border. */
+.dtc-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 3000; /* above everything, notifications (1000) included */
   display: flex;
-  flex-direction: column;
-  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  /* Dim and blur what's behind. The blur carries some of the dimming, so
+     the tint is lighter than it would need to be on its own. */
+  background-color: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
-.dtc-key-actions {
+/* Fades and blurs in, with the panel settling into place. */
+.dtc-modal-backdrop.opening {
+  animation: dtc-fade 0.2s ease;
+}
+
+.dtc-modal-backdrop.opening .dtc-modal {
+  animation: dtc-pop 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes dtc-pop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.dtc-modal {
+  width: 560px;
+  max-width: 100%;
+  padding: 18px 20px;
+  background-color: #151515;
+  border: 1px solid #242424;
+  border-radius: 5px;
   display: flex;
-  gap: 8px;
+  flex-direction: column;
+  gap: 16px;
+  font-family: "Montserrat", sans-serif;
+}
+
+.dtc-modal-title {
+  color: #f7f3ff;
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.dtc-modal-sub {
+  margin-top: 2px;
+  color: var(--dtc-faint);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+@keyframes dtc-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Laid out like the PID List's custom PID form: labelled fields, a line of
+   text, then a footer with the buttons on the right. */
+.dtc-key-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dtc-key-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 18px;
+  align-items: flex-end;
+}
+
+.dtc-key-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dtc-key-field.grow {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.dtc-key-label {
+  color: #f3f3f2;
+  font-weight: 700;
+  font-size: 0.8rem;
 }
 
 .dtc-key-text {
@@ -242,9 +425,33 @@
   line-height: 1.5;
 }
 
-.dtc-key-row {
+.dtc-key-footer {
   display: flex;
+  align-items: center;
   gap: 8px;
+}
+
+.dtc-key-hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--dtc-stored);
+  font-weight: 600;
+  font-size: 0.75rem;
+}
+
+#view-dtcs .dtc-key-footer .btn {
+  width: auto;
+  min-width: 105px;
+  margin-top: 0;
+  padding: 0 14px;
+  background-color: #1f1f1f;
+  font-family: "Montserrat", sans-serif;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+#view-dtcs .dtc-key-footer .btn:hover {
+  background-color: #262626;
 }
 
 /* Small secondary buttons, as on the Agent screen (COPY URL, CLEAR) */
@@ -366,6 +573,13 @@
   font-size: 0.85rem;
 }
 
+/* While the explanation is still being written */
+.dtc-answer-foot.writing {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
 .dtc-answer-foot {
   display: flex;
   align-items: center;
@@ -397,21 +611,29 @@
   gap: 8px;
 }
 
+/* Underlined, like the inputs in the custom PID form */
 .ai-key-input {
   flex: 1 1 auto;
-  height: 32px;
-  padding: 0 10px;
-  border-radius: 4px;
-  border: 1px solid #262626;
-  background-color: #0f0f0f;
-  color: #f3f3f2;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 0.8rem;
+  min-width: 0;
+  height: 30px;
+  padding: 0 0 2px 0;
+  background-color: transparent;
+  border: none;
+  border-bottom: 2px solid #494949;
+  outline: none;
+  color: #f7f3ff;
+  font-family: "Montserrat", sans-serif;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.ai-key-input::placeholder {
+  color: #49454f;
+  opacity: 1;
 }
 
 .ai-key-input:focus {
-  outline: none;
-  border-color: #3b8ed6;
+  border-bottom-color: #3b8ed6;
 }
 
 #settings .ai-key-row .btn {
@@ -436,25 +658,52 @@
   color: #eb6b6b;
 }
 
-/* AI service picker (Settings and the inline setup) */
-.ai-select {
-  height: 32px;
-  min-width: 260px;
-  padding: 0 10px;
-  border-radius: 4px;
-  border: 1px solid #262626;
-  background-color: #0f0f0f;
-  color: #f3f3f2;
-  font-family: "Montserrat", sans-serif;
-  font-size: 0.8rem;
-  font-weight: 600;
+/* AI service picker (Settings and the inline setup): the app's dropdown,
+   sized to sit in a form row */
+.ai-dropdown {
+  width: 290px;
+  max-width: 100%;
+  margin-right: 0;
 }
 
-.ai-select:focus {
-  outline: none;
-  border-color: #3b8ed6;
+.ai-dropdown .dropdown-toggle {
+  height: 30px;
+  padding-top: 0;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 
-.dtc-key-setup .ai-select {
-  align-self: flex-start;
+.ai-dropdown .dropdown-toggle::after {
+  float: none;
+  margin: 0;
+  height: 20px;
+}
+
+.ai-dropdown .dropdown-menu li {
+  font-size: 13px;
+}
+
+/* In the setup panel the dropdown takes the buttons' colour */
+.dtc-key-setup .dropdown-toggle,
+.dtc-key-setup .dropdown-menu {
+  background-color: #1f1f1f;
+}
+
+.dtc-key-setup .dropdown-toggle,
+.dtc-key-setup .dropdown-menu li {
+  color: #8a8491;
+}
+
+.dtc-key-setup .dropdown-menu li:hover {
+  background-color: #151515;
+}
+
+/* "Hide AI features" in Settings: no code explanation settings and no
+   Agent (MCP) screen. The Trouble Codes screen leaves its AI parts out. */
+body.no-ai .ai-settings,
+body.no-ai .ai-settings-label,
+body.no-ai #agent-sidebar-button {
+  display: none;
 }

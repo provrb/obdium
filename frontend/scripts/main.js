@@ -159,7 +159,7 @@ vinExportButton.addEventListener("click", async () => {
     return;
   }
 
-  await writeFile({ path, contents: JSON.stringify(vinObj, null, 2) });
+  await writeFile(path, new TextEncoder().encode(JSON.stringify(vinObj, null, 2)));
 });
 
 // appWindow.listen("tauri://close-requested", async () => {

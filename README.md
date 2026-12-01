@@ -35,6 +35,12 @@
    ![obd-overview](/examples/obd-overview-screen.png)
    <p align="center"><em>OBD Overview Screen</em></p>
 
+   ![trouble-codes](/examples/trouble-codes-screen.png)
+   <p align="center"><em>Trouble Codes - The Freeze Frame Saved With a Code, and an Explanation for This Car</em></p>
+
+   ![explain-popup](/examples/explain-popup-screen.png)
+   <p align="center"><em>Trouble Codes - Choosing an AI to Explain a Code</em></p>
+
    ![graphs](/examples/graphs-screen.png)
    <p align="center"><em>Live Graphs - Four Readings at Once</em></p>
 
@@ -45,13 +51,13 @@
    <p align="center"><em>I/M Readiness Test Status</em></p>
 
    ![supported-pids](/examples/supported-pids-screen.png)
-   <p align="center"><em>A List of Supported Pids</em></p>
+   <p align="center"><em>PID List - Every Known PID and Whether This Vehicle Supports It</em></p>
 
    ![vin-decoding](/examples/vin-decoding-screen.png)
    <p align="center"><em>OBDium VIN Decoder</em></p>
 
    ![settings](/examples/settings-screen.png)
-   <p align="center"><em>Preferences Screen - With Freeze Frame Active</em></p>
+   <p align="center"><em>Preferences Screen</em></p>
   
 </details>
 
@@ -76,15 +82,21 @@ The goal with OBDium is to fill a gap in the ecosystem, providing the best free,
 
 ## Features
 
-- **🤖 Built-in MCP Server:** Let AI agents diagnose your vehicle. Connect Claude Code, Claude Desktop, Cursor, VS Code, Codex CLI, or Gemini CLI with a single switch, watch every request the agent makes live, and keep clearing codes and raw commands locked until you allow them
-- **⚠️ View Trouble Codes:** Read diagnostic trouble codes, including **Powertrain, Body, Chassis,** and **Network** alongside a description
-- **🧠 Live Vehicle Metrics:** Reads and decodes various OBD-II PIDs (engine, fuel, air, exhaust, diagnostics, etc.) with plans for manufacturer specific PIDs soon
-- **📈 Live Graphs:** Graph up to four live readings at once. Click a reading to open a graph, drag one onto a graph to replace it, and see the latest, lowest, and highest value for each
-- **🔎 Advanced VIN Decoding:** In-depth VIN decoding using a custom parser and SQLite-backed lookups based off of the NHTSA's VPIC MSSQL database
-- **🧪 I/M Readiness Tests:** Verify that your car's emissions systems are functioning properly for both compression and spark ignition engines
-- **📱 Modern GUI:** No more ugly and outdated native applications. Developed with modern web development technologies using Tauri with JS/HTML/CSS
-- **📴 Fully Offline:** Everything the app needs ships with it, so it works with no internet connection
-- **🖥️ Cross-platform:** Available on macOS, Windows 10 and 11, and Linux
+| Feature | Description |
+| --- | --- |
+| **Trouble Codes** | Read stored, pending and permanent codes from every module (Powertrain, Chassis, Body and Network), with a description, what each status means, and which codes are manufacturer-specific. Copy a code in one click, and clear codes when you're done. |
+| **Freeze Frame** | See what the car's sensors read at the moment it set a code (engine speed, load, temperatures, fuel trims and more), shown under that code. |
+| **Shareable Reports** | Export codes as a readable text report to hand to a mechanic or post on a forum, or as JSON for other tools. |
+| **Code Explanations** | Optional. What a code means on your car, whether it's safe to drive, the likely causes and what to check first, written as you watch by the AI you choose. One switch hides every AI feature. |
+| **Live Data** | Read and decode standard OBD-II PIDs (engine, fuel, air, exhaust, diagnostics and more) on the OBD Overview. |
+| **Live Graphs** | Graph up to four readings at once, drag a reading onto a graph to swap it, and see the latest, lowest and highest value of each. |
+| **I/M Readiness** | Check whether the emissions monitors have finished their tests, for spark and compression ignition engines. |
+| **PID List and Custom PIDs** | Browse every known PID and whether your vehicle supports it, and add your own PIDs to track. |
+| **VIN Decoding** | Decode a VIN offline with a custom parser and SQLite lookups built from the NHTSA's vPIC database. |
+| **Built-in MCP Server** | Let AI agents work with your vehicle. Connect Claude Code, Claude Desktop, Cursor, VS Code, Codex CLI or Gemini CLI with one switch, watch every request live, and keep clearing codes and raw commands locked until you allow them. |
+| **Demo Mode** | Replay recorded vehicle responses, including trouble codes and a freeze frame, to try every screen without a car. |
+| **Fully Offline** | Everything the app needs ships with it, so it works with no internet connection. Only the optional code explanations go online. |
+| **Cross-platform** | A modern interface built with Tauri, available on macOS, Windows 10 and 11, and Linux. |
 
 ## Download
 [You can download the latest release here.](https://github.com/provrb/obdium/releases)
@@ -106,7 +118,9 @@ For a full user manual, view the docs [here.](https://provrb.github.io/obdium/)
 ### Understanding each feature
 
 - OBD data will be recorded in the **OBD Dashboard**
-- View diagnostic trouble codes in the **DTC** panel.
+- Scan for, read, clear and export trouble codes in the **Trouble Codes** panel.
+  - Click a code to open it. Stored codes show the freeze frame the car saved with them.
+  - **Export** saves a text report (or JSON, picked in the save dialog).
 - View graphs for live data in the **Graphs** panel.
   - Click a reading in the list to graph it, and click it again to close its graph. Up to four graphs can be open at once.
   - Drag a reading onto a graph to replace what it shows.
@@ -133,15 +147,24 @@ Agents can read the connection status, vehicle info, trouble codes, readiness te
 
 The server only accepts connections from your own computer.
 
-### Explaining trouble codes
-Open a code on the **Trouble Codes** panel to see what its status means and which system it belongs to. Manufacturer-specific codes are flagged, since their meaning depends on the make.
+### Reading trouble codes
+1. Connect to a vehicle (or use **Demo mode**) and open the **Trouble Codes** panel
+2. Click **Scan**. OBDium reads stored, pending and permanent codes from every module that answers
+3. Click a code to open it:
+   - What its status means, which system it belongs to, and whether it's a manufacturer-specific code (their meaning depends on the make)
+   - For a stored code, **When this code was set**: the freeze frame the car saved at that moment, such as engine speed, vehicle speed, coolant temperature, fuel trims and battery voltage. Useful for repeating the conditions on a test drive
+4. Click the copy icon beside a code to copy it, the filters on the right to show only one status, and **Export** to save a report
+5. Hold **Clear** to clear the codes. Permanent codes stay until the car re-tests and passes
 
-Press **Explain** for what it means on *your* car, whether it's safe to drive, the most likely causes and what to check first. Pick the AI under **Settings → Code Explanations** (or right there the first time):
+### Explaining trouble codes
+Explanations are optional. Turn on **Settings → Hide AI features** to remove them, their settings and the Agent panel entirely.
+
+Press **Explain** on an open code for what it means on *your* car, whether it's safe to drive, the most likely causes and what to check first. The explanation appears as it's written. Pick the AI under **Settings → Code Explanations**, or in the popup that opens the first time:
 
 - **An API with your own key:** Claude, OpenAI or Gemini. The key is stored in your system keychain, and each explanation costs a few cents on that account.
-- **An agent app you already have:** Claude Code or Codex, installed and signed in. OBDium runs it in the background with your existing sign-in, in an empty temporary folder: Claude Code with all of its tools switched off, Codex in its read-only sandbox.
+- **An agent app you already have:** Claude Code or Codex. OBDium runs it in the background with your existing sign-in, in an empty temporary folder: Claude Code with all of its tools switched off, Codex in its read-only sandbox. If Claude Code isn't signed in, **Sign in and explain** opens its sign-in page in your browser and explains the code once you're done.
 
-OBDium sends the codes and your car's year, make, model, engine and transmission, never the VIN. Explanations are saved per vehicle, so opening a code again doesn't ask again.
+OBDium sends the codes and your car's year, make, model, engine and transmission, never the VIN. Explanations are saved per vehicle, so opening a code again doesn't ask again, and they're included in exported reports.
 
 Agents connected over MCP can explain codes too: the `explain_code` prompt (`/mcp__obdium__explain_code P0300` in Claude Code) gives the agent the same context, and its answer appears on the Trouble Codes panel through the `show_code_explanation` tool.
 
@@ -159,7 +182,7 @@ To replay already recorded requests simply:
 4. Select "DEMO MODE" under the serial port dropdown
 5. Click 'Connect'
 
-Data will start popping up and simulate a real vehicle.
+Data will start popping up and simulate a real vehicle. The included file also has trouble codes and a freeze frame, so you can try the **Trouble Codes** panel without a car. Clearing codes has no effect in demo mode, since the recordings don't change.
 
 ## Build from Source
 Instructions on how to download the source code and build the application manually. 

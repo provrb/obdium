@@ -34,40 +34,6 @@
   </head>
 
   <body>
-    <div
-      class="freeze-frame-status"
-      id="freeze-frame-status"
-      style="display: none"
-    >
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        width="24"
-        height="17"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        <path d="M14 21h1" />
-        <path d="M14 3h1" />
-        <path d="M19 3a2 2 0 0 1 2 2" />
-        <path d="M21 14v1" />
-        <path d="M21 19a2 2 0 0 1-2 2" />
-        <path d="M21 9v1" />
-        <path d="M3 14v1" />
-        <path d="M3 9v1" />
-        <path d="M5 21a2 2 0 0 1-2-2" />
-        <path d="M5 3a2 2 0 0 0-2 2" />
-        <path d="M7 12h10" />
-        <path d="M7 16h6" />
-        <path d="M7 8h8" />
-        <path d="M9 21h1" />
-        <path d="M9 3h1" />
-      </svg>
-      <label>FREEZE FRAME ACTIVE | READING FROM FREEZE FRAME</label>
-    </div>
     <div class="demo-status" id="demo-status" style="display: none">
       <label>DEMO MODE ACTIVE | READING FAKE DATA</label>
     </div>
@@ -514,6 +480,12 @@
         </div>
 
         <div class="pid-toolbar dtc-toolbar">
+          <button class="btn" id="dtc-scan-button">SCAN</button>
+          <button class="btn dtc-hold" id="dtc-clear-button" title="Hold to clear codes">
+            <span>CLEAR</span>
+            <div class="btn-hold-fill" id="btn-hold-fill"></div>
+          </button>
+          <button class="btn" id="dtc-log-file">EXPORT</button>
           <div class="pid-filters" id="dtc-filters">
             <button class="pid-filter active" data-filter="all">
               ALL <span class="pid-filter-count" data-count="all">0</span>
@@ -529,12 +501,6 @@
               <span class="pid-filter-count" data-count="PERMANENT">0</span>
             </button>
           </div>
-          <button class="btn" id="dtc-scan-button">SCAN</button>
-          <button class="btn dtc-hold" id="dtc-clear-button" title="Hold to clear codes">
-            <span>CLEAR</span>
-            <div class="btn-hold-fill" id="btn-hold-fill"></div>
-          </button>
-          <button class="btn" id="dtc-log-file">EXPORT</button>
         </div>
 
         <div class="dtc-empty" id="dtc-empty">
@@ -552,6 +518,7 @@
         </div>
 
         <div class="pid-toolbar">
+          <button class="btn" id="pid-add">ADD PID</button>
           <div class="pid-filters">
             <button class="pid-filter active" data-filter="all">
               ALL<span class="pid-filter-count">0</span>
@@ -566,7 +533,6 @@
               CUSTOM<span class="pid-filter-count">0</span>
             </button>
           </div>
-          <button class="btn" id="pid-add">ADD PID</button>
         </div>
 
         <form class="pid-form" id="pid-form" style="display: none">
@@ -900,13 +866,6 @@
             </label>
             <label class="switch">
               <label class="settings-label" style="margin-left: 52px"
-                >READ FROM FREEZE FRAME</label
-              >
-              <input type="checkbox" id="use-freeze-frame" />
-              <span class="slider"></span>
-            </label>
-            <label class="switch">
-              <label class="settings-label" style="margin-left: 52px"
                 >AUTO. CONNECT ON STARTUP</label
               >
               <input type="checkbox" id="auto-connect" />
@@ -928,6 +887,13 @@
                 >DELETE LOGS ON EXIT APP</label
               >
               <input type="checkbox" id="del-logs" />
+              <span class="slider"></span>
+            </label>
+            <label class="switch" title="Hides code explanations and the Agent (MCP) screen">
+              <label class="settings-label" style="margin-left: 52px"
+                >HIDE AI FEATURES</label
+              >
+              <input type="checkbox" id="hide-ai" />
               <span class="slider"></span>
             </label>
           </div>
@@ -1024,7 +990,7 @@
           </div>
         </div>
 
-        <div class="screen-label" style="margin-top: 14px">CODE EXPLANATIONS</div>
+        <div class="screen-label ai-settings-label" style="margin-top: 14px">CODE EXPLANATIONS</div>
         <div class="ai-settings">
           <div class="ai-settings-text">
             Pick the AI that writes code explanations on the Trouble Codes
@@ -1032,13 +998,7 @@
             engine and transmission, never the VIN.
           </div>
           <div class="ai-key-row">
-            <select id="ai-provider" class="ai-select">
-              <option value="claude">Claude (API key)</option>
-              <option value="openai">OpenAI (API key)</option>
-              <option value="gemini">Gemini (API key)</option>
-              <option value="claude-code">Claude Code (installed app)</option>
-              <option value="codex">Codex (installed app)</option>
-            </select>
+            <div id="ai-provider"></div>
           </div>
           <div class="ai-key-row" id="ai-key-fields">
             <input

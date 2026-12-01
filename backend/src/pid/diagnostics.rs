@@ -5,7 +5,7 @@ use std::{default, fmt};
 use crate::{
     engine::EngineType,
     scalar::{Scalar, Unit},
-    Command, Error, CODE_DESC_DB_PATH, OBD,
+    Command, Error, Response, CODE_DESC_DB_PATH, OBD,
 };
 
 #[derive(Debug)]
@@ -231,7 +231,165 @@ impl Test {
     }
 }
 
+/// One reading in a freeze frame, ready to show: e.g. "Engine speed",
+/// "2150 RPM".
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct FreezeFrameReading {
+    pub name: &'static str,
+    pub value: String,
+}
+
+/// The snapshot the engine computer saved when a code was set (service 02,
+/// frame 0): the conditions at the moment of the fault.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct FreezeFrame {
+    /// The code that caused the snapshot, e.g. "P0301"
+    pub code: String,
+    pub readings: Vec<FreezeFrameReading>,
+}
+
+/// What a freeze frame reading's bytes mean.
+enum Reading {
+    /// value = f(A, B), in `unit`, shown with `decimals`
+    Number(fn(f32, f32) -> f32, Unit, usize),
+    /// Fuel system status (PID 03): open or closed loop
+    FuelSystem,
+}
+
+/// The readings shown from a freeze frame, in the order shown. Formulas per
+/// SAE J1979 (the same as for live data, service 01).
+const FREEZE_FRAME_PIDS: [(u8, &str, Reading); 19] = [
+    (0x0C, "Engine speed", Reading::Number(|a, b| (256.0 * a + b) / 4.0, Unit::RPM, 0)),
+    (0x0D, "Vehicle speed", Reading::Number(|a, _| a, Unit::KilometersPerHour, 0)),
+    (0x04, "Engine load", Reading::Number(|a, _| a * 100.0 / 255.0, Unit::Percent, 0)),
+    (0x05, "Coolant temperature", Reading::Number(|a, _| a - 40.0, Unit::Celsius, 0)),
+    (0x03, "Fuel system", Reading::FuelSystem),
+    (0x06, "Short-term fuel trim, bank 1", Reading::Number(|a, _| (a - 128.0) * 100.0 / 128.0, Unit::Percent, 1)),
+    (0x07, "Long-term fuel trim, bank 1", Reading::Number(|a, _| (a - 128.0) * 100.0 / 128.0, Unit::Percent, 1)),
+    (0x08, "Short-term fuel trim, bank 2", Reading::Number(|a, _| (a - 128.0) * 100.0 / 128.0, Unit::Percent, 1)),
+    (0x09, "Long-term fuel trim, bank 2", Reading::Number(|a, _| (a - 128.0) * 100.0 / 128.0, Unit::Percent, 1)),
+    (0x11, "Throttle position", Reading::Number(|a, _| a * 100.0 / 255.0, Unit::Percent, 0)),
+    (0x0B, "Intake manifold pressure", Reading::Number(|a, _| a, Unit::KiloPascal, 0)),
+    (0x10, "Air flow rate", Reading::Number(|a, b| (256.0 * a + b) / 100.0, Unit::GramsPerSecond, 1)),
+    (0x0F, "Intake air temperature", Reading::Number(|a, _| a - 40.0, Unit::Celsius, 0)),
+    (0x0E, "Timing advance", Reading::Number(|a, _| a / 2.0 - 64.0, Unit::Degrees, 1)),
+    (0x1F, "Time since engine start", Reading::Number(|a, b| 256.0 * a + b, Unit::Seconds, 0)),
+    (0x2F, "Fuel level", Reading::Number(|a, _| a * 100.0 / 255.0, Unit::Percent, 0)),
+    (0x46, "Outside air temperature", Reading::Number(|a, _| a - 40.0, Unit::Celsius, 0)),
+    (0x33, "Barometric pressure", Reading::Number(|a, _| a, Unit::KiloPascal, 0)),
+    (0x42, "Battery voltage", Reading::Number(|a, b| (256.0 * a + b) / 1000.0, Unit::Volts, 1)),
+];
+
+/// A freeze frame value as shown: "2150 RPM", "+7.8%", "21 min 24 s".
+fn format_reading(name: &str, scalar: &Scalar, decimals: usize) -> String {
+    // Fuel trims are read as "adding" or "taking away" fuel; show the sign.
+    if name.contains("fuel trim") {
+        return format!("{:+.*}%", decimals, scalar.value);
+    }
+    if scalar.unit == Unit::Seconds && scalar.value >= 60.0 {
+        let seconds = scalar.value as u32;
+        return match seconds / 3600 {
+            0 => format!("{} min {} s", seconds / 60, seconds % 60),
+            hours => format!("{hours} h {} min", seconds % 3600 / 60),
+        };
+    }
+    match scalar.unit {
+        Unit::Percent | Unit::Degrees | Unit::Celsius | Unit::Fahrenheit => {
+            format!("{:.*}{}", decimals, scalar.value, scalar.unit.as_str())
+        }
+        unit => format!("{:.*} {}", decimals, scalar.value, unit.as_str()),
+    }
+}
+
+/// Fuel system status (PID 03, byte A) in plain words.
+fn fuel_system_status(a: u8) -> Option<&'static str> {
+    Some(match a {
+        0x01 => "Open loop (engine still warming up)",
+        0x02 => "Closed loop (normal)",
+        0x04 => "Open loop (load or deceleration)",
+        0x08 => "Open loop (system fault)",
+        0x10 => "Closed loop (sensor fault)",
+        _ => return None,
+    })
+}
+
 impl OBD {
+    /// The freeze frame: the code that caused it and the conditions saved
+    /// with it. `None` when the car has no freeze frame stored.
+    ///
+    /// Asks which service 02 PIDs the car supports first, then reads only
+    /// those of [`FREEZE_FRAME_PIDS`], so a scan stays quick.
+    pub fn get_freeze_frame(&mut self) -> Option<FreezeFrame> {
+        let code = self.get_freeze_frame_dtc().into_iter().next()?;
+        let supported = self.freeze_frame_supported_pids();
+        let preferences = self.unit_preferences;
+
+        let mut readings = Vec::new();
+        for (pid, name, reading) in FREEZE_FRAME_PIDS.iter() {
+            if supported.as_ref().is_some_and(|s| !s.contains(pid)) {
+                continue;
+            }
+            let Some(bytes) = self.freeze_frame_bytes(*pid) else {
+                continue;
+            };
+            let (a, b) = (bytes[0], bytes.get(1).copied().unwrap_or(0));
+            let value = match reading {
+                Reading::FuelSystem => fuel_system_status(a).map(str::to_string),
+                Reading::Number(formula, unit, decimals) => {
+                    let scalar = Scalar::new(formula(a as f32, b as f32), *unit, Some(preferences));
+                    Some(format_reading(name, &scalar, *decimals))
+                }
+            };
+            if let Some(value) = value {
+                readings.push(FreezeFrameReading { name, value });
+            }
+        }
+
+        Some(FreezeFrame { code: code.dtc, readings })
+    }
+
+    /// Service 02 PIDs the car supports (frame 0), from the 00/20/40
+    /// bitmaps. `None` when the car doesn't say, so every PID is tried.
+    fn freeze_frame_supported_pids(&mut self) -> Option<Vec<u8>> {
+        let mut supported = Vec::new();
+        let mut base = 0x00u8;
+        loop {
+            let bytes = self.freeze_frame_bytes(base)?;
+            if bytes.len() < 4 {
+                return (base > 0).then_some(supported);
+            }
+            let bits = u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+            for i in 0..32u8 {
+                if bits & (1 << (31 - i)) != 0 {
+                    supported.push(base + i + 1);
+                }
+            }
+            // The last bit says whether the next range is supported.
+            let next = base.wrapping_add(0x20);
+            if base >= 0x40 || !supported.contains(&next) {
+                return Some(supported);
+            }
+            base = next;
+        }
+    }
+
+    /// The data bytes of a service 02 reply for `pid`, frame 0: the reply
+    /// is `42 <pid> <frame> <data...>`.
+    fn freeze_frame_bytes(&mut self, pid: u8) -> Option<Vec<u8>> {
+        let raw = self.request_raw(&format!("02{pid:02X}00"));
+        reassemble_iso_tp(&raw).into_iter().find_map(|(_, payload, framing)| {
+            // Header-less single frames keep their length byte in front.
+            let payload = match (framing, payload.first()) {
+                (Framing::Bare, Some(len)) if *len as usize == payload.len() - 1 => &payload[1..],
+                _ => &payload[..],
+            };
+            match payload {
+                [0x42, p, _frame, data @ ..] if *p == pid && !data.is_empty() => Some(data.to_vec()),
+                _ => None,
+            }
+        })
+    }
+
     /// Get the DTC that caused the freeze frame.
     pub fn get_freeze_frame_dtc(&mut self) -> Vec<TroubleCode> {
         // Reply payload: 42 02 <frame no.> <A> <B>
@@ -263,12 +421,28 @@ impl OBD {
 
     /// Sends a request and returns the adapter's raw reply text (up to the
     /// `>` prompt), or an empty string on failure.
+    ///
+    /// In demo mode the reply comes from the recorded requests file, and
+    /// while recording it is saved there, like every other request.
     fn request_raw(&mut self, request: &str) -> String {
-        if let Err(err) = self.send_command(&mut Command::new_arb(request)) {
+        let mut command = Command::new_arb(request);
+        if self.replay_requests {
+            return self
+                .get_recorded_response(&command)
+                .raw_response
+                .unwrap_or_default();
+        }
+
+        if let Err(err) = self.send_command(&mut command) {
             println!("when requesting {request}: {err}");
             return String::new();
         }
-        self.read_until(b'>').unwrap_or_default()
+        let raw = self.read_until(b'>').unwrap_or_default();
+
+        if self.record_requests {
+            self.save_request(&command, &Response::new(raw.clone(), raw.clone()));
+        }
+        raw
     }
 
     pub fn clear_trouble_codes(&mut self) -> Result<(), Error> {
