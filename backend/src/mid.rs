@@ -67,7 +67,7 @@ fn decode_monitor_records(
         [0x46, records @ ..] => records,
         _ => return Err(Mode06ParseError::UnexpectedService(ecu)),
     };
-    if records.is_empty() || records.len() % 9 != 0 {
+    if records.is_empty() || !records.len().is_multiple_of(9) {
         return Err(Mode06ParseError::InvalidLength(ecu));
     }
 
