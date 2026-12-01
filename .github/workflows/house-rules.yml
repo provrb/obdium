@@ -25,5 +25,7 @@ jobs:
           persist-credentials: false
       - name: Test checker
         run: python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
+      - name: Test stacked branch ancestry helper
+        run: bash scripts/tests/test-stacked-base.sh
       - name: Validate repository governance
         run: python3 scripts/check_house_rules.py
