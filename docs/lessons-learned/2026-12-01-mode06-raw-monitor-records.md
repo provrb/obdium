@@ -8,3 +8,10 @@ Layout cross-checked against [obd-diag protocol documentation](https://phprell.g
 - Six new regressions test parser integration, raw data, repeated identifiers, multiple ECUs, truncation, negative responses and support-bitmap separation.
 - Offline CAN decoder only; existing live monitor methods remain explicitly unavailable. Legacy formats, MID discovery, verified unit/scaling table, session ownership, hardware and presentation are pending.
 - No new dependencies, writes or transport changes. Official pinned formatter, Windows/Linux CI/Clippy, compiled RED/GREEN and independent review pending.
+
+## Follow-up — capability pages and initial scaling subset
+
+- Four support-page regression functions were added in 23ef7a55: ECU-specific bitmaps, continuation, final-page boundaries, wrong service/page, short data and negative response.
+- Initial scaling subset: 0A (0.122 mV/bit), 0C (0.01 V/bit), 10 (1 ms/bit unsigned), 16 (0.1 °C/bit minus 40 °C), 24 (counts), 90 (1 ms/bit signed). Values and both limits retain their raw evidence. Facts cross-checked against [GM GMLAN Mode 06 definitions, page 1](https://gsi.ext.gm.com/gmspo/mode6/pdf/GM%20CAN%20mode%20%2406%20data%20final_dm.pdf#page=1) and [obd2-rs UAS documentation](https://docs.rs/obd2-rs/latest/src/obd2_rs/units.rs.html). No third-party code or catalogue imported. This subset is not a full SAE J1979-DA table.
+- Numerical relation is explicitly not pass/fail: it cannot establish applicable limits, monitor completion, or an active session. Unknown or not-yet-implemented scales return None. Inverted limits are reported separately. Five added regression functions cover units, offsets, signedness of all three words, inclusive bounds, unimplemented scales and parser-to-scaling evidence. Total 15 new test functions in this PR.
+- Still offline only; sequential discovery, verified complete scaling table, monitor-specific completion/limit semantics, live I/O, Slint, and physical validation remain pending. New exact-head CI and review pending.

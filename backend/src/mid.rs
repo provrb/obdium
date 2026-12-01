@@ -17,6 +17,82 @@ pub struct RawMonitorResult {
     pub max_raw: u16,
 }
 
+/// Units for the initial, explicitly verified subset of UASIDs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MonitorUnit {
+    Count,
+    Millivolt,
+    Volt,
+    Millisecond,
+    Celsius,
+}
+
+/// Numerical relation only: not a monitor pass/fail or completion status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MonitorLimitRelation {
+    Below,
+    Within,
+    Above,
+    InvertedLimits,
+}
+
+/// Scaled fields together with their complete original evidence.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScaledMonitorResult {
+    pub raw: RawMonitorResult,
+    pub unit: MonitorUnit,
+    pub value: f64,
+    pub min: f64,
+    pub max: f64,
+    pub numerical_relation: MonitorLimitRelation,
+}
+
+impl RawMonitorResult {
+    /// Interpret only the documented initial subset of J1979 CAN scaling IDs.
+    /// None means not implemented, not an invalid or failed monitor.
+    /// Limits are compared numerically, without assuming that a test ran or
+    /// that its limit words are applicable to this specific MID/TID.
+    pub fn scale(self) -> Option<ScaledMonitorResult> {
+        let (unit, factor, offset, signed) = match self.scaling_id {
+            0x0A => (MonitorUnit::Millivolt, 0.122, 0.0, false),
+            0x0C => (MonitorUnit::Volt, 0.01, 0.0, false),
+            0x10 => (MonitorUnit::Millisecond, 1.0, 0.0, false),
+            0x16 => (MonitorUnit::Celsius, 0.1, -40.0, false),
+            0x24 => (MonitorUnit::Count, 1.0, 0.0, false),
+            0x90 => (MonitorUnit::Millisecond, 1.0, 0.0, true),
+            _ => return None,
+        };
+        let integer = |raw: u16| {
+            if signed {
+                i32::from(i16::from_be_bytes(raw.to_be_bytes()))
+            } else {
+                i32::from(raw)
+            }
+        };
+        let value = integer(self.value_raw);
+        let min = integer(self.min_raw);
+        let max = integer(self.max_raw);
+        let numerical_relation = if min > max {
+            MonitorLimitRelation::InvertedLimits
+        } else if value < min {
+            MonitorLimitRelation::Below
+        } else if value > max {
+            MonitorLimitRelation::Above
+        } else {
+            MonitorLimitRelation::Within
+        };
+        let convert = |raw| f64::from(raw) * factor + offset;
+        Some(ScaledMonitorResult {
+            raw: self,
+            unit,
+            value: convert(value),
+            min: convert(min),
+            max: convert(max),
+            numerical_relation,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum Mode06ParseError {
     #[error("ISO-TP monitor response: {0}")]
@@ -420,7 +496,7 @@ mod tests {
     }
 
     #[test]
-    fn repeated_tid_and_unknown_scale_are_preserved() {
+    fn repeated_tid_and_uninterpreted_scale_are_preserved() {
         let raw = concat!(
             "7E8 10 13 46 21 80 FE FF FF\r",
             "7E8 21 80 00 7F FF 21 80 FD\r",
@@ -568,5 +644,90 @@ mod tests {
                 code: 0x11,
             })
         );
+    }
+
+    fn raw_monitor(id: u8, value: u16, min: u16, max: u16) -> RawMonitorResult {
+        RawMonitorResult {
+            ecu: ECU_A,
+            mid: 0x21,
+            tid: 0x80,
+            scaling_id: id,
+            value_raw: value,
+            min_raw: min,
+            max_raw: max,
+        }
+    }
+
+    #[test]
+    fn scaling_preserves_units_offsets_and_raw_evidence() {
+        for (id, unit, expected) in [
+            (0x0A, MonitorUnit::Millivolt, 12.2),
+            (0x0C, MonitorUnit::Volt, 1.0),
+            (0x10, MonitorUnit::Millisecond, 100.0),
+            (0x16, MonitorUnit::Celsius, -30.0),
+            (0x24, MonitorUnit::Count, 100.0),
+            (0x90, MonitorUnit::Millisecond, 100.0),
+        ] {
+            let raw = raw_monitor(id, 100, 0, 200);
+            let scaled = raw.scale().unwrap();
+            assert_eq!(scaled.raw, raw);
+            assert_eq!(scaled.unit, unit);
+            assert!((scaled.value - expected).abs() < 0.000001);
+            assert_eq!(scaled.numerical_relation, MonitorLimitRelation::Within);
+        }
+    }
+
+    #[test]
+    fn signed_milliseconds_decode_all_three_words_before_comparison() {
+        let scaled = raw_monitor(0x90, 0xFFFF, 0x8000, 0x7FFF)
+            .scale()
+            .unwrap();
+        assert_eq!(scaled.value, -1.0);
+        assert_eq!(scaled.min, -32768.0);
+        assert_eq!(scaled.max, 32767.0);
+        assert_eq!(scaled.numerical_relation, MonitorLimitRelation::Within);
+        let unsigned = raw_monitor(0x10, 0xFFFF, 0, 0xFFFF).scale().unwrap();
+        assert_eq!(unsigned.value, 65535.0);
+        assert_eq!(unsigned.numerical_relation, MonitorLimitRelation::Within);
+    }
+
+    #[test]
+    fn numerical_relation_includes_boundaries_and_rejects_inverted_limits() {
+        use MonitorLimitRelation::*;
+        for (value, min, max, expected) in [
+            (9, 10, 20, Below),
+            (10, 10, 20, Within),
+            (20, 10, 20, Within),
+            (21, 10, 20, Above),
+            (0, 0, 0, Within),
+            (15, 20, 10, InvertedLimits),
+        ] {
+            let scaled = raw_monitor(0x24, value, min, max).scale().unwrap();
+            assert_eq!(scaled.numerical_relation, expected);
+        }
+        let scaled = raw_monitor(0x90, 0, 1, 0xFFFF).scale().unwrap();
+        assert_eq!(scaled.numerical_relation, InvertedLimits);
+    }
+
+    #[test]
+    fn unimplemented_scaling_never_invents_physical_values() {
+        for id in [0x00, 0xFE, 0xFD, 0xFF] {
+            let raw = raw_monitor(id, 0xFFFF, 0, 0xFFFF);
+            assert!(raw.scale().is_none());
+            assert_eq!(raw.value_raw, 0xFFFF);
+        }
+    }
+
+    #[test]
+    fn reassembled_monitor_can_be_scaled_without_losing_source() {
+        let raw = parse_can_monitor_results(MONITOR, 0x21).unwrap()[0];
+        let scaled = raw.scale().unwrap();
+        assert_eq!(scaled.raw.ecu, ECU_A);
+        assert_eq!(scaled.raw.mid, 0x21);
+        assert_eq!(scaled.raw.tid, 0x80);
+        assert_eq!(scaled.unit, MonitorUnit::Count);
+        assert_eq!(scaled.value, 100.0);
+        assert_eq!(scaled.min, 0.0);
+        assert_eq!(scaled.max, 200.0);
     }
 }
