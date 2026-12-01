@@ -222,7 +222,9 @@ mod tests {
 
     #[test]
     fn calibration_evidence_matches_ecu_not_response_order() {
-        let calid_b = CALID_A.replace("7E8", "7E9").replace("41 42 43", "58 59 5A");
+        let calid_b = CALID_A
+            .replace("7E8", "7E9")
+            .replace("41 42 43", "58 59 5A");
         let ids = format!("{calid_b}\r{CALID_A}");
         let cvns = format!("{CVN_A}\r{CVN_B}");
         let result = compare_can_calibration_evidence(&ids, &cvns).unwrap();
