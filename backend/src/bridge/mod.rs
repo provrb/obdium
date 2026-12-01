@@ -120,6 +120,9 @@ struct VehicleInfoExtended {
 #[serde(rename_all = "camelCase")]
 struct ConnectionStatus {
     connected: bool,
+    /// The adapter can stay connected while the car stops answering
+    /// (ignition turned off). Only meaningful when `connected` is true.
+    vehicle_responding: bool,
     message: String,
     serial_port: String,
     baud_rate: u32,

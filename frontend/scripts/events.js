@@ -125,23 +125,47 @@ listen("vehicle-details", (event) => {
   ).toUpperCase();
 });
 
+// The USB adapter can stay connected while the car stops answering
+// (ignition off). Show that instead of claiming a working connection.
+function showVehicleState(payload, notify) {
+  const status = document.getElementById("connection-details");
+  const port = (payload.serialPort || "").toUpperCase();
+
+  if (payload.vehicleResponding === false) {
+    connectionLabel.textContent = "ELM327 CONNECTED · VEHICLE NOT RESPONDING";
+    status.textContent =
+      "ADAPTER CONNECTED THROUGH " +
+      port +
+      ", BUT THE VEHICLE IS NOT RESPONDING. IS THE IGNITION ON?";
+    connectionIcon.src = "/assets/icons/connected.png";
+    connectionIcon.classList.add("vehicle-quiet");
+    if (notify) addNotification("VEHICLE NOT RESPONDING", payload.message);
+  } else {
+    connectionLabel.textContent = "ELM327 CONNECTED VIA " + port;
+    status.textContent = "CONNECTED THROUGH SERIAL PORT " + port;
+    connectionIcon.src = "/assets/icons/connected.png";
+    connectionIcon.classList.remove("vehicle-quiet");
+    if (notify) addNotification("VEHICLE RESPONDING", payload.message);
+  }
+}
+
 listen("connection-status", async (event) => {
   const protocolDropdown = document.getElementById("protocol-menu");
   const protocolSelected = document.getElementById("protocol-selected");
   const status = document.getElementById("connection-details");
 
   if (event.payload.connected) {
-    if (window.connected) return;
+    if (window.connected) {
+      // Already connected: this is the vehicle starting or stopping to answer.
+      showVehicleState(event.payload, true);
+      return;
+    }
 
     const serialPort = event.payload.serialPort;
     const baudRate = event.payload.baudRate;
     const protocol = event.payload.protocol;
 
-    connectionLabel.textContent =
-      "ELM327 CONNECTED VIA " + serialPort.toUpperCase();
-    status.textContent =
-      "CONNECTED THROUGH SERIAL PORT " + serialPort.toUpperCase();
-    connectionIcon.src = "/assets/icons/connected.png";
+    showVehicleState(event.payload, false);
     window.connected = true;
 
     // Features only accessible in real mode
@@ -207,6 +231,7 @@ listen("connection-status", async (event) => {
     connectionLabel.textContent = "ELM327 NOT CONNECTED";
     status.textContent = "NO CONNECTION ESTABLISHED";
     connectionIcon.src = "/assets/icons/not-connected.png";
+    connectionIcon.classList.remove("vehicle-quiet");
     window.connected = false;
     recordResponses.disabled = true;
     replayResponses.disabled = true;

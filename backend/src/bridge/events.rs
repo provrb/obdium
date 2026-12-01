@@ -310,9 +310,10 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
             let window_arc_clone = Arc::clone(&window_arc);
             let obd_clone = Arc::clone(&obd);
             spawn(async move {
+                let mut was_responding = true;
                 loop {
                     sleep(Duration::from_secs(1)).await;
-                    let obd = obd_clone.lock().unwrap();
+                    let mut obd = obd_clone.lock().unwrap();
                     if !obd.is_connected() {
                         do_send_connection_status(
                             &window_arc_clone,
@@ -323,6 +324,23 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
                         let mut active = ACTIVE_OBD.lock().unwrap();
                         *active = None;
                         break;
+                    }
+
+                    // The USB adapter stays connected when the ignition is
+                    // turned off, so also watch whether the car answers.
+                    // Skip while another task has paused polling.
+                    if PAUSE_OBD_COUNT.load(Ordering::Relaxed) > 0 {
+                        continue;
+                    }
+                    let responding = obd.check_vehicle_responding(Duration::from_secs(4));
+                    if responding != was_responding {
+                        was_responding = responding;
+                        let message = if responding {
+                            "The vehicle is answering again.".to_string()
+                        } else {
+                            "The adapter is still connected, but the vehicle stopped answering. Turn the ignition on to resume.".to_string()
+                        };
+                        do_send_connection_status(&window_arc_clone, &obd, message, true);
                     }
                 }
             });
@@ -585,6 +603,7 @@ pub fn do_send_connection_status(
     let baud = obd.serial_port_baud_rate().unwrap_or_default();
     let conn_status = ConnectionStatus {
         connected,
+        vehicle_responding: obd.vehicle_responding(),
         message,
         serial_port: port,
         baud_rate: baud,
