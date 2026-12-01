@@ -145,14 +145,12 @@ fn decode_monitor_records(
         [0x46, records @ ..] => records,
         _ => return Err(Mode06ParseError::UnexpectedService(ecu)),
     };
-    if records.is_empty() || !records.len().is_multiple_of(9) {
+    let (records, remainder) = records.as_chunks::<9>();
+    if records.is_empty() || !remainder.is_empty() {
         return Err(Mode06ParseError::InvalidLength(ecu));
     }
 
-    for record in records.chunks_exact(9) {
-        let [mid, tid, scaling_id, a, b, c, d, e, f] = record else {
-            return Err(Mode06ParseError::InvalidLength(ecu));
-        };
+    for [mid, tid, scaling_id, a, b, c, d, e, f] in records {
         if *mid != requested_mid {
             return Err(Mode06ParseError::UnexpectedMid { ecu, actual: *mid });
         }
