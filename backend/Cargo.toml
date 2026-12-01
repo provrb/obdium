@@ -7,7 +7,7 @@ edition = "2021"
 serialport = "4.10.1"
 xz2 = "0.1.7"
 sqlite = { version = "0.37.4", features = ["bundled"] }
-chrono = "0.4.45"
+time = "=0.3.55"
 num_enum = "0.7.6"
 thiserror = "2.0.21"
 regex = "1.13.2"
