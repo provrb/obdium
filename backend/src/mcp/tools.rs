@@ -370,6 +370,7 @@ impl ObdMcp {
             let obd = obd.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             json!({
                 "connected": obd.is_connected(),
+                "vehicle_responding": obd.vehicle_responding(),
                 "serial_port": obd.serial_port_name(),
                 "baud_rate": obd.serial_port_baud_rate(),
                 "protocol_number": obd.get_protocol_number(),

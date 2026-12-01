@@ -263,6 +263,27 @@ pub struct OBD {
     pub(crate) replay_requests: bool,
 
     pub(crate) unit_preferences: UnitPreferences,
+
+    /// When an ECU last answered anything (see `has_vehicle_data`).
+    last_vehicle_reply: Option<std::time::Instant>,
+    /// Whether the vehicle is currently answering, as last decided by
+    /// `check_vehicle_responding`. Starts true: `connect` only succeeds once
+    /// the vehicle has answered.
+    vehicle_responding: bool,
+    last_vehicle_probe: Option<std::time::Instant>,
+}
+
+/// True if an ELM327 reply contains at least one line of vehicle data
+/// (e.g. `7E8 03 41 0C 1A F8` or `41 0C 1A F8`), as opposed to adapter text
+/// like `OK`, `NO DATA`, `CAN ERROR`, `UNABLE TO CONNECT` or `12.3V`.
+pub(crate) fn has_vehicle_data(reply: &str) -> bool {
+    reply.replace("SEARCHING...", "").split(['\r', '\n']).any(|line| {
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        tokens.len() >= 3
+            && tokens.iter().all(|t| {
+                (t.len() == 2 || t.len() == 3) && t.chars().all(|c| c.is_ascii_hexdigit())
+            })
+    })
 }
 
 impl OBD {
@@ -278,6 +299,7 @@ impl OBD {
     pub fn new() -> Self {
         Self {
             requests_path: "./data/requests.json".to_string(),
+            vehicle_responding: true,
             ..Default::default()
         }
     }
@@ -370,6 +392,37 @@ impl OBD {
         Err(Error::VehicleNotResponding(format!(
             "adapter replied '{reply}', voltage {voltage}: {hint}"
         )))
+    }
+
+    /// Whether the vehicle was answering at the last check. The adapter can
+    /// stay connected over USB after the ignition is turned off; this is how
+    /// the app tells the two apart.
+    pub fn vehicle_responding(&self) -> bool {
+        self.vehicle_responding
+    }
+
+    /// Re-checks whether the vehicle is answering and returns the result.
+    ///
+    /// Cheap when live data is flowing: any ECU reply in the last
+    /// `quiet_after` counts. Otherwise sends `0100` (supported by every
+    /// OBD-II vehicle), at most once per `quiet_after`, so a car that was
+    /// turned off is noticed, and one turned back on is picked up again.
+    pub fn check_vehicle_responding(&mut self, quiet_after: Duration) -> bool {
+        if self.replay_requests {
+            return true;
+        }
+
+        let recent = |t: Option<std::time::Instant>| t.is_some_and(|t| t.elapsed() < quiet_after);
+        if recent(self.last_vehicle_reply) {
+            self.vehicle_responding = true;
+        } else if !recent(self.last_vehicle_probe) {
+            self.last_vehicle_probe = Some(std::time::Instant::now());
+            let answered = self.send_command(&mut Command::new_pid(b"0100")).is_ok()
+                && self.read_until(b'>').is_ok_and(|reply| has_vehicle_data(&reply));
+            self.vehicle_responding = answered;
+        }
+
+        self.vehicle_responding
     }
 
     pub fn disconnect(&mut self) {
@@ -884,6 +937,10 @@ impl OBD {
             }
         }
 
+        if has_vehicle_data(&response) {
+            self.last_vehicle_reply = Some(std::time::Instant::now());
+        }
+
         if response.contains("UNABLE TO CONNECT") {
             println!("unable to connect");
             Err(Error::NoConnection)
@@ -1316,5 +1373,29 @@ mod probe_reply_tests {
         assert!(reply.is_empty());
         assert!(started.elapsed() < Duration::from_secs(2));
         assert!(!is_elm_reply(&reply));
+    }
+}
+
+#[cfg(test)]
+mod vehicle_reply_tests {
+    use super::has_vehicle_data;
+
+    #[test]
+    fn recognises_vehicle_data() {
+        assert!(has_vehicle_data("7E8 04 41 0C 1A F8 \r\r"));
+        assert!(has_vehicle_data("SEARCHING...\r7E9 06 41 00 98 18 80 13 \r7E8 06 41 00 BE 3F A8 13 \r"));
+        assert!(has_vehicle_data("41 0C 1A F8\r"));
+        assert!(has_vehicle_data("7E8 03 7F 22 31\r")); // negative reply still means the ECU is awake
+    }
+
+    #[test]
+    fn adapter_text_is_not_vehicle_data() {
+        for reply in [
+            "", "OK\r", "NO DATA\r", "CAN ERROR\r", "SEARCHING...\rUNABLE TO CONNECT\r",
+            "12.3V\r", "ELM327 v1.5\r", "AUTO, ISO 15765-4 (CAN 11/500)\r", "A6\r", "STOPPED\r",
+            "BUS INIT: ...ERROR\r", "?\r",
+        ] {
+            assert!(!has_vehicle_data(reply), "{reply:?}");
+        }
     }
 }

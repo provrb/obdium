@@ -140,6 +140,11 @@
   object-fit: contain;
 }
 
+/* Adapter connected, vehicle not answering: tint the green icon amber */
+#connection-icon.vehicle-quiet {
+  filter: hue-rotate(-75deg) saturate(1.6);
+}
+
 #edit {
   display: flex;
   flex-direction: column;
