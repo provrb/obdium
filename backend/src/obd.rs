@@ -591,7 +591,8 @@ impl OBD {
 
             let raw = response.raw_response.as_deref().unwrap_or_default();
             if command.get_at() == b"ATZ" {
-                let identity = reset_identification(raw).ok_or(Error::InvalidResetIdentification)?;
+                let identity =
+                    reset_identification(raw).ok_or(Error::InvalidResetIdentification)?;
                 self.elm_version = Some(identity.to_owned());
             } else if validate_selection_ack(raw).is_err() {
                 return Err(Error::InitFailedNoOKReceived);
@@ -1759,7 +1760,10 @@ mod serial_prompt_tests {
             ("ELM327 v1.5\r", "ELM327 v1.5"),
             ("\rATZ\r\nELM327 v1.3a\r\n", "ELM327 v1.3a"),
             ("\0\0\0\0\r\rELM327 v1.4b\r", "ELM327 v1.4b"),
-            ("ELM327/ELM-USB v1.0 (c) SECONS Ltd.\r", "ELM327/ELM-USB v1.0 (c) SECONS Ltd."),
+            (
+                "ELM327/ELM-USB v1.0 (c) SECONS Ltd.\r",
+                "ELM327/ELM-USB v1.0 (c) SECONS Ltd.",
+            ),
             ("STN2120\r", "STN2120"),
             ("STN1100 v1.2.3\r", "STN1100 v1.2.3"),
         ] {
@@ -1770,10 +1774,22 @@ mod serial_prompt_tests {
     #[test]
     fn reset_identification_rejects_empty_errors_and_mixed_replies() {
         for raw in [
-            "", "\r\n", "?", "ERROR", "NO DATA", "LV RESET", "OK", "ATZ",
-            "ELM327 v", "ELM327 v1..5", "ELM327 v1.5 ERROR", "ERROR ELM327 v1.5",
-            "ELM327 v1.5\rERROR", "ELM327 v1.5\rELM327 v1.5",
-            "ATZ\rATZ\rELM327 v1.5", "STN2120 ERROR",
+            "",
+            "\r\n",
+            "?",
+            "ERROR",
+            "NO DATA",
+            "LV RESET",
+            "OK",
+            "ATZ",
+            "ELM327 v",
+            "ELM327 v1..5",
+            "ELM327 v1.5 ERROR",
+            "ERROR ELM327 v1.5",
+            "ELM327 v1.5\rERROR",
+            "ELM327 v1.5\rELM327 v1.5",
+            "ATZ\rATZ\rELM327 v1.5",
+            "STN2120 ERROR",
         ] {
             assert_eq!(reset_identification(raw), None, "{raw:?}");
         }
@@ -1781,7 +1797,12 @@ mod serial_prompt_tests {
 
     #[test]
     fn invalid_reset_stops_initialization_before_echo_or_protocol_selection() {
-        for reply in [b">".as_slice(), b"?\r>", b"LV RESET\r>", b"ELM327 v1.5\rERROR\r>"] {
+        for reply in [
+            b">".as_slice(),
+            b"?\r>",
+            b"LV RESET\r>",
+            b"ELM327 v1.5\rERROR\r>",
+        ] {
             let (mut obd, state) = fixture_obd(FixtureState {
                 scripted_replies: VecDeque::from([reply.to_vec(), b"OK\r>".to_vec()]),
                 ..Default::default()
