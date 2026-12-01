@@ -23,6 +23,8 @@ pub enum Mode06ParseError {
     Transport(#[from] IsoTpError),
     #[error("MID {0:#04x} is a support-bitmap request, not a monitor test")]
     SupportBitmap(u8),
+    #[error("MID {0:#04x} is not a support-bitmap request")]
+    NotSupportBitmap(u8),
     #[error("Unexpected monitor response service from {0:?}")]
     UnexpectedService(CanId),
     #[error("Negative monitor response from {ecu:?}: {code:#04x}")]
@@ -89,6 +91,71 @@ fn decode_monitor_records(
         });
     }
     Ok(())
+}
+
+/// Detached per-ECU capability evidence, not proof of monitor execution.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MonitorSupportPage {
+    ecu: CanId,
+    base: u8,
+    bitmap: u32,
+}
+
+impl MonitorSupportPage {
+    pub fn ecu(&self) -> CanId {
+        self.ecu
+    }
+
+    pub fn base(&self) -> u8 {
+        self.base
+    }
+
+    pub fn bitmap(&self) -> u32 {
+        self.bitmap
+    }
+
+    /// None means unqueried or a discovery marker, not unsupported.
+    pub fn reports_monitor(&self, mid: u8) -> Option<bool> {
+        let distance = mid.checked_sub(self.base)?;
+        if !(1..32).contains(&distance) {
+            return None;
+        }
+        Some(self.bitmap & (1u32 << (32 - distance)) != 0)
+    }
+
+    /// A reported continuation does not establish support for later monitors.
+    pub fn next_base(&self) -> Option<u8> {
+        self.base.checked_add(0x20).filter(|_| self.bitmap & 1 != 0)
+    }
+}
+
+/// Decode one capability page. The caller must establish the same session
+/// and expected responding ECUs before combining pages or issuing requests.
+pub fn parse_can_monitor_support(
+    raw: &str,
+    base: u8,
+) -> Result<Vec<MonitorSupportPage>, Mode06ParseError> {
+    if base & 0x1F != 0 {
+        return Err(Mode06ParseError::NotSupportBitmap(base));
+    }
+    parse_elm_classic_can_reply(raw)?
+        .iter()
+        .map(|reply| {
+            let ecu = reply.ecu;
+            let (actual, bitmap) = match reply.payload.as_slice() {
+                [0x7F, 0x06, code] => {
+                    return Err(Mode06ParseError::NegativeResponse { ecu, code: *code });
+                }
+                [0x46, actual, a, b, c, d] => (*actual, u32::from_be_bytes([*a, *b, *c, *d])),
+                [0x46, ..] => return Err(Mode06ParseError::InvalidLength(ecu)),
+                _ => return Err(Mode06ParseError::UnexpectedService(ecu)),
+            };
+            if actual != base {
+                return Err(Mode06ParseError::UnexpectedMid { ecu, actual });
+            }
+            Ok(MonitorSupportPage { ecu, base, bitmap })
+        })
+        .collect()
 }
 
 pub enum EvapLeakSize {
@@ -434,5 +501,72 @@ mod tests {
                 Err(Mode06ParseError::SupportBitmap(mid))
             );
         }
+    }
+
+    #[test]
+    fn monitor_support_keeps_ecu_specific_bits_and_continuation() {
+        let raw = "7E8 06 46 00 80 00 00 03\r7E9 06 46 00 00 00 00 00";
+        let pages = parse_can_monitor_support(raw, 0).unwrap();
+        assert_eq!(pages.len(), 2);
+        assert_eq!(pages[0].ecu(), ECU_A);
+        assert_eq!(pages[0].base(), 0);
+        assert_eq!(pages[0].bitmap(), 0x80000003);
+        assert_eq!(pages[0].reports_monitor(1), Some(true));
+        assert_eq!(pages[0].reports_monitor(2), Some(false));
+        assert_eq!(pages[0].reports_monitor(0x1F), Some(true));
+        assert_eq!(pages[0].reports_monitor(0x20), None);
+        assert_eq!(pages[0].reports_monitor(0x21), None);
+        assert_eq!(pages[0].next_base(), Some(0x20));
+        assert_eq!(pages[1].ecu(), ECU_B);
+        assert_eq!(pages[1].reports_monitor(1), Some(false));
+        assert_eq!(pages[1].next_base(), None);
+    }
+
+    #[test]
+    fn monitor_support_does_not_wrap_the_last_page() {
+        let pages = parse_can_monitor_support("7E8 06 46 E0 80 00 00 03", 0xE0).unwrap();
+        let page = pages[0];
+        assert_eq!(page.reports_monitor(0xE1), Some(true));
+        assert_eq!(page.reports_monitor(0xFF), Some(true));
+        assert_eq!(page.reports_monitor(0), None);
+        assert_eq!(page.reports_monitor(0xE0), None);
+        assert_eq!(page.next_base(), None);
+    }
+
+    #[test]
+    fn monitor_support_rejects_wrong_page_and_service() {
+        assert_eq!(
+            parse_can_monitor_support("7E8 06 46 20 80 00 00 00", 0),
+            Err(Mode06ParseError::UnexpectedMid {
+                ecu: ECU_A,
+                actual: 0x20,
+            })
+        );
+        assert_eq!(
+            parse_can_monitor_support("7E8 06 41 00 80 00 00 00", 0),
+            Err(Mode06ParseError::UnexpectedService(ECU_A))
+        );
+        assert_eq!(
+            parse_can_monitor_support("7E8 06 46 21 80 00 00 00", 0x21),
+            Err(Mode06ParseError::NotSupportBitmap(0x21))
+        );
+    }
+
+    #[test]
+    fn monitor_support_rejects_short_or_negative_batch() {
+        let good = "7E8 06 46 00 80 00 00 00";
+        let raw = format!("{good}\r7E9 05 46 00 80 00 00");
+        assert_eq!(
+            parse_can_monitor_support(&raw, 0),
+            Err(Mode06ParseError::InvalidLength(ECU_B))
+        );
+        let raw = format!("{good}\r7E9 03 7F 06 11");
+        assert_eq!(
+            parse_can_monitor_support(&raw, 0),
+            Err(Mode06ParseError::NegativeResponse {
+                ecu: ECU_B,
+                code: 0x11,
+            })
+        );
     }
 }
