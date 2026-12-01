@@ -144,7 +144,7 @@ registerSearch("view-dtcs", {
   placeholder: "SEARCH TROUBLE CODES",
   apply: (text) =>
     filterElements(
-      document.querySelectorAll("#dtc-list .info-row"),
+      document.querySelectorAll("#dtc-list .dtc-row"),
       text,
       (row) => row.textContent,
     ),

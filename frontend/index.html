@@ -14,6 +14,7 @@
     <script type="module" src="scripts/graphs.js"></script>
     <script type="module" src="scripts/pids.js"></script>
     <script type="module" src="scripts/readiness.js"></script>
+    <script type="module" src="scripts/dtcs.js"></script>
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="layout.css" />
     <link rel="stylesheet" href="scrollbar.css" />
@@ -27,6 +28,7 @@
     <link rel="stylesheet" href="components/agent.css" />
     <link rel="stylesheet" href="components/graphs.css" />
     <link rel="stylesheet" href="components/pid-list.css" />
+    <link rel="stylesheet" href="components/dtcs.css" />
 
     <link rel="stylesheet" href="fonts.css" />
   </head>
@@ -507,43 +509,38 @@
 
       <div id="view-dtcs" class="screen" style="display: none">
         <div id="dtc-header" class="screen-label">DIAGNOSTIC TROUBLE CODES</div>
-        <div class="connection-details">VIEW DETAILED DTC CODES, CLEAR CODES, OR EXPORT TO FILE</div>
-        <div class="button-row">
-          <div
-            class="btn"
-            id="dtc-scan-button"
-            style="background-color: #1f1f1f; width: 105px; margin-top: -5px"
-          >
-            SCAN
-          </div>
-          <div
-            class="btn"
-            id="dtc-clear-button"
-            style="
-              background-color: #1f1f1f;
-              width: 105px;
-              margin-top: -5px;
-              position: relative;
-              overflow: hidden;
-            "
-          >
-            <span style="z-index: 5">CLEAR</span>
-            <div class="btn-hold-fill" id="btn-hold-fill"></div>
-          </div>
-          <div
-            class="btn"
-            id="dtc-log-file"
-            style="background-color: #1f1f1f; width: 105px; margin-top: -5px"
-          >
-           EXPORT 
-          </div>
+        <div class="connection-details" id="dtc-summary">
+          SCAN FOR CODES, SEE WHAT THEY MEAN, CLEAR THEM, OR EXPORT TO FILE
         </div>
 
-        <div
-          id="dtc-list"
-          class="info-row-scroll"
-          style="margin-top: 10px"
-        ></div>
+        <div class="pid-toolbar dtc-toolbar">
+          <div class="pid-filters" id="dtc-filters">
+            <button class="pid-filter active" data-filter="all">
+              ALL <span class="pid-filter-count" data-count="all">0</span>
+            </button>
+            <button class="pid-filter" data-filter="STORED">
+              STORED <span class="pid-filter-count" data-count="STORED">0</span>
+            </button>
+            <button class="pid-filter" data-filter="PENDING">
+              PENDING <span class="pid-filter-count" data-count="PENDING">0</span>
+            </button>
+            <button class="pid-filter" data-filter="PERMANENT">
+              PERMANENT
+              <span class="pid-filter-count" data-count="PERMANENT">0</span>
+            </button>
+          </div>
+          <button class="btn" id="dtc-scan-button">SCAN</button>
+          <button class="btn dtc-hold" id="dtc-clear-button" title="Hold to clear codes">
+            <span>CLEAR</span>
+            <div class="btn-hold-fill" id="btn-hold-fill"></div>
+          </button>
+          <button class="btn" id="dtc-log-file">EXPORT</button>
+        </div>
+
+        <div class="dtc-empty" id="dtc-empty">
+          CONNECT TO A VEHICLE AND PRESS SCAN TO READ ITS TROUBLE CODES.
+        </div>
+        <div id="dtc-list" class="dtc-list"></div>
       </div>
 
       <!-- <div id="tests" class="screen" style="display: none"></div> -->
@@ -1025,6 +1022,38 @@
               <li data-value="GallonsPerHour">GAL/H</li>
             </ul>
           </div>
+        </div>
+
+        <div class="screen-label" style="margin-top: 14px">CODE EXPLANATIONS</div>
+        <div class="ai-settings">
+          <div class="ai-settings-text">
+            Pick the AI that writes code explanations on the Trouble Codes
+            screen. OBDium sends it the codes and your car's year, make, model,
+            engine and transmission, never the VIN.
+          </div>
+          <div class="ai-key-row">
+            <select id="ai-provider" class="ai-select">
+              <option value="claude">Claude (API key)</option>
+              <option value="openai">OpenAI (API key)</option>
+              <option value="gemini">Gemini (API key)</option>
+              <option value="claude-code">Claude Code (installed app)</option>
+              <option value="codex">Codex (installed app)</option>
+            </select>
+          </div>
+          <div class="ai-key-row" id="ai-key-fields">
+            <input
+              type="password"
+              id="ai-api-key"
+              class="ai-key-input"
+              placeholder="Paste your API key"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button class="btn" id="ai-key-save">SAVE KEY</button>
+            <button class="btn" id="ai-key-remove" disabled>REMOVE</button>
+            <button class="btn" id="ai-key-get">GET A KEY</button>
+          </div>
+          <div class="ai-key-status" id="ai-key-status"></div>
         </div>
       </div>
     </div>

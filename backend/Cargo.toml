@@ -14,7 +14,7 @@ regex = "1.11.1"
 evalexpr = "12.0.2"
 serde_json = { version = "1.0.140", features = ["preserve_order"] }
 serde = { version = "^1.0.190", features = ["derive"] }
-tokio = { version = "1.45.0", features = ["rt", "rt-multi-thread", "net", "time", "sync", "macros"] }
+tokio = { version = "1.45.0", features = ["rt", "rt-multi-thread", "net", "time", "sync", "macros", "process", "io-util"] }
 rand = "0.9.1"
 once_cell = "1.21.3"
 tauri = { version = "2", features = [] }
@@ -24,6 +24,10 @@ tauri-plugin-dialog = "2"
 rmcp = { version = "3.12.0", features = ["server", "macros", "transport-streamable-http-server"] }
 axum = "0.8"
 tokio-util = "0.7"
+# TLS through `ring` (not reqwest's default aws-lc-rs, which needs CMake to build)
+reqwest = { version = "0.13", default-features = false, features = ["json", "http2", "rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+keyring = { version = "3", features = ["apple-native", "windows-native", "linux-native"] }
 http = "1"
 toml_edit = "0.22"
 schemars = "1.2.3"

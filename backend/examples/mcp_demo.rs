@@ -42,7 +42,13 @@ fn main() -> std::io::Result<()> {
             ),
         }),
         Arc::new(AtomicBool::new(allow_writes)),
-    );
+    )
+    .with_explanations(Arc::new(|shown| {
+        eprintln!(
+            "== explanation for {} from {:?}: {}",
+            shown.code, shown.by, shown.explanation.summary
+        )
+    }));
 
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()

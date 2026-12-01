@@ -1,5 +1,7 @@
 mod cmd;
+pub mod ai_providers;
 pub mod dicts;
+pub mod explain;
 pub mod mcp;
 pub mod mid;
 pub mod obd;

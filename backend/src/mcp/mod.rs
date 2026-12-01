@@ -23,6 +23,9 @@ pub type ObdSource = Arc<dyn Fn() -> Option<Arc<Mutex<OBD>>> + Send + Sync>;
 /// Receives one [`Activity`] when a tool call starts and one when it ends.
 pub type ActivitySink = Arc<dyn Fn(Activity) + Send + Sync>;
 
+/// Receives explanations an agent sends with `show_code_explanation`.
+pub type ExplanationSink = Arc<dyn Fn(crate::explain::ShownExplanation) + Send + Sync>;
+
 /// Everything the MCP server needs from the host application.
 #[derive(Clone)]
 pub struct McpContext {
@@ -31,6 +34,9 @@ pub struct McpContext {
     /// When false, tools that change vehicle state (clearing trouble codes,
     /// raw commands) refuse to run.
     pub allow_writes: Arc<AtomicBool>,
+    /// Where `show_code_explanation` sends its explanation. When `None`, the
+    /// tool says there is nowhere to show it.
+    pub explanations: Option<ExplanationSink>,
 }
 
 impl McpContext {
@@ -39,7 +45,13 @@ impl McpContext {
             obd,
             activity,
             allow_writes,
+            explanations: None,
         }
+    }
+
+    pub fn with_explanations(mut self, sink: ExplanationSink) -> Self {
+        self.explanations = Some(sink);
+        self
     }
 
     pub(crate) fn writes_allowed(&self) -> bool {

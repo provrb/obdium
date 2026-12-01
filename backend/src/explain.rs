@@ -1,0 +1,604 @@
+//! Trouble code explanations.
+//!
+//! Three layers, from cheapest to richest:
+//!
+//! 1. [`offline_explanation`]: what can be read from the code itself (SAE
+//!    J2012 structure) plus what its status means. No network, always there.
+//! 2. The user's own AI agent over MCP: OBDium serves the prompt built by
+//!    [`agent_prompt`] and the agent answers through the
+//!    `show_code_explanation` tool.
+//! 3. An AI service the user picks: an API with their own key, or an agent
+//!    app they have installed (see `crate::ai_providers`).
+//!
+//! Both AI layers share [`ExplanationRequest::context`] and
+//! [`INSTRUCTIONS`], so they see the same, deliberately small context: the
+//! code, its status and offline description, other current codes, and the
+//! decoded vehicle (never the VIN itself).
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::vin::VIN;
+
+// ------------------------------------------------------------------ vehicle
+
+/// The parts of a decoded VIN that matter when explaining a code.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct VehicleContext {
+    pub year: Option<i32>,
+    pub make: Option<String>,
+    pub model: Option<String>,
+    /// e.g. "2.5 L 5-cylinder gasoline"
+    pub engine: Option<String>,
+    /// Manufacturer engine code, when the VIN database has one
+    pub engine_code: Option<String>,
+    pub transmission: Option<String>,
+    pub drive: Option<String>,
+}
+
+fn clean(value: Result<String, impl std::fmt::Debug>) -> Option<String> {
+    value
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty() && !v.eq_ignore_ascii_case("not applicable"))
+}
+
+impl VehicleContext {
+    pub fn from_vin(vin: &VIN) -> Self {
+        let displacement = vin.get_engine_displacement().ok().filter(|d| *d > 0.0);
+        let cylinders = vin.get_cylinder_count().ok().filter(|c| *c > 0);
+        let fuel = clean(vin.get_fuel_type()).map(|f| f.to_lowercase());
+
+        let mut engine = Vec::new();
+        if let Some(d) = displacement {
+            engine.push(format!("{d:.1} L"));
+        }
+        if let Some(c) = cylinders {
+            engine.push(format!("{c}-cylinder"));
+        }
+        if let Some(f) = fuel {
+            engine.push(f);
+        }
+
+        let transmission = match (
+            clean(vin.get_transmission_style()),
+            vin.get_transmission_speeds().ok().filter(|s| *s > 0),
+        ) {
+            (Some(style), Some(speeds)) => Some(format!("{speeds}-speed {style}")),
+            (Some(style), None) => Some(style),
+            (None, Some(speeds)) => Some(format!("{speeds}-speed")),
+            (None, None) => None,
+        };
+
+        Self {
+            year: vin.get_model_year().ok(),
+            make: clean(vin.get_vehicle_make()),
+            model: clean(vin.get_vehicle_model()),
+            engine: (!engine.is_empty()).then(|| engine.join(" ")),
+            engine_code: clean(vin.get_engine_model()),
+            transmission,
+            drive: clean(vin.get_drive_type()),
+        }
+    }
+
+    /// One line, e.g. "2013 Volkswagen Golf; engine 2.5 L 5-cylinder
+    /// gasoline (CBUA); transmission 6-speed Automatic".
+    pub fn describe(&self) -> Option<String> {
+        let name = [
+            self.year.map(|y| y.to_string()),
+            self.make.clone(),
+            self.model.clone(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ");
+        if name.is_empty() {
+            return None;
+        }
+
+        let mut parts = vec![name];
+        match (&self.engine, &self.engine_code) {
+            (Some(e), Some(c)) => parts.push(format!("engine {e} ({c})")),
+            (Some(e), None) => parts.push(format!("engine {e}")),
+            (None, Some(c)) => parts.push(format!("engine {c}")),
+            (None, None) => {}
+        }
+        if let Some(t) = &self.transmission {
+            parts.push(format!("transmission {t}"));
+        }
+        if let Some(d) = &self.drive {
+            parts.push(format!("drive {d}"));
+        }
+        Some(parts.join("; "))
+    }
+}
+
+// ------------------------------------------------------------------ offline
+
+/// What OBDium can say about a code without any AI.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct OfflineExplanation {
+    pub code: String,
+    /// "Powertrain", "Chassis", "Body" or "Network"
+    pub system: &'static str,
+    /// True for SAE (generic) codes, which mean the same on every vehicle.
+    pub generic: bool,
+    /// The subsystem the code belongs to, for generic powertrain codes.
+    pub area: Option<&'static str>,
+}
+
+/// Reads a code's structure per SAE J2012. Returns `None` for anything that
+/// isn't a five character code like `P0300`.
+pub fn offline_explanation(code: &str) -> Option<OfflineExplanation> {
+    let code = code.trim().to_ascii_uppercase();
+    let chars: Vec<char> = code.chars().collect();
+    if chars.len() != 5 || !chars[1..].iter().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+
+    let system = match chars[0] {
+        'P' => "Powertrain",
+        'C' => "Chassis",
+        'B' => "Body",
+        'U' => "Network",
+        _ => return None,
+    };
+
+    // Manufacturer-specific ranges: P1xxx, P30xx-P33xx, and B/C/U 1xxx-2xxx.
+    let generic = match (chars[0], chars[1]) {
+        ('P', '1') => false,
+        ('P', '3') => !matches!(chars[2], '0'..='3'),
+        ('B' | 'C' | 'U', '1' | '2') => false,
+        (_, '0'..='3') => true,
+        _ => false,
+    };
+
+    let area = match (chars[0], chars[1], chars[2]) {
+        ('P', '0', '0') => Some("fuel and air metering, auxiliary emission controls"),
+        ('P', '0' | '2', '1' | '2') => Some("fuel and air metering"),
+        ('P', '0' | '2', '3') => Some("ignition system or misfire"),
+        ('P', '0' | '2', '4') => Some("auxiliary emission controls"),
+        ('P', '0', '5') => Some("vehicle speed, idle control and auxiliary inputs"),
+        ('P', '2', '5') => Some("auxiliary inputs"),
+        ('P', '0' | '2', '6') => Some("computer and output circuits"),
+        ('P', '0', '7'..='9') | ('P', '2', '7') => Some("transmission"),
+        ('P', '0', 'A') => Some("hybrid propulsion"),
+        ('P', '2', '0') => Some("fuel and air metering, auxiliary emission controls"),
+        _ => None,
+    };
+
+    Some(OfflineExplanation {
+        code,
+        system,
+        generic,
+        area,
+    })
+}
+
+/// What a code's status means, in plain words.
+pub fn status_meaning(status: &str) -> &'static str {
+    match status.to_ascii_uppercase().as_str() {
+        "STORED" => "Confirmed fault. For emissions faults it turns on the check engine light, and it stays stored until it is fixed and cleared.",
+        "PENDING" => "Seen once but not confirmed yet. If the fault comes back on a later drive it becomes a stored code; if not, it usually clears itself.",
+        "PERMANENT" => "Can't be erased with a scan tool. It clears itself once the car re-runs the test and passes, which can take a few drives.",
+        _ => "",
+    }
+}
+
+// ------------------------------------------------------------------- prompt
+
+/// One code to explain, with everything the AI is allowed to see.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct ExplanationRequest {
+    pub code: String,
+    /// "STORED", "PENDING" or "PERMANENT"
+    pub status: String,
+    /// From OBDium's offline database ("none" if unknown)
+    pub description: String,
+    /// Other codes currently reported, e.g. ["P0171 (stored)"]
+    pub other_codes: Vec<String>,
+    pub check_engine_light: Option<bool>,
+    pub vehicle: Option<VehicleContext>,
+}
+
+/// How the model should answer. Kept short: the schema field descriptions
+/// carry the per-field guidance.
+pub const INSTRUCTIONS: &str = "\
+You explain OBD-II diagnostic trouble codes to a car owner who is reading them in OBDium, a scan tool app.
+
+- Explain the code for this specific vehicle. Use what is known about this make, model and engine; if you know nothing specific, give the generic explanation and leave vehicle_notes empty.
+- Manufacturer-specific codes mean different things on different makes. If the description given may not match what this code means on this make, use the meaning for this make and say so in the summary. If you are unsure what the code means on this vehicle, say that and set confidence to low.
+- Consider the other current codes: say when they point to a shared cause.
+- Plain language, short sentences, no filler. Don't invent part numbers, service bulletin numbers or prices.
+- For brakes, airbags, steering, or anything that could make the car unsafe, say to get it checked by a professional.";
+
+impl ExplanationRequest {
+    /// The facts about this code, as the message text both AI paths send.
+    pub fn context(&self) -> String {
+        let mut lines = vec![format!(
+            "Trouble code: {} ({})",
+            self.code,
+            self.status.to_lowercase()
+        )];
+
+        let description = self.description.trim();
+        if !description.is_empty() && !description.eq_ignore_ascii_case("none") {
+            lines.push(format!("Description from OBDium's offline database: {description}"));
+        } else {
+            lines.push("Description from OBDium's offline database: not found".into());
+        }
+
+        if let Some(offline) = offline_explanation(&self.code) {
+            let kind = if offline.generic {
+                "generic SAE code (same meaning on every vehicle)"
+            } else {
+                "manufacturer-specific code (meaning depends on the make; the description above may not apply)"
+            };
+            lines.push(format!("Code type: {kind}"));
+            match offline.area {
+                Some(area) => lines.push(format!("System: {}, {area}", offline.system)),
+                None => lines.push(format!("System: {}", offline.system)),
+            }
+        }
+
+        match self.vehicle.as_ref().and_then(VehicleContext::describe) {
+            Some(vehicle) => lines.push(format!("Vehicle: {vehicle}")),
+            None => lines.push("Vehicle: unknown (the VIN could not be decoded)".into()),
+        }
+
+        if self.other_codes.is_empty() {
+            lines.push("Other current codes: none".into());
+        } else {
+            lines.push(format!("Other current codes: {}", self.other_codes.join(", ")));
+        }
+
+        if let Some(mil) = self.check_engine_light {
+            lines.push(format!(
+                "Check engine light: {}",
+                if mil { "on" } else { "off" }
+            ));
+        }
+
+        lines.join("\n")
+    }
+}
+
+/// The JSON schema of an explanation. Used as the Claude API's structured
+/// output format and as the input schema of the MCP `show_code_explanation`
+/// tool, so both paths produce the same shape.
+pub fn explanation_schema() -> Value {
+    json!({
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["summary", "severity", "drive_advice", "likely_causes", "checks", "vehicle_notes", "confidence"],
+        "properties": {
+            "summary": {
+                "type": "string",
+                "description": "What the code means on this vehicle, in one or two plain sentences."
+            },
+            "severity": {
+                "type": "string",
+                "enum": ["low", "moderate", "high"],
+                "description": "high: risk of damage or unsafe to drive. moderate: fix soon. low: can wait."
+            },
+            "drive_advice": {
+                "type": "string",
+                "description": "One sentence: is it OK to keep driving, and with what limits."
+            },
+            "likely_causes": {
+                "type": "array",
+                "description": "Up to 5 causes, most likely first for this vehicle.",
+                "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["cause", "detail"],
+                    "properties": {
+                        "cause": { "type": "string", "description": "A few words, e.g. 'Leaking intake boot'." },
+                        "detail": { "type": "string", "description": "One sentence on why it causes this code." }
+                    }
+                }
+            },
+            "checks": {
+                "type": "array",
+                "description": "Up to 5 things to check first, cheapest and easiest first.",
+                "items": { "type": "string" }
+            },
+            "vehicle_notes": {
+                "type": "string",
+                "description": "Known issues on this model or engine related to this code. Empty string if none you are confident about."
+            },
+            "confidence": {
+                "type": "string",
+                "enum": ["high", "medium", "low"],
+                "description": "How sure you are about what this code means on this vehicle."
+            }
+        }
+    })
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Cause {
+    pub cause: String,
+    pub detail: String,
+}
+
+/// An AI explanation, in the shape of [`explanation_schema`].
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct AiExplanation {
+    pub summary: String,
+    pub severity: String,
+    pub drive_advice: String,
+    pub likely_causes: Vec<Cause>,
+    pub checks: Vec<String>,
+    pub vehicle_notes: String,
+    pub confidence: String,
+}
+
+impl AiExplanation {
+    /// Trims lists to the sizes the UI shows and rejects unknown enums.
+    pub fn validated(mut self) -> Result<Self, String> {
+        if !["low", "moderate", "high"].contains(&self.severity.as_str()) {
+            return Err(format!("unknown severity '{}'", self.severity));
+        }
+        if !["high", "medium", "low"].contains(&self.confidence.as_str()) {
+            return Err(format!("unknown confidence '{}'", self.confidence));
+        }
+        if self.summary.trim().is_empty() {
+            return Err("summary is empty".into());
+        }
+        self.likely_causes.truncate(5);
+        self.checks.truncate(5);
+        Ok(self)
+    }
+}
+
+/// The text of the MCP prompt the user runs in their agent. The agent gets
+/// the same instructions and context as the Claude API path, and is told to
+/// answer through the `show_code_explanation` tool so OBDium can show it.
+pub fn agent_prompt(requests: &[ExplanationRequest]) -> String {
+    let mut text = String::from(INSTRUCTIONS);
+    text.push_str("\n\n");
+
+    for (i, request) in requests.iter().enumerate() {
+        if requests.len() > 1 {
+            text.push_str(&format!("--- Code {} of {} ---\n", i + 1, requests.len()));
+        }
+        text.push_str(&request.context());
+        text.push_str("\n\n");
+    }
+
+    text.push_str(
+        "For each code, call the show_code_explanation tool once with your explanation \
+         so it appears in OBDium. Use only the information above; you don't need to \
+         call other OBDium tools. After the tool calls, reply in chat with one short \
+         line per code.",
+    );
+    text
+}
+
+/// An explanation ready to show in the app, from either AI path.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ShownExplanation {
+    pub code: String,
+    /// "agent" or "claude-api"
+    pub source: String,
+    /// The agent's name ("claude-code", ...) or the model id.
+    pub by: Option<String>,
+    pub explanation: AiExplanation,
+}
+
+// ------------------------------------------------------------- shared state
+
+/// A trouble code from the last scan.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ScannedCode {
+    pub code: String,
+    /// "STORED", "PENDING" or "PERMANENT"
+    pub status: String,
+    pub description: String,
+}
+
+#[derive(Default)]
+struct Cache {
+    codes: Vec<ScannedCode>,
+    check_engine_light: Option<bool>,
+    vehicle: Option<VehicleContext>,
+}
+
+static CACHE: std::sync::Mutex<Cache> = std::sync::Mutex::new(Cache {
+    codes: Vec::new(),
+    check_engine_light: None,
+    vehicle: None,
+});
+
+fn cache() -> std::sync::MutexGuard<'static, Cache> {
+    CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Remembers the result of the latest code scan (from the app or MCP), so
+/// an explanation can be built without asking the car again.
+pub fn remember_codes(codes: Vec<ScannedCode>, check_engine_light: Option<bool>) {
+    let mut cache = cache();
+    cache.codes = codes;
+    cache.check_engine_light = check_engine_light;
+}
+
+pub fn remember_vehicle(vehicle: VehicleContext) {
+    cache().vehicle = Some(vehicle);
+}
+
+pub fn cached_vehicle() -> Option<VehicleContext> {
+    cache().vehicle.clone()
+}
+
+pub fn cached_codes() -> Vec<ScannedCode> {
+    cache().codes.clone()
+}
+
+/// Forgets everything, e.g. when the vehicle connection closes.
+pub fn forget() {
+    *cache() = Cache::default();
+}
+
+/// Builds the request for one code from the last scan. A code that wasn't
+/// in the scan is still explained, with status "STORED" and no description.
+pub fn request_for(code: &str) -> ExplanationRequest {
+    let cache = cache();
+    let code = code.trim().to_ascii_uppercase();
+    let found = cache.codes.iter().find(|c| c.code == code);
+
+    ExplanationRequest {
+        code: code.clone(),
+        status: found.map_or("STORED".into(), |c| c.status.clone()),
+        description: found.map_or_else(|| offline_description(&code), |c| c.description.clone()),
+        other_codes: cache
+            .codes
+            .iter()
+            .filter(|c| c.code != code)
+            .map(|c| format!("{} ({})", c.code, c.status.to_lowercase()))
+            .collect(),
+        check_engine_light: cache.check_engine_light,
+        vehicle: cache.vehicle.clone(),
+    }
+}
+
+/// The description from OBDium's offline code database ("none" if absent).
+fn offline_description(code: &str) -> String {
+    let mut lookup = crate::diagnostics::TroubleCode {
+        dtc: code.to_string(),
+        ..Default::default()
+    };
+    lookup.set_description();
+    lookup.description
+}
+
+/// One request per code in the last scan (each code once, stored first).
+pub fn requests_for_scan() -> Vec<ExplanationRequest> {
+    let mut seen = Vec::new();
+    for c in cached_codes() {
+        if !seen.contains(&c.code) {
+            seen.push(c.code);
+        }
+    }
+    seen.iter().map(|code| request_for(code)).collect()
+}
+
+// -------------------------------------------------------------------- tests
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offline_reads_code_structure() {
+        let p0300 = offline_explanation("p0300").unwrap();
+        assert_eq!(p0300.code, "P0300");
+        assert_eq!(p0300.system, "Powertrain");
+        assert!(p0300.generic);
+        assert_eq!(p0300.area, Some("ignition system or misfire"));
+
+        assert_eq!(offline_explanation("P0171").unwrap().area, Some("fuel and air metering"));
+        assert_eq!(offline_explanation("P0420").unwrap().area, Some("auxiliary emission controls"));
+        assert_eq!(offline_explanation("P0730").unwrap().area, Some("transmission"));
+        assert_eq!(offline_explanation("P2187").unwrap().area, Some("fuel and air metering"));
+
+        let vw = offline_explanation("P1136").unwrap();
+        assert!(!vw.generic);
+        assert_eq!(vw.area, None);
+
+        assert!(!offline_explanation("P3000").unwrap().generic);
+        assert!(offline_explanation("P3400").unwrap().generic);
+        assert!(offline_explanation("U0101").unwrap().generic);
+        assert!(!offline_explanation("U1101").unwrap().generic);
+        assert!(!offline_explanation("B2AAA").unwrap().generic);
+        assert_eq!(offline_explanation("C0035").unwrap().system, "Chassis");
+
+        for bad in ["", "P030", "P03000", "X0300", "P03G0"] {
+            assert!(offline_explanation(bad).is_none(), "{bad}");
+        }
+    }
+
+    fn golf() -> VehicleContext {
+        VehicleContext {
+            year: Some(2013),
+            make: Some("VOLKSWAGEN".into()),
+            model: Some("Golf".into()),
+            engine: Some("2.5 L 5-cylinder gasoline".into()),
+            engine_code: None,
+            transmission: Some("6-speed Automatic".into()),
+            drive: Some("FWD/Front-Wheel Drive".into()),
+        }
+    }
+
+    #[test]
+    fn context_has_only_what_is_needed() {
+        let request = ExplanationRequest {
+            code: "P1136".into(),
+            status: "STORED".into(),
+            description: "Lack Of HO2S Switch - Sensor Indicates Lean".into(),
+            other_codes: vec!["P0171 (stored)".into()],
+            check_engine_light: Some(true),
+            vehicle: Some(golf()),
+        };
+        let context = request.context();
+        assert!(context.contains("Trouble code: P1136 (stored)"));
+        assert!(context.contains("manufacturer-specific"));
+        assert!(context.contains("Vehicle: 2013 VOLKSWAGEN Golf; engine 2.5 L 5-cylinder gasoline; transmission 6-speed Automatic"));
+        assert!(context.contains("Other current codes: P0171 (stored)"));
+        assert!(context.contains("Check engine light: on"));
+        assert!(!context.to_lowercase().contains("vin:"), "never send the VIN");
+    }
+
+    #[test]
+    fn context_without_vehicle_or_description() {
+        let request = ExplanationRequest {
+            code: "P0300".into(),
+            status: "PENDING".into(),
+            description: "none".into(),
+            ..Default::default()
+        };
+        let context = request.context();
+        assert!(context.contains("not found"));
+        assert!(context.contains("Vehicle: unknown"));
+        assert!(context.contains("Other current codes: none"));
+        assert!(!context.contains("Check engine light"));
+    }
+
+    #[test]
+    fn agent_prompt_asks_for_the_tool() {
+        let prompt = agent_prompt(&[ExplanationRequest {
+            code: "P0300".into(),
+            status: "STORED".into(),
+            ..Default::default()
+        }]);
+        assert!(prompt.starts_with(INSTRUCTIONS));
+        assert!(prompt.contains("show_code_explanation"));
+        assert!(!prompt.contains("Code 1 of"));
+    }
+
+    fn sample() -> Value {
+        json!({
+            "summary": "Random misfires.", "severity": "moderate",
+            "drive_advice": "Drive gently.", "vehicle_notes": "",
+            "confidence": "high", "checks": ["a","b","c","d","e","f"],
+            "likely_causes": [{"cause": "Coil", "detail": "Weak spark."}]
+        })
+    }
+
+    #[test]
+    fn schema_requires_every_field() {
+        let schema = explanation_schema();
+        let required: Vec<&str> = schema["required"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        let properties: Vec<&String> = schema["properties"].as_object().unwrap().keys().collect();
+        assert_eq!(required.len(), properties.len());
+        // a sample built from the schema's fields parses
+        assert!(serde_json::from_value::<AiExplanation>(sample()).is_ok());
+    }
+}

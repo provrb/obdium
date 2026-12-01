@@ -6,65 +6,11 @@ import { saveConnectionConfig } from "./settings.js";
 
 const connectButton = document.getElementById("btn-connect");
 const disconnectButton = document.getElementById("btn-disconnect");
-const dtcList = document.getElementById("dtc-list");
-const dtcHeader = document.getElementById("dtc-header");
 const freezeFrameBar = document.getElementById("freeze-frame-status");
 const obdGrid = document.getElementById("dashboard-cards");
 const terminalOutput = document.getElementById("terminal-output");
 
-export function clearDtcs() {
-  addNotification(
-    "TROUBLE CODES",
-    "Cleared all pending diagnostic trouble codes.",
-  );
-
-  if (dtcList.innerHTML.trim() == "") {
-    return;
-  }
-
-  // clear codes
-  emit("clear-dtcs");
-  dtcHeader.textContent = "DIAGNOSTIC TROUBLE CODES (0)";
-  dtcList.innerHTML = ``;
-
-  // get permanant codes
-  // (codes that remain even after being cleared)
-  emit("get-dtcs");
-}
-
-export async function exportDtcs(autoSave) {
-
-  let totalJSON = [];
-  let path = "./dtc_log.json";
-  dtcList.childNodes.forEach((dtcRow) => {
-    if (dtcRow.nodeType == 1) {
-      const dtcJSON = {
-        category: dtcRow.querySelector("#dtc-category").textContent.trim(),
-        name: dtcRow.querySelector("#dtc-name").textContent.trim(),
-        location: dtcRow.querySelector("#dtc-location").textContent.trim(),
-        description: dtcRow
-          .querySelector("#dtc-description")
-          .textContent.trim(),
-      };
-
-      totalJSON.push(dtcJSON);
-    }
-  });
-
-  if (!autoSave) {
-    path = await save({
-      title: "Save as JSON",
-      defaultPath: "dtc_log.json",
-      filters: [{ name: "JSON", extensions: ["json"] }],
-    });
-
-    if (!path) {
-      return;
-    }
-  }
-
-  await writeFile({ path, contents: JSON.stringify(totalJSON, null, 2) });
-}
+// Trouble code scan, clear and export: see dtcs.js
 
 export async function connectElm(baudRate, serialPort, protocol) {
   if (window.connected) {

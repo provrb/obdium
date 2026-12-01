@@ -1,6 +1,5 @@
 const { listen, emit } = window.__TAURI__.event;
 import {
-  exportDtcs,
   appendTerminalOutput,
   addNotification,
 } from "./features.js";
@@ -219,60 +218,8 @@ listen("connection-status", async (event) => {
   }
 });
 
-const dtcList = document.getElementById("dtc-list");
-const dtcHeader = document.getElementById("dtc-header");
 
-listen("update-dtcs", (event) => {
-  const dtcs = event.payload;
-  if (!dtcs) {
-    dtcHeader.textContent = "DIAGNOSTIC TROUBLE CODES (0)";
-    return;
-  }
-
-  dtcHeader.textContent = "DIAGNOSTIC TROUBLE CODES (" + dtcs.length + ")";
-
-  // clear dtc list
-  dtcList.innerHTML = ``;
-
-  for (const troubleCode of dtcs) {
-    const status =
-      troubleCode.status || (troubleCode.permanant ? "PERMANENT" : "STORED");
-    const description = `${troubleCode.description} [${status} CODE]`;
-
-    let dtcRow = document.createElement("div");
-    dtcRow.className = "info-row";
-    dtcRow.style = "height: 60px; position: relative;";
-    dtcRow.innerHTML = `
-          <div class="category" id="dtc-category" style="font-size: 40px; font-weight: 900; margin-left: 6px; min-width: 70px; text-align: center; display: inline-block;">
-              ${troubleCode.category}
-          </div>
-          <div class="name" style="display: inline-block; vertical-align: top;">
-              <span class="name" id="dtc-name" style="font-size: 25px; font-weight: 700;">${troubleCode.name}</span>
-              <div class="name" id="dtc-location" style="color: #BDBDBD; font-size: 15px; margin-top: -5px; font-weight: 600;">
-              ${troubleCode.location}
-              </div>
-          </div>
-          
-          <svg xmlns="http://www.w3.org/2000/svg" width="40" height="30" viewBox="0 0 24 24" fill="none"
-              stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"
-              style="margin-left: 190px; position: absolute; top: 50%; transform: translateY(-50%);">
-              <path d="M5 12h14" />
-              <path d="m12 5 7 7-7 7" />
-          </svg>
-          
-          <div class="name" id="dtc-description"
-              style="position: absolute; color: #BDBDBD; left: 240px; top: 0; bottom: 0; max-width: 600px; overflow-wrap: break-word; display: flex; align-items: center; height: 100%;">
-              ${description}
-          </div>
-          `;
-
-    dtcList.appendChild(dtcRow);
-  }
-
-  if (window.autoSaveCodes) {
-    exportDtcs(true);
-  }
-});
+// update-dtcs is handled by dtcs.js
 
 const serialPortMenu = document.getElementById("serial-port-dropdown-menu");
 const serialPortSelected = document.getElementById("serial-port-selected");

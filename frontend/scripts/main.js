@@ -4,14 +4,11 @@ const { writeFile, removeFile } = window.__TAURI__.fs;
 const { appWindow } = window.__TAURI__.window;
 
 import {
-  clearDtcs,
-  exportDtcs,
   connectElm,
   disconnectElm,
   clearObdView,
   appendTerminalOutput,
   addNotification,
-  btnHoldToActivate,
 } from "./features.js";
 
 import { saveUnitPreference } from "./settings.js";
@@ -38,7 +35,6 @@ const connectButton = document.getElementById("btn-connect");
 const disconnectButton = document.getElementById("btn-disconnect");
 const clearObdButton = document.getElementById("obd-clear");
 const pauseObdButton = document.getElementById("obd-pause");
-const dtcClearButton = document.getElementById("dtc-clear-button");
 
 // When frontend gets loaded
 // alert the backend with an event.
@@ -118,21 +114,7 @@ connectButton.addEventListener("click", async () => {
 
 disconnectButton.addEventListener("click", disconnectElm);
 
-const dtcScanButton = document.getElementById("dtc-scan-button");
-dtcScanButton.addEventListener("click", async () => {
-  await new Promise((r) => setTimeout(r, 500));
-
-  addNotification("TROUBLE CODES", "Scanned for diagnostic trouble codes.");
-
-  emit("get-dtcs");
-});
-
-const fill = document.getElementById("btn-hold-fill");
-btnHoldToActivate(dtcClearButton, fill, clearDtcs);
-
-const dtcLogButton = document.getElementById("dtc-log-file");
-const dtcList = document.getElementById("dtc-list");
-dtcLogButton.addEventListener("click", () => exportDtcs(false));
+// Trouble codes: see dtcs.js
 
 const logFileButton = document.getElementById("log-file-button");
 logFileButton.addEventListener("click", async () => {

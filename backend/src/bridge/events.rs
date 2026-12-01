@@ -365,6 +365,7 @@ pub fn listen_disconnect_elm(window: &Arc<WebviewWindow>) {
                         false,
                     );
                     obd.disconnect();
+                    obdium::explain::forget();
                 }
 
                 unlisten_events(&window_arc_for_listen);
@@ -411,6 +412,7 @@ pub fn listen_send_dtcs(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
         let mut obd = obd_arc.lock().unwrap();
         std::thread::sleep(Duration::from_secs(1));
 
+        let check_engine_light = obd.has_check_engine_light();
         let groups = [
             ("STORED", obd.get_trouble_codes()),
             ("PENDING", obd.get_pending_trouble_codes()),
@@ -418,11 +420,29 @@ pub fn listen_send_dtcs(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
         ];
         println!("codes: {:?}", groups);
 
+        // Remember the scan so a code can be explained without asking the
+        // car again (by the Claude API path or an agent over MCP).
+        obdium::explain::remember_codes(
+            groups
+                .iter()
+                .flat_map(|(status, codes)| {
+                    codes.iter().map(move |dtc| obdium::explain::ScannedCode {
+                        code: dtc.dtc.clone(),
+                        status: status.to_string(),
+                        description: dtc.description.clone(),
+                    })
+                })
+                .collect(),
+            Some(check_engine_light),
+        );
+
         // create serializable DTC struct from TroubleCode struct
         let serialized: Vec<Dtc> = groups
             .into_iter()
             .flat_map(|(status, codes)| codes.into_iter().map(move |dtc| (status, dtc)))
             .map(|(status, dtc)| Dtc {
+                offline: obdium::explain::offline_explanation(&dtc.dtc),
+                status_meaning: obdium::explain::status_meaning(status).to_string(),
                 name: dtc.dtc,
                 category: dtc.category.system_letter().to_string(),
                 description: dtc.description,
@@ -564,10 +584,13 @@ pub fn do_send_vehicle_details(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>
                     }
                 };
 
+                obdium::explain::remember_vehicle(obdium::explain::VehicleContext::from_vin(&vin));
+
                 let v_info = VehicleInfo {
                     vin: vin.get_vin().to_string(),
                     make,
                     model,
+                    year: vin.get_model_year().ok(),
                 };
 
                 window.emit("vehicle-details", v_info).unwrap();

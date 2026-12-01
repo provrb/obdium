@@ -97,6 +97,7 @@ fn send_status(window: &WebviewWindow, error: Option<String>) {
 fn context_for(window: &Arc<WebviewWindow>) -> McpContext {
     let window = Arc::clone(window);
 
+    let explanation_window = Arc::clone(&window);
     McpContext::new(
         Arc::new(|| ACTIVE_OBD.lock().unwrap().clone()),
         Arc::new(move |activity| {
@@ -104,6 +105,9 @@ fn context_for(window: &Arc<WebviewWindow>) -> McpContext {
         }),
         Arc::clone(&MCP_ALLOW_WRITES),
     )
+    .with_explanations(Arc::new(move |shown| {
+        let _ = explanation_window.emit("dtc-explanation", shown);
+    }))
 }
 
 /// Starts the server unless it is already running and returns its URL.
