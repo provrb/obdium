@@ -291,7 +291,9 @@ impl MonitorInventory {
     /// Validation is atomic: a failed reply can be retried by the caller
     /// without losing previously collected evidence.
     pub fn append_reply(&mut self, raw: &str) -> Result<(), MonitorDiscoveryError> {
-        let base = self.next_base.ok_or(MonitorDiscoveryError::NoContinuation)?;
+        let base = self
+            .next_base
+            .ok_or(MonitorDiscoveryError::NoContinuation)?;
         let pages = parse_can_monitor_support(raw, base)?;
         for page in &pages {
             if !self.expected.contains(&page.ecu()) {
@@ -824,9 +826,7 @@ mod tests {
         assert_eq!(inventory.reports_monitor(ECU_A, 1), Some(true));
         assert_eq!(inventory.reports_monitor(ECU_B, 1), Some(false));
         assert_eq!(inventory.reports_monitor(ECU_A, 0x21), None);
-        inventory
-            .append_reply("7E8 06 46 20 80 00 00 00")
-            .unwrap();
+        inventory.append_reply("7E8 06 46 20 80 00 00 00").unwrap();
         assert_eq!(inventory.reports_monitor(ECU_A, 0x21), Some(true));
         assert_eq!(inventory.reports_monitor(ECU_B, 0x21), None);
         assert_eq!(inventory.next_base(), None);
@@ -852,7 +852,9 @@ mod tests {
         );
         assert!(matches!(
             inventory.append_reply("7E8 06 46 40 80 00 00 00"),
-            Err(MonitorDiscoveryError::Parse(Mode06ParseError::UnexpectedMid { .. }))
+            Err(MonitorDiscoveryError::Parse(
+                Mode06ParseError::UnexpectedMid { .. }
+            ))
         ));
         assert_eq!(inventory.next_base(), Some(0x20));
         assert_eq!(inventory.expected_ecus(), &[ECU_A, ECU_B]);
