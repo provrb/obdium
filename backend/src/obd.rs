@@ -1263,13 +1263,17 @@ impl OBD {
 
             match self.query_mode22_equation(&pid, &equation, &unit) {
                 Ok(value) if value.unit != Unit::NoData => {
-                    println!("successfully calculated pid {pid}. equation: {equation}. unit {unit}");
+                    println!(
+                        "successfully calculated pid {pid}. equation: {equation}. unit {unit}"
+                    );
                     println!("description: {description}");
                     println!("calculated: {value}");
                 }
                 Ok(_) => {}
                 Err(err) => {
-                    println!("error trying to calculate pid {pid}. equation: {equation}. unit {unit}");
+                    println!(
+                        "error trying to calculate pid {pid}. equation: {equation}. unit {unit}"
+                    );
                     println!("description: {description}");
                     println!("error: {err}");
                 }
