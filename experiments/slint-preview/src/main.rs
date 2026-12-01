@@ -8,7 +8,7 @@ use obdium::dtc_transaction::DtcService;
 use obdium::live_data::LivePid;
 use obdium::preview_services::{session, worker};
 use obdium::OBD;
-use ports::{format_names, prepare_target, PortScan, ScanPoll};
+use ports::{format_names, format_target, prepare_target, PortScan, ScanPoll};
 use session::{Permit, PreviewSession};
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::{Cell, RefCell};
@@ -473,14 +473,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .as_ref()
             .and_then(|inventory| prepare_target(inventory, port, baud, protocol));
         match target {
-            Some(target) => ui.set_selection_status(
-                format!(
-                    "Selected {} at {} baud; no connection opened",
-                    target.port(),
-                    target.baud_rate()
-                )
-                .into(),
-            ),
+            Some(target) => ui.set_selection_status(format_target(&target).into()),
             None => ui.set_selection_status("Invalid or unavailable selection".into()),
         }
     });

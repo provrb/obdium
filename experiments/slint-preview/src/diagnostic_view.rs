@@ -1,6 +1,7 @@
 //! Diagnostic presentation independent of serial access and Slint widgets.
 //! The preview only renders explicitly labelled synthetic fixtures.
 
+use crate::ports::protocol_label;
 use obdium::adapter_connection::DtcRead;
 use obdium::diagnostic_worker::CapabilitySnapshot;
 use obdium::dtc_transaction::{decode_elm_dtc_transaction, DtcService};
@@ -149,8 +150,9 @@ pub(crate) fn sensor_detail(choices: &[SensorChoice], active: bool, index: i32) 
 
 fn format_capabilities(snapshot: &CapabilitySnapshot) -> String {
     let mut lines = vec![format!(
-        "Recorded PID 00 capabilities — protocol {}",
-        snapshot.protocol as u8
+        "Recorded PID 00 capabilities — protocol {}: {}",
+        snapshot.protocol as u8,
+        protocol_label(snapshot.protocol)
     )];
     if snapshot.protocol.can_parameters().is_none() {
         lines.push("Native live reads not implemented for this protocol".into());
@@ -233,7 +235,7 @@ mod tests {
     #[test]
     fn synthetic_capabilities_distinguish_ecus_without_claiming_liveness() {
         let text = synthetic_capability_preview();
-        assert!(text.contains("Recorded PID 00 capabilities — protocol 6"));
+        assert!(text.contains("protocol 6: ISO 15765-4 CAN (11-bit ID, 500 kbit/s)"));
         assert!(text.contains("CAN 7E8: Load=no, Coolant=no, RPM=yes, Speed=yes"));
         assert!(text.contains("CAN 7E9: Load=no, Coolant=no, RPM=no, Speed=yes"));
         assert!(!text.contains("CAN 7EA"));
