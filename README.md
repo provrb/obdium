@@ -4,16 +4,16 @@
 <div align="center">
   <h1>OBDium</h1>
   <b>Your open-source app for everything car diagnostics.</b>
-  <p><em>A Rust-based vehicle diagnostics tool designed to connect with ELM327 adapters, offering live OBD-II data, fault code analysis, and offline VIN decoding.</p></em>
+  <p><em>A Rust-based vehicle diagnostics tool designed to connect with ELM327 adapters, offering live OBD-II data, fault code analysis, and offline VIN decoding.</em></p>
   
-  <img src="https://img.shields.io/badge/version-1.5.1-blue" alt="Version">
-  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-blue" alt="Platform">
+  <img src="https://img.shields.io/badge/upstream%20version-1.5.1-blue" alt="Upstream version">
+  <img src="https://img.shields.io/badge/active%20development-Windows%20%7C%20Linux-blue" alt="Active development targets: Windows and Linux">
   <img src="https://img.shields.io/badge/license-GPL--3.0-purple" alt="License">
-  <img src="https://img.shields.io/github/downloads/provrb/obdium/total?color=brightgreen" alt="Total Downloads">
+  <img src="https://img.shields.io/github/downloads/provrb/obdium/total?color=brightgreen" alt="Upstream total downloads">
 
    <a href="#about">About</a>
    ·
-   <a href="https://github.com/provrb/obdium/releases">Download</a>
+   <a href="https://github.com/provrb/obdium/releases">Upstream downloads</a>
    ·
    <a href="#quick-start">Quick Start</a>
    ·
@@ -22,6 +22,23 @@
    <a href="https://ko-fi.com/provrb">Sponsor</a>
 
 </div>
+
+## Fork development status
+
+This repository is an active development fork of [provrb/obdium](https://github.com/provrb/obdium). Upstream ownership, copyright and GPL-3.0 licensing are preserved. The upstream version, downloads and screenshots below describe the upstream application; they are not evidence of a new fork release or Slint parity.
+
+| Area | Current focus |
+| :--- | :--- |
+| Desktop | Staged migration to native Slint and Rust; existing application remains available during the transition |
+| Diagnostics | OBD-II/ISO-TP communication, protocol-specific response handling and typed adapter errors |
+| Validation | Windows and Linux are active targets; macOS acceptance and new distribution are deferred |
+| Safety | Read-only diagnostics by default; sensitive operations require explicit authorization and validation |
+
+- [Development roadmap](docs/ROADMAP.md) · [Slint architecture decision](docs/decisions/ADR-001-slint-migration.md)
+- [Contribution guide](CONTRIBUTING.md) · [Engineering and safety rules](AGENTS.md) · [Rust formatting preflight](docs/ci-format-preflight.md)
+- [Pull requests](https://github.com/croquete1/obdium/pulls) · [CI evidence](https://github.com/croquete1/obdium/actions) · [License](LICENSE)
+
+Consult the roadmap and exact commit's validation evidence before relying on any feature or platform claim. No universal vehicle or OEM coverage is implied.
 
 <details>
    <summary><b>Click to view app screenshots!</b></summary>
