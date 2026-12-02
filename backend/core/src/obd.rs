@@ -1318,26 +1318,56 @@ impl OBD {
                 .read::<String, _>("description")
                 .expect("reading description");
 
-            let command = Command::new_arb(&pid);
-            self.query(command).map_no_data(|response| {
-                match self.calculate_dynamic_equation(&equation, &unit, &response) {
-                    Ok(value) => {
-                        println!("successfully calculated pid {pid}. equation: {equation}. unit {unit}");
-                        println!("description: {description}");
-                        println!("calculated: {value}");
-                        value
-                    },
-                    Err(err) => {
-                        println!("error trying to calculate pid {pid}. equation: {equation}. unit {unit}");
-                        println!("description: {description}");
-                        println!("error: {err}");
-                        Scalar::no_data()
-                    }
+            match self.query_mode22_equation(&pid, &equation, &unit) {
+                Ok(value) if value.unit != Unit::NoData => {
+                    println!(
+                        "successfully calculated pid {pid}. equation: {equation}. unit {unit}"
+                    );
+                    println!("description: {description}");
+                    println!("calculated: {value}");
                 }
-            });
+                Ok(_) => {}
+                Err(err) => {
+                    println!(
+                        "error trying to calculate pid {pid}. equation: {equation}. unit {unit}"
+                    );
+                    println!("description: {description}");
+                    println!("error: {err}");
+                }
+            }
 
             sleep(Duration::from_millis(500));
         }
+    }
+
+    // Database formula rows may only request one read-only Mode 22 DID.
+    // Canonicalize compact or space-separated hex without accepting control characters.
+    fn query_mode22_equation(
+        &mut self,
+        pid: &str,
+        equation: &str,
+        unit: &str,
+    ) -> Result<Scalar, Box<dyn std::error::Error>> {
+        if pid.len() > 8 {
+            return Err(Error::InvalidResponse.into());
+        }
+        let compact: String = pid.chars().filter(|&ch| ch != ' ').collect();
+        if compact.len() != 6
+            || !compact.starts_with("22")
+            || !compact.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
+            return Err(Error::InvalidResponse.into());
+        }
+        let did_high = u8::from_str_radix(&compact[2..4], 16)?;
+        let did_low = u8::from_str_radix(&compact[4..6], 16)?;
+        let command = Command::new_arb(&format!("22{did_high:02X}{did_low:02X}"));
+        let response = self.query(command);
+        self.calculate_dynamic_equation_with_header(
+            equation,
+            unit,
+            &response,
+            Some([0x62, did_high, did_low]),
+        )
     }
 
     pub fn calculate_dynamic_equation(
@@ -1345,6 +1375,16 @@ impl OBD {
         equation: &str,
         unit: &str,
         response: &Response,
+    ) -> Result<Scalar, Box<dyn std::error::Error>> {
+        self.calculate_dynamic_equation_with_header(equation, unit, response, None)
+    }
+
+    fn calculate_dynamic_equation_with_header(
+        &mut self,
+        equation: &str,
+        unit: &str,
+        response: &Response,
+        expected_header: Option<[u8; 3]>,
     ) -> Result<Scalar, Box<dyn std::error::Error>> {
         use evalexpr::*;
 
@@ -1354,48 +1394,145 @@ impl OBD {
 
         let equation = equation.to_uppercase();
 
-        // TODO: fix this ugly code.
+        let Some(payload) = response.get_payload() else {
+            return Ok(Scalar::no_data());
+        };
+        let parse_byte = |token: &str| -> Result<u8, Error> {
+            if token.len() != 2 || !token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                return Err(Error::InvalidResponse);
+            }
+            u8::from_str_radix(token, 16).map_err(|_| Error::InvalidResponse)
+        };
+        let mut tokens = payload.split_ascii_whitespace().peekable();
+        let service = parse_byte(tokens.next().ok_or(Error::InvalidResponse)?)?;
+        if let Some(expected) = expected_header {
+            // The legacy extractor cannot establish a unique reassembled reply
+            // when multiple ECU lines were reported.
+            if service != expected[0] || response.responding_ecus.len() > 1 {
+                return Err(Error::InvalidResponse.into());
+            }
+            for byte in &expected[1..] {
+                if parse_byte(tokens.next().ok_or(Error::InvalidResponse)?)? != *byte {
+                    return Err(Error::InvalidResponse.into());
+                }
+            }
+        } else {
+            let identifier_bytes = match service {
+                0x41 => 1,
+                0x62 => 2,
+                _ => return Err(Error::InvalidResponse.into()),
+            };
+            for _ in 0..identifier_bytes {
+                parse_byte(tokens.next().ok_or(Error::InvalidResponse)?)?;
+            }
+        }
+        if tokens.peek().is_none() {
+            return Err(Error::InvalidResponse.into());
+        }
+
+        // Bind only actual bytes, once. Missing variables must not become zero.
         let mut context: HashMapContext<DefaultNumericTypes> = HashMapContext::new();
-        let variables = [
-            ("A", response.a_value()),
-            ("B", response.b_value()),
-            ("C", response.c_value()),
-            ("D", response.d_value()),
-            ("E", response.e_value()),
-        ];
-
-        for (variable, value) in variables {
-            if equation.contains(variable) {
-                context.set_value(variable.into(), Value::from_float(value as f64))?;
+        for (index, token) in tokens.enumerate() {
+            let byte = parse_byte(token)?;
+            if let Some(variable) = ["A", "B", "C", "D", "E"].get(index) {
+                context.set_value((*variable).into(), Value::from_float(f64::from(byte)))?;
             }
         }
 
-        if equation.contains("A") {
-            context.set_value("A".into(), Value::from_float(response.a_value() as f64))?;
+        let value = eval_float_with_context(&equation, &context)? as f32;
+        let scalar = Scalar::new(
+            value,
+            Unit::from_str(unit).unwrap_or(Unit::Unknown),
+            Some(self.unit_preferences),
+        );
+        if !scalar.value.is_finite() {
+            return Err(Error::InvalidResponse.into());
         }
-        if equation.contains("B") {
-            context.set_value("B".into(), Value::from_float(response.b_value() as f64))?;
-        }
-        if equation.contains("C") {
-            context.set_value("C".into(), Value::from_float(response.c_value() as f64))?;
-        }
-        if equation.contains("D") {
-            context.set_value("D".into(), Value::from_float(response.d_value() as f64))?;
-        }
-        if equation.contains("E") {
-            context.set_value("E".into(), Value::from_float(response.e_value() as f64))?;
-        }
+        Ok(scalar)
+    }
+}
 
-        match eval_float_with_context(&equation, &context) {
-            Ok(res) => Ok(Scalar::new(
-                res as f32,
-                Unit::from_str(unit).unwrap_or(Unit::Unknown),
-                Some(self.unit_preferences),
-            )),
-            Err(err) => {
-                println!("when evaluating dynamic equation {equation}. {err}");
-                Err(Box::new(err))
-            }
+#[cfg(test)]
+mod dynamic_equation_tests {
+    use super::*;
+
+    fn fixture(payload: &str) -> Response {
+        Response {
+            payload: Some(payload.into()),
+            payload_size: payload.split_ascii_whitespace().count(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn dynamic_equation_preserves_valid_scaling_and_real_zero() {
+        let mut obd = OBD::new();
+        for (payload, equation, expected) in [
+            ("62 F4 0D 00", "a * 1.0", 0.0),
+            ("62 F4 0D 01 02", "(256.0 * A + B) / 2.0", 129.0),
+            ("41 0C 1A F8", "(256.0 * A + B) / 4.0", 1726.0),
+            ("62 F4 0D 01 02 03 04 05 06", "A + B + C + D + E", 15.0),
+        ] {
+            let result = obd
+                .calculate_dynamic_equation(equation, "RPM", &fixture(payload))
+                .unwrap();
+            assert_eq!(result.unit, Unit::RPM);
+            assert_eq!(result.value, expected);
+        }
+        let missing = obd
+            .calculate_dynamic_equation("A * 1.0", "RPM", &Response::no_data())
+            .unwrap();
+        assert_eq!(missing.unit, Unit::NoData);
+    }
+
+    #[test]
+    fn dynamic_equation_rejects_missing_bytes_and_malformed_payloads() {
+        let mut obd = OBD::new();
+        for (payload, equation) in [
+            ("62 F4 0D 01", "B * 1.0"),
+            ("62 F4 0D GG", "A * 1.0"),
+            ("62 F4 0D +1", "A * 1.0"),
+            ("62 F4 0D é", "A * 1.0"),
+            ("62 F4", "A * 1.0"),
+            ("62 F4 0D", "1.0"),
+            ("62 GG 0D 01", "A * 1.0"),
+            ("42 0C 01", "A * 1.0"),
+            ("62 F4 0D 01 02 03 04 05 GG", "A * 1.0"),
+        ] {
+            assert!(
+                obd.calculate_dynamic_equation(equation, "RPM", &fixture(payload))
+                    .is_err(),
+                "payload: {payload}; equation: {equation}"
+            );
+        }
+    }
+
+    #[test]
+    fn mode22_formula_rejects_ambiguous_named_ecu_lines() {
+        let mut obd = OBD::new();
+        let mut response = fixture("62 F4 0D 01");
+        response.responding_ecus = vec!["7E8".into(), "7E9".into()];
+        assert!(obd
+            .calculate_dynamic_equation_with_header(
+                "A * 1.0",
+                "RPM",
+                &response,
+                Some([0x62, 0xF4, 0x0D]),
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn dynamic_equation_rejects_nonfinite_results() {
+        let mut obd = OBD::new();
+        let response = fixture("62 F4 0D 01");
+        for equation in [
+            "A / 0.0",
+            "A * 100000000000000000000.0 * 100000000000000000000.0",
+        ] {
+            assert!(obd
+                .calculate_dynamic_equation(equation, "RPM", &response)
+                .is_err());
         }
     }
 }
@@ -2595,6 +2732,70 @@ mod serial_prompt_tests {
         );
         assert!(obd.is_connected());
         assert_eq!(state.lock().unwrap().written, b"0100\rATI\r");
+    }
+
+    #[test]
+    fn mode22_formula_correlates_requested_did_and_rejects_mismatch() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            scripted_replies: VecDeque::from([
+                b"7E8 04 62 F4 0D 01\r>".to_vec(),
+                b"7E8 04 62 F4 0E 02\r>".to_vec(),
+            ]),
+            ..Default::default()
+        });
+        let value = obd
+            .query_mode22_equation("22 f4 0d", "A * 1.0", "RPM")
+            .unwrap();
+        assert_eq!(value.unit, Unit::RPM);
+        assert_eq!(value.value, 1.0);
+        assert!(obd
+            .query_mode22_equation("22F40D", "A * 1.0", "RPM")
+            .is_err());
+        assert_eq!(state.lock().unwrap().written, b"22F40D\r22F40D\r");
+    }
+
+    #[test]
+    fn invalid_mode22_formula_request_never_reaches_transport() {
+        let (mut obd, state) = fixture_obd(FixtureState::default());
+        for pid in ["04", "22F4", "22GG0D", "22F40D\r", "22F40D00", "2EF40D"] {
+            assert!(obd.query_mode22_equation(pid, "A * 1.0", "RPM").is_err());
+        }
+        let state = state.lock().unwrap();
+        assert!(state.events.is_empty());
+        assert!(state.written.is_empty());
+    }
+
+    #[test]
+    fn unverified_oil_sensor_channels_do_not_consume_coolant_replies() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            scripted_replies: VecDeque::from([
+                b"7E8 05 41 67 03 78 82\r>".to_vec(),
+                b"7E8 03 41 5C 8C\r>".to_vec(),
+                b"NO DATA\r>".to_vec(),
+            ]),
+            ..Default::default()
+        });
+        let (oil_a, oil_b) = obd.engine_oil_temp_sensors();
+        assert_eq!(oil_a.unit, Unit::NoData);
+        assert_eq!(oil_b.unit, Unit::NoData);
+        {
+            let state = state.lock().unwrap();
+            assert!(state.events.is_empty());
+            assert!(state.written.is_empty());
+            assert_eq!(state.scripted_replies.len(), 3);
+        }
+
+        let (coolant_a, coolant_b) = obd.coolant_temp_sensors();
+        assert_eq!(coolant_a.unit, Unit::Celsius);
+        assert_eq!(coolant_a.value, 80.0);
+        assert_eq!(coolant_b.unit, Unit::Celsius);
+        assert_eq!(coolant_b.value, 90.0);
+        let oil = obd.engine_oil_temp(crate::Service::Mode01);
+        assert_eq!(oil.unit, Unit::Celsius);
+        assert_eq!(oil.value, 100.0);
+        let missing = obd.engine_oil_temp(crate::Service::Mode01);
+        assert_eq!(missing.unit, Unit::NoData);
+        assert_eq!(state.lock().unwrap().written, b"0167\r015C\r015C\r");
     }
 
     #[test]

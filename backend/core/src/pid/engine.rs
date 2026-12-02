@@ -59,6 +59,15 @@ fn rpm_from_response(
     }
 }
 
+fn engine_type_from_response(response: &crate::Response) -> EngineType {
+    // Mode 01 PID 01: byte B bit 3 selects the ignition monitor family.
+    match response.checked_pid_data::<4>(&[0x41, 0x01]) {
+        Ok([_, flags, _, _]) if flags & 0x08 != 0 => EngineType::CompressionIgnition,
+        Ok(_) => EngineType::SparkIgnition,
+        Err(_) => EngineType::Unknown,
+    }
+}
+
 impl OBD {
     pub fn rpm(&mut self) -> Scalar {
         let response = self.query(Command::new_pid(b"010C"));
@@ -194,32 +203,10 @@ impl OBD {
         })
     }
 
+    /// No generic dual oil-temperature PID has been validated for these channels.
+    /// Keep the legacy event/API shape without querying coolant sensors as oil.
     pub fn engine_oil_temp_sensors(&mut self) -> (Scalar, Scalar) {
-        let mut oil_temp = (Scalar::no_data(), Scalar::no_data());
-        let response = self.query(Command::new_pid(b"0167"));
-        if *response.get_payload_size() == 0 {
-            return oil_temp;
-        }
-
-        let sensors_supported = self.sensors_supported_for(response.a_value() as u8);
-
-        if sensors_supported.contains(&SensorNumber::Sensor1) {
-            oil_temp.0 = Scalar::new(
-                response.b_value() - 40.0,
-                Unit::Celsius,
-                Some(self.unit_preferences),
-            )
-        }
-
-        if sensors_supported.contains(&SensorNumber::Sensor2) {
-            oil_temp.1 = Scalar::new(
-                response.c_value() - 40.0,
-                Unit::Celsius,
-                Some(self.unit_preferences),
-            );
-        }
-
-        oil_temp
+        (Scalar::no_data(), Scalar::no_data())
     }
 
     pub fn engine_oil_pressure(&mut self) -> Scalar {
@@ -302,15 +289,7 @@ impl OBD {
 
     pub fn get_engine_type(&mut self) -> EngineType {
         let response = self.query(Command::new_pid(b"0101"));
-        if *response.get_payload_size() == 0 {
-            return EngineType::Unknown;
-        }
-
-        match response.b_value() as u32 & 0b00001000 {
-            0 => EngineType::SparkIgnition,
-            1 => EngineType::CompressionIgnition,
-            _ => unreachable!(),
-        }
+        engine_type_from_response(&response)
     }
 }
 
@@ -324,6 +303,50 @@ mod checked_rpm_tests {
             payload: Some(payload.into()),
             payload_size: 4,
             ..Default::default()
+        }
+    }
+
+    #[test]
+    fn ignition_monitor_family_uses_bit_three_for_every_byte() {
+        for flags in 0..=u8::MAX {
+            let response = Response {
+                payload: Some(format!("41 01 00 {flags:02X} 00 00")),
+                payload_size: 6,
+                ..Default::default()
+            };
+            let expected = if flags % 16 >= 8 {
+                EngineType::CompressionIgnition
+            } else {
+                EngineType::SparkIgnition
+            };
+            assert!(
+                engine_type_from_response(&response) == expected,
+                "byte B: {flags:02X}"
+            );
+        }
+    }
+
+    #[test]
+    fn incomplete_or_wrong_monitor_status_is_unknown() {
+        assert!(matches!(
+            engine_type_from_response(&Response::no_data()),
+            EngineType::Unknown
+        ));
+        for payload in [
+            "41 01 00 08",
+            "41 01 00 GG 00 00",
+            "41 01 00 08 00 00 00",
+            "41 02 00 08 00 00",
+            "42 01 00 08 00 00",
+        ] {
+            let response = Response {
+                payload: Some(payload.into()),
+                ..Default::default()
+            };
+            assert!(
+                matches!(engine_type_from_response(&response), EngineType::Unknown),
+                "payload: {payload}"
+            );
         }
     }
 
