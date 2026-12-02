@@ -62,6 +62,21 @@ class HouseRulesTests(unittest.TestCase):
         ))
         self.assertTrue(any("criterion 'Tests'" in error for error in check(self.root)))
 
+    def test_empty_section_heading_reports_error_without_crashing(self):
+        for suffix in ("## ", "## \n", "##   \n"):
+            with self.subTest(suffix=suffix):
+                self.write("AGENTS.md", POLICY + "\n" + suffix)
+                self.assertIn("AGENTS.md must not contain empty section headings.",
+                              check(self.root))
+
+    def test_empty_heading_does_not_hide_missing_criterion(self):
+        self.write("AGENTS.md", POLICY.replace(
+            "- **Security:** validate input.\n", ""
+        ) + "\n## ")
+        errors = check(self.root)
+        self.assertIn("AGENTS.md must not contain empty section headings.", errors)
+        self.assertTrue(any("criterion 'Security'" in error for error in errors))
+
     def test_missing_roadmap(self):
         (self.root / "docs/ROADMAP.md").unlink()
         self.assertTrue(any("docs/ROADMAP.md" in error for error in check(self.root)))
