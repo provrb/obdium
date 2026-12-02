@@ -148,18 +148,22 @@ function showVehicleState(payload, notify) {
   }
 }
 
+let connectionEpoch = 0;
+
 listen("connection-status", async (event) => {
   const protocolDropdown = document.getElementById("protocol-menu");
   const protocolSelected = document.getElementById("protocol-selected");
   const status = document.getElementById("connection-details");
 
   if (event.payload.connected) {
+    if (window.disconnectPending) return;
     if (window.connected) {
       // Already connected: this is the vehicle starting or stopping to answer.
       showVehicleState(event.payload, true);
       return;
     }
 
+    const epoch = ++connectionEpoch;
     const serialPort = event.payload.serialPort;
     const baudRate = event.payload.baudRate;
     const protocol = event.payload.protocol;
@@ -204,18 +208,16 @@ listen("connection-status", async (event) => {
       updateUnitConversionDropdowns();
     }
 
-    if (serialPort === "DEMO MODE") {
-      await new Promise((r) => setTimeout(r, 15000));
-      emit("get-pids");
-      await new Promise((r) => setTimeout(r, 2000));
-      emit("get-readiness-tests");
-    } else {
-      await new Promise((r) => setTimeout(r, 7000));
-      emit("get-pids");
-      await new Promise((r) => setTimeout(r, 2000));
-      emit("get-readiness-tests");
-    }
+    const stillCurrent = () => window.connected && !window.disconnectPending && epoch === connectionEpoch;
+    await new Promise((r) => setTimeout(r, serialPort === "DEMO MODE" ? 15000 : 7000));
+    if (!stillCurrent()) return;
+    emit("get-pids");
+    await new Promise((r) => setTimeout(r, 2000));
+    if (!stillCurrent()) return;
+    emit("get-readiness-tests");
   } else {
+    ++connectionEpoch;
+    window.disconnectPending = false;
     if (!window.connected) {
       // A connect attempt failed. Say why, and let the user try again
       // (CONNECT is disabled while an attempt is in progress).

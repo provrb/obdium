@@ -27,8 +27,22 @@ export async function connectElm(baudRate, serialPort, protocol) {
 }
 
 export async function disconnectElm() {
+  if (!window.connected || window.disconnectPending) return;
+  window.disconnectPending = true;
   connectButton.disabled = true;
-  emit("disconnect-elm");
+  disconnectButton.disabled = true;
+  const status = document.getElementById("connection-details");
+  status.textContent = "DISCONNECTING…";
+  try {
+    // The connection-status event, not emit completion, confirms port closure.
+    await emit("disconnect-elm");
+  } catch (error) {
+    window.disconnectPending = false;
+    connectButton.disabled = !!window.connected;
+    disconnectButton.disabled = !window.connected;
+    if (window.connected) status.textContent = "DISCONNECT REQUEST FAILED — TRY AGAIN";
+    console.error("Failed to send disconnect request", error);
+  }
 }
 
 export function clearObdView() {
