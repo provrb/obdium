@@ -6,6 +6,7 @@ pub mod dtc_transaction;
 pub mod isotp;
 pub mod mid;
 pub mod obd;
+pub mod obdb_import;
 mod pid;
 pub mod pid_collection;
 pub mod pid_support;
