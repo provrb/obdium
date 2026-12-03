@@ -144,34 +144,27 @@ impl OBD {
         )
     }
 
-    // Read from sensor a and b
-    // If a sensor is not supported it will return 0
+    /// Independent MAF A/B readings; unsupported is not a measured zero.
     pub fn read_mass_air_flow_sensor(&mut self) -> (Scalar, Scalar) {
-        let mut data = (Scalar::no_data(), Scalar::no_data());
         let response = self.query(Command::new_pid(b"0166"));
-        if *response.get_payload_size() == 0 {
-            return data;
+        let Ok([support, b, c, d, e]) = response.checked_pid_data::<5>(&[0x41, 0x66]) else {
+            return (Scalar::no_data(), Scalar::no_data());
+        };
+        if support & !0x03 != 0 {
+            return (Scalar::no_data(), Scalar::no_data());
         }
-
-        let sensors_supported = self.sensors_supported_for(response.a_value() as u8);
-
-        if sensors_supported.contains(&SensorNumber::Sensor1) {
-            data.0 = Scalar::new(
-                ((256.0 * response.b_value()) + response.c_value()) / 32.0,
-                Unit::GramsPerSecond,
-                Some(self.unit_preferences),
-            );
-        }
-
-        if sensors_supported.contains(&SensorNumber::Sensor2) {
-            data.1 = Scalar::new(
-                ((256.0 * response.d_value()) + response.e_value()) / 32.0,
-                Unit::GramsPerSecond,
-                Some(self.unit_preferences),
-            );
-        }
-
-        data
+        let flow = |mask, bytes| {
+            if support & mask == 0 {
+                Scalar::no_data()
+            } else {
+                Scalar::new(
+                    f32::from(u16::from_be_bytes(bytes)) / 32.0,
+                    Unit::GramsPerSecond,
+                    None,
+                )
+            }
+        };
+        (flow(0x01, [b, c]), flow(0x02, [d, e]))
     }
 
     pub fn abs_barometric_pressure(&mut self) -> Scalar {
