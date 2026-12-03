@@ -4,9 +4,10 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use xz2::read::XzDecoder;
+use xz2::{read::XzDecoder, stream::Stream};
 
 const EXPECTED_BYTES: u64 = 1_453_146_112;
+const XZ_DECODER_MEMORY_LIMIT_BYTES: u64 = 128 * 1024 * 1024;
 const SQLITE_HEADER: &[u8; 16] = b"SQLite format 3\0";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,6 +55,20 @@ fn prepare_database(
     destination: &Path,
     expected: u64,
 ) -> io::Result<VpicPreparation> {
+    prepare_database_with_memory_limit(
+        archive,
+        destination,
+        expected,
+        XZ_DECODER_MEMORY_LIMIT_BYTES,
+    )
+}
+
+fn prepare_database_with_memory_limit(
+    archive: &Path,
+    destination: &Path,
+    expected: u64,
+    decoder_memory_limit: u64,
+) -> io::Result<VpicPreparation> {
     match fs::symlink_metadata(destination) {
         Ok(metadata) if metadata.is_file() => {
             validate(&mut File::open(destination)?, expected)?;
@@ -82,7 +97,8 @@ fn prepare_database(
         .open(&staging_path)?;
     let staging = StagingFile(staging_path);
 
-    let decoder = XzDecoder::new(input);
+    let stream = Stream::new_stream_decoder(decoder_memory_limit, 0).map_err(io::Error::other)?;
+    let decoder = XzDecoder::new_stream(input, stream);
     let count = io::copy(&mut decoder.take(limit), &mut output)?;
     if count != expected {
         return Err(io::Error::new(
@@ -200,6 +216,17 @@ mod tests {
         fs::write(&archive, b"not an xz stream").unwrap();
         assert!(prepare_database(&archive, &fixture.destination(), 32).is_err());
         assert!(!fixture.destination().exists());
+        assert!(!fixture.staging().exists());
+    }
+
+    #[test]
+    fn decoder_memory_limit_rejects_archive_before_publication() {
+        let fixture = Fixture::new();
+        let archive = fixture.archive(&fixture_bytes());
+        let destination = fixture.destination();
+
+        assert!(prepare_database_with_memory_limit(&archive, &destination, 32, 1).is_err());
+        assert!(!destination.exists());
         assert!(!fixture.staging().exists());
     }
 
