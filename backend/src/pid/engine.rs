@@ -2,7 +2,7 @@ use std::fmt;
 
 use crate::{
     scalar::{Scalar, Unit},
-    Command, SensorNumber, Service, OBD,
+    Command, Service, OBD,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -68,6 +68,27 @@ fn engine_type_from_response(response: &crate::Response) -> EngineType {
     }
 }
 
+/// PID 67 in the documented two-sensor, three-data-byte profile.
+fn coolant_sensors_from_response(
+    response: &crate::Response,
+    preferences: crate::scalar::UnitPreferences,
+) -> (Scalar, Scalar) {
+    let Ok([support, first, second]) = response.checked_pid_data::<3>(&[0x41, 0x67]) else {
+        return (Scalar::no_data(), Scalar::no_data());
+    };
+    if support & !0x03 != 0 {
+        return (Scalar::no_data(), Scalar::no_data());
+    }
+    let temperature = |mask, raw| {
+        if support & mask == 0 {
+            Scalar::no_data()
+        } else {
+            Scalar::new(f32::from(raw) - 40.0, Unit::Celsius, Some(preferences))
+        }
+    };
+    (temperature(0x01, first), temperature(0x02, second))
+}
+
 impl OBD {
     pub fn rpm(&mut self) -> Scalar {
         let response = self.query(Command::new_pid(b"010C"));
@@ -97,31 +118,8 @@ impl OBD {
     }
 
     pub fn coolant_temp_sensors(&mut self) -> (Scalar, Scalar) {
-        let mut coolant_temp = (Scalar::no_data(), Scalar::no_data());
         let response = self.query(Command::new_pid(b"0167"));
-        if *response.get_payload_size() == 0 {
-            return coolant_temp;
-        }
-
-        let sensors_supported = self.sensors_supported_for(response.a_value() as u8);
-
-        if sensors_supported.contains(&SensorNumber::Sensor1) {
-            coolant_temp.0 = Scalar::new(
-                response.b_value() - 40.0,
-                Unit::Celsius,
-                Some(self.unit_preferences),
-            )
-        }
-
-        if sensors_supported.contains(&SensorNumber::Sensor2) {
-            coolant_temp.1 = Scalar::new(
-                response.c_value() - 40.0,
-                Unit::Celsius,
-                Some(self.unit_preferences),
-            );
-        }
-
-        coolant_temp
+        coolant_sensors_from_response(&response, self.unit_preferences)
     }
 
     pub fn engine_fuel_rate(&mut self) -> Scalar {
@@ -384,5 +382,70 @@ mod checked_rpm_tests {
             let result = rpm_from_response(&fixture(payload), Default::default());
             assert_eq!(result.unit, Unit::NoData, "payload: {payload}");
         }
+    }
+}
+
+#[cfg(test)]
+mod coolant_sensor_tests {
+    use super::*;
+    use crate::Response;
+
+    fn fixture(payload: &str) -> Response {
+        Response {
+            payload: Some(payload.into()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn coolant_sensor_slots_use_independent_support_and_values() {
+        for (payload, expected) in [
+            ("41 67 03 78 82", [Some(80.0), Some(90.0)]),
+            ("41 67 01 28 FF", [Some(0.0), None]),
+            ("41 67 02 FF 00", [None, Some(-40.0)]),
+            ("41 67 03 00 FF", [Some(-40.0), Some(215.0)]),
+            ("41 67 00 FF FF", [None, None]),
+        ] {
+            let (first, second) =
+                coolant_sensors_from_response(&fixture(payload), Default::default());
+            for (reading, expected) in [first, second].into_iter().zip(expected) {
+                if let Some(expected) = expected {
+                    assert_eq!(reading.unit, Unit::Celsius);
+                    assert_eq!(reading.value, expected);
+                } else {
+                    assert_eq!(reading.unit, Unit::NoData);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn coolant_sensor_payload_rejects_malformed_and_unverified_layouts() {
+        for payload in [
+            "41 67 03 78",
+            "41 67 03 GG 82",
+            "41 67 03 78 82 00",
+            "41 67 04 78 82",
+            "41 67 83 78 82",
+            "41 68 03 78 82",
+            "42 67 03 78 82",
+            "NO DATA",
+        ] {
+            let (first, second) =
+                coolant_sensors_from_response(&fixture(payload), Default::default());
+            assert_eq!(first.unit, Unit::NoData, "{payload}");
+            assert_eq!(second.unit, Unit::NoData, "{payload}");
+        }
+    }
+
+    #[test]
+    fn coolant_sensor_preferences_convert_only_available_readings() {
+        let mut preferences = crate::scalar::UnitPreferences::default();
+        preferences.set_temp(Unit::Fahrenheit);
+        let (first, second) =
+            coolant_sensors_from_response(&fixture("41 67 02 FF 28"), preferences);
+        assert_eq!(first.unit, Unit::NoData);
+        assert_eq!(second.unit, Unit::Fahrenheit);
+        assert_eq!(second.value, 32.0);
     }
 }
