@@ -1,3 +1,4 @@
+pub mod aftertreatment;
 pub mod air;
 pub mod diagnostics;
 pub mod engine;
