@@ -57,3 +57,7 @@ Two deliberate differences from the reference: out-of-range values are errors in
 The same 33-repository structural check now estimates 5306 of 5980 Mode 22 objects across 29 models. This is not validated vehicle support. Still rejected: missing reply address, session changes, enumerations, signed fields over two bytes and custom timeouts.
 
 Automatic selection remains partial: choosing the signalset from a verified VIN/ECU identity belongs to F23.02, and the exact response length still needs a verified source. ODX/PDX import and DoIP are not implemented here.
+
+## Follow-up — observed response length
+
+OBDb does not publish exact response lengths. `ObdbRead::bind_observed` uses the length of the complete payload reassembled by the transport and still rejects anything shorter than the declared fields. This removes the length blocker for automatic reads, but is weaker variant evidence than a verified exact length; `bind` remains available for that.

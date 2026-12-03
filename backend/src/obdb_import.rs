@@ -432,6 +432,14 @@ impl ObdbRead {
             profile,
         })
     }
+
+    /// Bind the length of a complete payload reassembled by ISO-TP or DoIP.
+    /// The transport proves the length; the source only bounds it from below,
+    /// so this does not identify the ECU variant as an exact length would.
+    pub fn bind_observed(self, response: &[u8]) -> Result<ObdbReadProfile, ObdbError> {
+        let length = response.len().max(self.minimum_response_bytes);
+        self.bind(length)
+    }
 }
 
 /// Reads for one ECU, with the reason for every definition left out.
@@ -1180,5 +1188,26 @@ mod tests {
         let catalog = serde_json::to_vec(&signalset(vec![old])).unwrap();
         let unknown = select_reads(&catalog, REQUEST, None).unwrap();
         assert_eq!(unknown.rejected, [(0x1234, ObdbError::YearRequired)]);
+    }
+
+    #[test]
+    fn observed_length_accepts_longer_but_never_truncated_responses() {
+        let catalog = serde_json::to_vec(&signalset(vec![command()])).unwrap();
+        let read = select_reads(&catalog, REQUEST, None).unwrap().reads.remove(0);
+        let decode = |response: &[u8]| {
+            let p = read.clone().bind_observed(response)?;
+            let value = p.decode(REPLY, response)?[0].value;
+            Ok(value)
+        };
+        assert_eq!(decode(&[0x62, 0x12, 0x34, 0, 100]), Ok(Some(50.0)));
+        assert_eq!(decode(&[0x62, 0x12, 0x34, 0, 100, 7, 7]), Ok(Some(50.0)));
+        assert_eq!(
+            decode(&[0x62, 0x12, 0x34, 0]),
+            Err(ObdbError::Profile(DecodeError::ResponseLength))
+        );
+        assert_eq!(
+            decode(&[0x7f, 0x22, 0x31]),
+            Err(ObdbError::Profile(DecodeError::NegativeResponse(0x31)))
+        );
     }
 }
