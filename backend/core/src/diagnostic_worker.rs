@@ -266,13 +266,13 @@ impl DiagnosticWorker {
         if self.shutdown_panicked {
             return Err(io::Error::other("diagnostic worker panicked"));
         }
-        let Some(thread) = self.thread.as_ref() else {
+        let Some(thread) = self.thread.take() else {
             return Ok(true);
         };
         if !thread.is_finished() {
+            self.thread = Some(thread);
             return Ok(false);
         }
-        let thread = self.thread.take().expect("finished thread exists");
         if thread.join().is_err() {
             self.shutdown_panicked = true;
             return Err(io::Error::other("diagnostic worker panicked"));
@@ -611,9 +611,12 @@ mod tests {
         worker.submit(DiagnosticRequest::Disconnect).unwrap();
         admission.recv_timeout(Duration::from_secs(5)).unwrap();
         worker.begin_shutdown();
-        assert!(!worker.poll_shutdown().unwrap());
+        let first_poll = worker.poll_shutdown();
+        let second_poll = worker.poll_shutdown();
         assert!(matches!(worker.poll(), Err(SubmitError::Unavailable)));
         release.send(()).unwrap();
+        assert!(matches!(first_poll, Ok(false)));
+        assert!(matches!(second_poll, Ok(false)));
         wait_for_shutdown(&mut worker);
         assert!(worker.poll_shutdown().unwrap());
         assert!(matches!(worker.poll(), Err(SubmitError::Unavailable)));
