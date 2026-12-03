@@ -121,6 +121,40 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual(m.cleanup(self.root / "managed", True), [])
         self.assertTrue((cache / "registry" / "keep").exists())
 
+    def test_disposable_build_redirects_and_removes_outputs(self):
+        external = self.root.parent / "existing-target"
+        external.mkdir()
+        (external / "keep").write_text("preserve")
+        code = ("import os,pathlib,sys; root=pathlib.Path(os.environ['DEV_MAINT_TASK_DIR']); "
+                "paths=[pathlib.Path(os.environ[k]) for k in ('CARGO_TARGET_DIR','PYTHONPYCACHEPREFIX')]; "
+                "assert all(p.parent==root for p in paths); "
+                "[(p.mkdir(exist_ok=True), (p/'output').write_text('temp')) for p in paths]; sys.exit(7)")
+        with patch.dict(os.environ, {"CARGO_TARGET_DIR": str(external)}):
+            self.assertEqual(m.run_job(self.root, [sys.executable, "-B", "-c", code], disposable_build=True), 7)
+            self.assertEqual(os.environ["CARGO_TARGET_DIR"], str(external))
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.assertEqual((external / "keep").read_text(), "preserve")
+
+    def test_default_run_preserves_configured_target(self):
+        target = self.root.parent / "existing-target"
+        code = "import os,sys; assert os.environ['CARGO_TARGET_DIR']==sys.argv[1]"
+        with patch.dict(os.environ, {"CARGO_TARGET_DIR": str(target)}):
+            self.assertEqual(m.run_job(self.root, [sys.executable, "-B", "-c", code, str(target)]), 0)
+
+    def test_run_admission_uses_disposable_threshold(self):
+        with patch.object(m, "free_space", return_value={"free_bytes": 24*m.GB, "managed_free_bytes": 30*m.GB}), patch.object(m, "run_job") as run, patch.object(sys, "argv", ["maintenance.py", "--profile", "apollo", "run", "--disposable-build", "--", "unused"]):
+            self.assertEqual(m.main(), 75)
+            run.assert_not_called()
+
+    def test_mount_is_not_removed(self):
+        job = self.job()
+        mount = job / "temp" / "nested"
+        mount.mkdir()
+        (mount / "keep").write_text("preserve")
+        with patch.object(m.os.path, "ismount", side_effect=lambda p: p == mount):
+            self.assertEqual(m.cleanup(self.root, True)[0]["status"], "blocked")
+        self.assertEqual((mount / "keep").read_text(), "preserve")
+
 
 if __name__ == "__main__":
     unittest.main()
