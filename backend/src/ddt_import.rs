@@ -190,7 +190,11 @@ fn three_bytes(text: &str) -> Option<[u8; 3]> {
         return None;
     }
     let mut result = [0; 3];
-    for (out, pair) in result.iter_mut().zip(hex.chunks_exact(2)) {
+    let (pairs, remainder) = hex.as_chunks::<2>();
+    if !remainder.is_empty() {
+        return None;
+    }
+    for (out, pair) in result.iter_mut().zip(pairs) {
         let pair = std::str::from_utf8(pair).ok()?;
         *out = u8::from_str_radix(pair, 16).ok()?;
     }
