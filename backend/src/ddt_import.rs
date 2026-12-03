@@ -26,7 +26,9 @@ pub enum ImportError {
     InvalidName,
     #[error("Unsupported DDT request or data semantics")]
     Unsupported,
-    #[error("Selected DDT field has no explicit unit; dimensionless values require an explicit unit")]
+    #[error(
+        "Selected DDT field has no explicit unit; dimensionless values require an explicit unit"
+    )]
     MissingUnit,
     #[error("Incomplete catalog identity evidence")]
     IncompleteIdentity,
@@ -536,7 +538,11 @@ mod tests {
         }));
         let imported = import(d.clone()).unwrap();
         assert_eq!(
-            imported.profile.decode(&[0x62, 0x12, 0x34, 0, 100]).unwrap()[0].value,
+            imported
+                .profile
+                .decode(&[0x62, 0x12, 0x34, 0, 100])
+                .unwrap()[0]
+                .value,
             42.0
         );
         let bytes = serde_json::to_vec(&d).unwrap();
@@ -549,13 +555,19 @@ mod tests {
     #[test]
     fn omitted_unit_is_distinct_from_explicit_dimensionless_unit() {
         let mut d = definition();
-        d["data"]["measurement"].as_object_mut().unwrap().remove("unit");
+        d["data"]["measurement"]
+            .as_object_mut()
+            .unwrap()
+            .remove("unit");
         assert_eq!(import(d.clone()).unwrap_err(), ImportError::MissingUnit);
         d["data"]["measurement"]["unit"] = json!(" ");
         assert_eq!(import(d.clone()).unwrap_err(), ImportError::MissingUnit);
         d["data"]["measurement"]["unit"] = json!("1");
         let imported = import(d).unwrap();
-        let values = imported.profile.decode(&[0x62, 0x12, 0x34, 0, 100]).unwrap();
+        let values = imported
+            .profile
+            .decode(&[0x62, 0x12, 0x34, 0, 100])
+            .unwrap();
         assert_eq!(values[0].unit, "1");
         assert_eq!(values[0].value, 42.0);
     }
