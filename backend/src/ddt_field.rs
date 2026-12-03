@@ -36,6 +36,16 @@ enum ByteOrder {
     Little,
 }
 
+/// Explicit normalized numeric bit window, after byte-order conversion.
+/// Offset zero is the least significant bit of the assembled integer.
+/// This is deliberately not the DDT source bitoffset convention.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BitWindow {
+    lsb_offset: usize,
+    bit_count: usize,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Field {
@@ -45,6 +55,8 @@ struct Field {
     byte_width: usize,
     endian: ByteOrder,
     signed: bool,
+    #[serde(default)]
+    bit_window: Option<BitWindow>,
     step: f64,
     offset: f64,
     divisor: f64,
@@ -77,9 +89,26 @@ fn valid_text(value: &str) -> bool {
 }
 
 impl Field {
+    fn bit_range(&self) -> Option<(usize, usize)> {
+        if !(1..=4).contains(&self.byte_width) {
+            return None;
+        }
+        let container_bits = self.byte_width * 8;
+        let (offset, count) = self
+            .bit_window
+            .as_ref()
+            .map_or((0, container_bits), |window| {
+                (window.lsb_offset, window.bit_count)
+            });
+        if count == 0 || offset.checked_add(count)? > container_bits {
+            return None;
+        }
+        Some((offset, count))
+    }
+
     fn valid(&self, response_bytes: usize) -> bool {
         self.first_byte >= 4
-            && (1..=4).contains(&self.byte_width)
+            && self.bit_range().is_some()
             && (!self.signed || self.byte_width <= 2)
             && self
                 .first_byte
@@ -108,7 +137,8 @@ impl Field {
                 .rev()
                 .fold(0_i64, |raw, byte| (raw << 8) | i64::from(*byte)),
         };
-        let bits = self.byte_width * 8;
+        let (offset, bits) = self.bit_range().ok_or(DecodeError::InvalidField)?;
+        let unsigned = (unsigned >> offset) & ((1_i64 << bits) - 1);
         let raw = if self.signed && unsigned & (1_i64 << (bits - 1)) != 0 {
             unsigned - (1_i64 << bits)
         } else {
@@ -334,6 +364,78 @@ mod tests {
         );
         p["fields"] = json!([first.clone(), first]);
         assert!(parse(p).is_err());
+    }
+
+    #[test]
+    fn explicit_bit_windows_decode_after_byte_order_conversion() {
+        for (endian, offset, count, expected) in [
+            ("big", 4, 8, 0xbc),
+            ("little", 4, 8, 0x4a),
+            ("big", 12, 4, 0xa),
+            ("little", 0, 4, 0xb),
+            ("big", 0, 16, 0xabc4),
+        ] {
+            let mut f = field();
+            f["endian"] = json!(endian);
+            f["bit_window"] = json!({"lsb_offset":offset, "bit_count":count});
+            let profile = parse(definition(f)).unwrap();
+            let response = [0x62, 0x12, 0x34, 0xab, 0xc4];
+            assert_eq!(profile.decode(&response).unwrap()[0].raw, expected);
+        }
+    }
+
+    #[test]
+    fn signed_bit_window_uses_its_own_sign_bit() {
+        let mut f = field();
+        f["signed"] = json!(true);
+        f["bit_window"] = json!({"lsb_offset":4, "bit_count":5});
+        let profile = parse(definition(f)).unwrap();
+        for (bytes, expected) in [
+            ([0x01, 0x00], -16),
+            ([0x00, 0xf0], 15),
+            ([0xff, 0xff], -1),
+            ([0xfe, 0x0f], 0),
+        ] {
+            let response = [0x62, 0x12, 0x34, bytes[0], bytes[1]];
+            assert_eq!(profile.decode(&response).unwrap()[0].raw, expected);
+        }
+    }
+
+    #[test]
+    fn single_bit_and_full_unsigned_width_preserve_boundaries() {
+        let mut f = field();
+        f["byte_width"] = json!(4);
+        f["bit_window"] = json!({"lsb_offset":31, "bit_count":1});
+        let mut p = definition(f.clone());
+        p["response_bytes"] = json!(7);
+        let response = [0x62, 0x12, 0x34, 0xff, 0xff, 0xff, 0xff];
+        let profile = parse(p.clone()).unwrap();
+        assert_eq!(profile.decode(&response).unwrap()[0].raw, 1);
+        assert_eq!(
+            profile.decode(&[0x62, 0x12, 0x34, 0x7f, 0xff, 0xff, 0xff]).unwrap()[0].raw,
+            0
+        );
+        f["bit_window"] = json!({"lsb_offset":0, "bit_count":32});
+        p["fields"] = json!([f]);
+        let profile = parse(p).unwrap();
+        assert_eq!(profile.decode(&response).unwrap()[0].raw, 0xffff_ffff);
+    }
+
+    #[test]
+    fn invalid_bit_windows_fail_before_decoding() {
+        for window in [
+            json!({"lsb_offset":0, "bit_count":0}),
+            json!({"lsb_offset":16, "bit_count":1}),
+            json!({"lsb_offset":15, "bit_count":2}),
+            json!({"lsb_offset":usize::MAX, "bit_count":2}),
+            json!({"lsb_offset":1, "bit_count":usize::MAX}),
+            json!({"lsb_offset":0, "bit_count":17}),
+            json!({"lsb_offset":0, "bit_count":1, "bitoffset":0}),
+        ] {
+            let mut f = field();
+            f["bit_window"] = window;
+            assert!(parse(definition(f)).is_err());
+        }
     }
 
     #[test]
