@@ -150,7 +150,10 @@ mod exhaust_temperature_tests {
         assert_eq!(readings[0].ecu, CanId::Standard(0x7E8));
         assert_eq!(readings[0].pid, 0x78);
         assert_eq!(readings[0].raw, [5, 1, 0x90, 0xFF, 0xFF, 0x19, 0, 0, 0]);
-        assert_eq!(readings[0].tenths_celsius, [Some(0), None, Some(6000), None]);
+        assert_eq!(
+            readings[0].tenths_celsius,
+            [Some(0), None, Some(6000), None]
+        );
         assert_eq!(readings[1].ecu, CanId::Extended(0x18DAF110));
         assert_eq!(readings[1].tenths_celsius, [None, Some(1), None, None]);
     }
@@ -160,7 +163,10 @@ mod exhaust_temperature_tests {
         let raw = "7E8 10 0B 41 79 0F 00 00 01\r7E8 21 8F 01 91 FF FF 00 00";
         let readings = decode_can_exhaust_temperatures(0x79, raw).unwrap();
         assert_eq!(readings[0].pid, 0x79);
-        assert_eq!(readings[0].tenths_celsius, [Some(-400), Some(-1), Some(1), Some(65135)]);
+        assert_eq!(
+            readings[0].tenths_celsius,
+            [Some(-400), Some(-1), Some(1), Some(65135)]
+        );
         let absent = "7E8 10 0B 41 79 00 FF FF FF\r7E8 21 FF FF FF FF FF";
         assert_eq!(
             decode_can_exhaust_temperatures(0x79, absent).unwrap()[0].tenths_celsius,
@@ -185,7 +191,9 @@ mod exhaust_temperature_tests {
         let unknown = "7E8 10 0B 41 78 81 00 00 00\r7E8 21 00 00 00 00 00";
         assert_eq!(
             decode_can_exhaust_temperatures(0x78, unknown),
-            Err(ExhaustTemperatureError::UnknownSupportBits(CanId::Standard(0x7E8)))
+            Err(ExhaustTemperatureError::UnknownSupportBits(
+                CanId::Standard(0x7E8)
+            ))
         );
         assert_eq!(
             decode_can_exhaust_temperatures(0x77, ""),
