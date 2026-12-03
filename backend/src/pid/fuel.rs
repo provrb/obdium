@@ -298,7 +298,7 @@ mod fuel_measurement_tests {
         ] {
             let value = injection_timing_from_response(&fixture(payload));
             assert_eq!(value.unit, Unit::Degrees);
-            assert!((value.value - expected).abs() < 0.0001);
+            assert!((f64::from(value.value) - expected).abs() < 0.0001);
         }
         for payload in ["41 5D 69", "41 5D 69 GG", "41 5D 69 00 00", "41 0E 69 00", "NO DATA"] {
             assert_eq!(injection_timing_from_response(&fixture(payload)).unit, Unit::NoData);
@@ -315,7 +315,7 @@ mod fuel_measurement_tests {
         ] {
             let value = cylinder_mass_from_response(&fixture(payload));
             assert_eq!(value.unit, Unit::MiligramsPerStroke);
-            assert_eq!(value.value, expected);
+            assert_eq!(f64::from(value.value), expected);
         }
         for payload in ["41 A2 04", "41 A2 04 GG", "41 A2 04 00 00", "41 9D 04 00", "NO DATA"] {
             assert_eq!(cylinder_mass_from_response(&fixture(payload)).unit, Unit::NoData);
