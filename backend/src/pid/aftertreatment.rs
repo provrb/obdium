@@ -189,9 +189,7 @@ fn decode_nox_data(
         sensors: std::array::from_fn(|index| {
             if !supported(mask, index as u8) {
                 NoxSensorReading::Unsupported
-            } else if layout == NoxLayout::NoResultUpperNibble
-                && supported(mask, index as u8 + 4)
-            {
+            } else if layout == NoxLayout::NoResultUpperNibble && supported(mask, index as u8 + 4) {
                 NoxSensorReading::NoResult
             } else {
                 let offset = 1 + index * 2;
@@ -310,7 +308,7 @@ fn decode_data(
                 fluid_type,
                 concentration_quarter_percent: (supported(a, 1)
                     && fluid_type != Some(DefType::SensorFault))
-                    .then_some(b),
+                .then_some(b),
                 temperature_celsius: supported(a, 2).then(|| i16::from(c) - 40),
                 tank_level_raw: supported(a, 3).then_some(d),
             })
