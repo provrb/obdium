@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import time
@@ -22,9 +23,11 @@ START_DEMO_NAME = "Start synthetic demo"
 END_DEMO_NAME = "End synthetic demo"
 READ_SAMPLE_NAME = "Read synthetic sample again"
 ACTIVE_DEMO_NAME = "SYNTHETIC DEMO — no vehicle connected"
-WINDOW_TITLE = "OBDium | Slint preview"
 PRIVATE_ATSPI_BUS_ENV = "OBDIUM_PRIVATE_ATSPI_BUS"
-SPACE_KEYSYM = 0x20
+WINDOW_ID_PATTERN = re.compile(
+    r'^\s+(0x[0-9a-fA-F]+) "OBDium \| Slint preview":',
+    re.MULTILINE,
+)
 REQUIRED_TEXT_NAMES = {
     "OBDium",
     "Engine speed",
@@ -139,17 +142,39 @@ def require_keyboard_focusable(button: object, name: str) -> None:
         raise AssertionError(f"AT-SPI button {name!r} is not keyboard focusable")
 
 
-def send_keyboard_event(keysym: int) -> None:
+def focus_window(window_id: str) -> None:
     try:
-        sent = Atspi.generate_keyboard_event(
-            keysym,
-            None,
-            Atspi.KeySynthType.SYM,
+        subprocess.run(
+            ["xdotool", "windowfocus", "--sync", window_id],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=5,
         )
-    except GLib.Error as error:
-        raise RuntimeError("AT-SPI could not synthesize a keyboard event") from error
-    if not sent:
-        raise RuntimeError("AT-SPI did not synthesize a keyboard event")
+        focused = subprocess.run(
+            ["xdotool", "getwindowfocus"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RuntimeError("could not focus the Slint preview window") from error
+    if focused.stdout.strip().lower() != window_id.lower():
+        raise RuntimeError("X11 keyboard focus is not on the Slint preview window")
+
+
+def send_space_key() -> None:
+    try:
+        subprocess.run(
+            ["xdotool", "key", "--clearmodifiers", "space"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RuntimeError("could not send Space to the focused Slint preview") from error
 
 
 def stop_process(process: subprocess.Popen[bytes]) -> None:
@@ -163,7 +188,7 @@ def stop_process(process: subprocess.Popen[bytes]) -> None:
         process.wait(timeout=2)
 
 
-def wait_for_window(process: subprocess.Popen[bytes], deadline: float) -> None:
+def wait_for_window(process: subprocess.Popen[bytes], deadline: float) -> str:
     while time.monotonic() < deadline:
         if process.poll() is not None:
             raise RuntimeError(
@@ -181,8 +206,9 @@ def wait_for_window(process: subprocess.Popen[bytes], deadline: float) -> None:
             raise RuntimeError("X11 window query timed out") from error
         if result.returncode != 0:
             raise RuntimeError(f"X11 window query failed: {result.stderr.strip()}")
-        if f'"{WINDOW_TITLE}"' in result.stdout:
-            return
+        match = WINDOW_ID_PATTERN.search(result.stdout)
+        if match is not None:
+            return match.group(1)
         time.sleep(0.1)
     raise TimeoutError("Slint preview window did not appear")
 
@@ -228,7 +254,7 @@ def run(executable: Path) -> int:
 
     try:
         # Let Slint initialize its native adapter before enabling AT-SPI.
-        wait_for_window(process, deadline)
+        window_id = wait_for_window(process, deadline)
         enable_atspi_for_smoke()
 
         application = None
@@ -270,9 +296,10 @@ def run(executable: Path) -> int:
 
         require_combo_labels(application, REQUIRED_INITIAL_COMBO_NAMES)
         require_keyboard_focusable(start[0], START_DEMO_NAME)
+        focus_window(window_id)
         if not start[0].get_component_iface().grab_focus():
             raise AssertionError("Could not focus the synthetic demo button")
-        send_keyboard_event(SPACE_KEYSYM)
+        send_space_key()
         wait_for_name(application, ACTIVE_DEMO_NAME, deadline)
         end_demo = wait_for_button(
             application,

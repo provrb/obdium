@@ -124,6 +124,6 @@ Extend the existing explicit Linux window smoke to spawn the actual Rust Diagnos
 
 ## F22.05 — Accessible control names and keyboard activation
 
-Give each preview ComboBox an accessible label that describes its purpose. Extend the private Linux AT-SPI smoke to verify those labels, check that the demo buttons expose keyboard focusability, request focus on the synthetic demo button, and verify Space starts only the synthetic demo. The smoke checks the actual native Slint window and accessible tree; it does not enumerate ports, open an adapter, send ECU commands or write data.
+Give each preview ComboBox an accessible label that describes its purpose. Extend the private Linux AT-SPI smoke to verify those labels, check that demo buttons expose keyboard focusability, focus the native X11 window and synthetic demo button, then send Space through XTest and verify that only the synthetic demo starts. This verifies the actual window and accessible tree; it does not enumerate ports, open an adapter, send ECU commands or write data. `xdotool` is a Linux CI smoke prerequisite, not an application runtime dependency.
 
 This covers preview labels and one keyboard activation path only. The AT-SPI adapter does not expose a reliable focused-state assertion, so Tab order and visible-focus rendering still need separate acceptance. Full screen-reader review, all-control keyboard traversal and parity with the legacy screens remain open. Exact-head CI and visual acceptance are required; no physical hardware or vehicle test is involved.
