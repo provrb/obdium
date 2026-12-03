@@ -99,8 +99,7 @@ fn decode_data(
                 tenths_celsius: std::array::from_fn(|index| {
                     supported(bytes[0], index as u8).then(|| {
                         let offset = 1 + index * 2;
-                        i32::from(u16::from_be_bytes([bytes[offset], bytes[offset + 1]]))
-                            - 400
+                        i32::from(u16::from_be_bytes([bytes[offset], bytes[offset + 1]])) - 400
                     })
                 }),
             })
@@ -184,7 +183,7 @@ mod tests {
     const ECU: CanId = CanId::Standard(0x7E8);
 
     #[test]
-    fn dpf_pressure_keeps_signed_delta_and_unsigned_absolute_fields() {
+    fn dpf_pressure_keeps_signed_delta_and_unsigned_inlet_outlet_fields() {
         let raw = "7E8 10 09 41 7A 07 FF 9C FF\r7E8 21 FF 00 00";
         let values = decode_can_aftertreatment(0x7A, raw).unwrap();
         assert_eq!(values[0].ecu, ECU);
@@ -310,14 +309,23 @@ mod tests {
 
     #[test]
     fn unsupported_layouts_and_transport_errors_fail_closed() {
-        for (pid, length, reserved) in [(0x7A, 7, 8), (0x7B, 7, 8), (0x7C, 9, 16), (0x85, 10, 16), (0x8B, 7, 128)] {
+        for (pid, length, reserved) in [
+            (0x7A, 7, 8),
+            (0x7B, 7, 8),
+            (0x7C, 9, 16),
+            (0x85, 10, 16),
+            (0x8B, 7, 128),
+        ] {
             let mut bytes = vec![0; length];
             assert!(decode_data(pid, ECU, &bytes[..length - 1]).is_err());
             bytes.push(0);
             assert!(decode_data(pid, ECU, &bytes).is_err());
             bytes.pop();
             bytes[0] = reserved;
-            assert_eq!(decode_data(pid, ECU, &bytes), Err(AftertreatmentError::UnknownBits(ECU)));
+            assert_eq!(
+                decode_data(pid, ECU, &bytes),
+                Err(AftertreatmentError::UnknownBits(ECU))
+            );
         }
         assert_eq!(
             decode_data(0x8B, ECU, &[1, 16, 0, 0, 0, 0, 0]),
