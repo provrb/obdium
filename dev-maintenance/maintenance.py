@@ -9,6 +9,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 
 GB = 10**9
@@ -112,19 +113,85 @@ def cleanup(root, apply=False):
     return results
 
 
-def audit(repo, profile, root):
-    results = []
-    candidates = [repo / name for name in PROFILES[profile]] + [root]
-    for path in candidates:
-        try:
-            results.append({"path": str(path), "bytes": size(path)})
-        except (OSError, ValueError) as exc:
-            results.append({"path": str(path), "status": "unknown", "reason": str(exc)})
-    probe = root
+def free_space(repo, root):
+    probe = checked(root)
     while not probe.exists():
         probe = probe.parent
     return {"free_bytes": shutil.disk_usage(repo).free,
-            "managed_free_bytes": shutil.disk_usage(probe).free, "paths": results}
+            "managed_free_bytes": shutil.disk_usage(probe).free}
+
+
+def audit_size(path, seconds=2.0, max_entries=100_000):
+    """Bound read-only traversal; report partial totals, never follow links."""
+    path = checked(path)
+    deadline = time.monotonic() + seconds
+    total = entries = skipped = errors = 0
+    limited = False
+    stack = []
+    try:
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            return {"bytes": 0, "status": "absent"}
+        if stat.S_ISREG(info.st_mode):
+            return {"bytes": info.st_size, "status": "complete"}
+        if not stat.S_ISDIR(info.st_mode):
+            raise ValueError(f"Unsupported file: {path}")
+        stack.append(os.scandir(path))
+        while stack:
+            if entries >= max_entries or time.monotonic() >= deadline:
+                limited = True
+                break
+            try:
+                entry = next(stack[-1])
+            except StopIteration:
+                stack.pop().close()
+                continue
+            except OSError:
+                errors += 1
+                stack.pop().close()
+                continue
+            entries += 1
+            try:
+                item = entry.stat(follow_symlinks=False)
+                if (stat.S_ISLNK(item.st_mode) or
+                        getattr(item, "st_file_attributes", 0) & 0x400 or
+                        item.st_dev != info.st_dev):
+                    skipped += 1
+                elif stat.S_ISREG(item.st_mode):
+                    total += item.st_size
+                elif stat.S_ISDIR(item.st_mode):
+                    stack.append(os.scandir(entry.path))
+                else:
+                    skipped += 1
+            except OSError:
+                errors += 1
+    finally:
+        for scan in stack:
+            scan.close()
+    return {"bytes": total, "status": "partial" if limited or skipped or errors else "complete",
+            "entries": entries, "skipped": skipped, "errors": errors, "limit_reached": limited}
+
+
+def cache_paths():
+    home = Path.home()
+    local = Path(os.environ.get("LOCALAPPDATA") or home / ".cache")
+    cargo = Path(os.environ.get("CARGO_HOME") or home / ".cargo")
+    return [cargo / "registry", cargo / "git",
+            Path(os.environ.get("npm_config_cache") or (local / "npm-cache" if os.name == "nt" else home / ".npm"))]
+
+
+def audit(repo, profile, root):
+    results = []
+    candidates = [(repo / name, "project") for name in PROFILES[profile]]
+    candidates += [(root, "managed")]
+    candidates += [(path, "shared-read-only") for path in cache_paths()]
+    for path, kind in candidates:
+        try:
+            results.append({"path": str(path), "scope": kind, **audit_size(path)})
+        except (OSError, ValueError) as exc:
+            results.append({"path": str(path), "scope": kind, "status": "unknown", "reason": str(exc)})
+    return {**free_space(repo, root), "paths": results}
 
 
 def run_job(root, command):
@@ -176,7 +243,7 @@ def main():
         results = cleanup(root, args.apply or args.action == "postflight")
         print(json.dumps({"cleanup": results, "free_before": before, "free_after": shutil.disk_usage(probe).free}, indent=2))
         return int(any(r["status"] == "blocked" for r in results))
-    report = audit(repo, args.profile, root)
+    report = free_space(repo, root) if args.action == "preflight" else audit(repo, args.profile, root)
     if args.action == "preflight":
         free = min(report["free_bytes"], report["managed_free_bytes"])
         report["storage_status"] = "critical" if free < 15*GB else "low" if free < 25*GB else "audit" if free < 50*GB else "ok"
