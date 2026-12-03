@@ -93,9 +93,7 @@ fn hex(text: &str, width: usize) -> Option<u16> {
 }
 
 fn valid_name(value: &str) -> bool {
-    !value.trim().is_empty()
-        && value.len() <= 128
-        && !value.chars().any(char::is_control)
+    !value.trim().is_empty() && value.len() <= 128 && !value.chars().any(char::is_control)
 }
 
 #[derive(Debug)]
@@ -132,15 +130,11 @@ impl ObdbReadProfile {
     /// provenance, rights, ECU identity, and exact reassembled response length.
     /// Reject session changes, filters, extended addressing, enum/null
     /// semantics and other unsupported keys, rather than approximating.
-    pub fn from_command_json(
-        bytes: &[u8],
-        exact_response_bytes: usize,
-    ) -> Result<Self, ObdbError> {
+    pub fn from_command_json(bytes: &[u8], exact_response_bytes: usize) -> Result<Self, ObdbError> {
         if bytes.len() > MAX_BYTES {
             return Err(ObdbError::TooLarge);
         }
-        let command: Command =
-            serde_json::from_slice(bytes).map_err(|_| ObdbError::InvalidJson)?;
+        let command: Command = serde_json::from_slice(bytes).map_err(|_| ObdbError::InvalidJson)?;
         let request_id = hex(&command.hdr, 3).ok_or(ObdbError::Unsupported)?;
         let response_id = hex(&command.rax, 3).ok_or(ObdbError::Unsupported)?;
         let did = hex(&command.cmd.did, 4).ok_or(ObdbError::Unsupported)?;
@@ -177,9 +171,7 @@ impl ObdbReadProfile {
             }
             // OBDb indexes data bytes after the positive service/DID.
             // ReadProfile uses one-based positions in the complete payload.
-            let first_byte = (f.bix / 8)
-                .checked_add(4)
-                .ok_or(ObdbError::Unsupported)?;
+            let first_byte = (f.bix / 8).checked_add(4).ok_or(ObdbError::Unsupported)?;
             fields.push(json!({
                 "name": signal.id, "unit": f.unit,
                 "first_byte": first_byte, "byte_width": f.len / 8,
@@ -297,11 +289,26 @@ mod tests {
     #[test]
     fn exact_source_service_did_length_and_pending_are_preserved() {
         let p = import(command()).unwrap();
-        assert_eq!(p.decode(0x709, &[0x62, 0x12, 0x34, 0, 100]), Err(ObdbError::SourceMismatch));
-        assert_eq!(p.decode(0x708, &[0x62, 0x12, 0x35, 0, 100]), Err(ObdbError::Profile(DecodeError::ResponseIdentity)));
-        assert_eq!(p.decode(0x708, &[0x62, 0x12, 0x34, 0]), Err(ObdbError::Profile(DecodeError::ResponseLength)));
-        assert_eq!(p.decode(0x708, &[0x7f, 0x22, 0x78]), Err(ObdbError::Profile(DecodeError::ResponsePending)));
-        assert_eq!(p.decode(0x708, &[0x7f, 0x22, 0x31]), Err(ObdbError::Profile(DecodeError::NegativeResponse(0x31))));
+        assert_eq!(
+            p.decode(0x709, &[0x62, 0x12, 0x34, 0, 100]),
+            Err(ObdbError::SourceMismatch)
+        );
+        assert_eq!(
+            p.decode(0x708, &[0x62, 0x12, 0x35, 0, 100]),
+            Err(ObdbError::Profile(DecodeError::ResponseIdentity))
+        );
+        assert_eq!(
+            p.decode(0x708, &[0x62, 0x12, 0x34, 0]),
+            Err(ObdbError::Profile(DecodeError::ResponseLength))
+        );
+        assert_eq!(
+            p.decode(0x708, &[0x7f, 0x22, 0x78]),
+            Err(ObdbError::Profile(DecodeError::ResponsePending))
+        );
+        assert_eq!(
+            p.decode(0x708, &[0x7f, 0x22, 0x31]),
+            Err(ObdbError::Profile(DecodeError::NegativeResponse(0x31)))
+        );
     }
 
     #[test]
@@ -339,8 +346,14 @@ mod tests {
         c["signals"][0]["fmt"]["add"] = json!(0);
         c["signals"][0]["fmt"]["max"] = json!(40);
         let p = import(c).unwrap();
-        assert_eq!(p.decode(0x708, &[0x62, 0x12, 0x34, 0, 0]).unwrap()[0].value, 0.0);
-        assert_eq!(p.decode(0x708, &[0x62, 0x12, 0x34, 0, 101]), Err(ObdbError::OutsideRange("SYNTHETIC_1".into())));
+        assert_eq!(
+            p.decode(0x708, &[0x62, 0x12, 0x34, 0, 0]).unwrap()[0].value,
+            0.0
+        );
+        assert_eq!(
+            p.decode(0x708, &[0x62, 0x12, 0x34, 0, 101]),
+            Err(ObdbError::OutsideRange("SYNTHETIC_1".into()))
+        );
     }
 
     #[test]
@@ -349,13 +362,24 @@ mod tests {
         let signal = c["signals"][0].clone();
         c["signals"] = json!([signal.clone(), signal]);
         assert!(import(c).is_err());
-        let duplicate = command().to_string().replace("\"hdr\":", "\"hdr\":\"701\",\"hdr\":");
-        assert_eq!(ObdbReadProfile::from_command_json(duplicate.as_bytes(), 5).unwrap_err(), ObdbError::InvalidJson);
-        assert_eq!(ObdbReadProfile::from_command_json(&vec![b' '; MAX_BYTES + 1], 5).unwrap_err(), ObdbError::TooLarge);
+        let duplicate = command()
+            .to_string()
+            .replace("\"hdr\":", "\"hdr\":\"701\",\"hdr\":");
+        assert_eq!(
+            ObdbReadProfile::from_command_json(duplicate.as_bytes(), 5).unwrap_err(),
+            ObdbError::InvalidJson
+        );
+        assert_eq!(
+            ObdbReadProfile::from_command_json(&vec![b' '; MAX_BYTES + 1], 5).unwrap_err(),
+            ObdbError::TooLarge
+        );
         let mut c = command();
         c["signals"][0]["fmt"]["mul"] = json!(1e308);
         let p = import(c).unwrap();
-        assert_eq!(p.decode(0x708, &[0x62, 0x12, 0x34, 0, 100]), Err(ObdbError::NonFinite));
+        assert_eq!(
+            p.decode(0x708, &[0x62, 0x12, 0x34, 0, 100]),
+            Err(ObdbError::NonFinite)
+        );
     }
 
     #[test]
@@ -370,6 +394,9 @@ mod tests {
         assert_eq!(values[0].value, 42.0);
         assert_eq!(values[1].value, 5.0);
         assert_eq!(values[1].id, "SYNTHETIC_2");
-        assert_eq!(p.decode(0x708, &[0x62, 0x12, 0x34, 42, 6]), Err(ObdbError::OutsideRange("SYNTHETIC_2".into())));
+        assert_eq!(
+            p.decode(0x708, &[0x62, 0x12, 0x34, 42, 6]),
+            Err(ObdbError::OutsideRange("SYNTHETIC_2".into()))
+        );
     }
 }
