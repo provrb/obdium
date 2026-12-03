@@ -5,7 +5,9 @@ use crate::vin::{ElementId, Error, VIN};
 
 /// Historical 1980–2009 and 2010–2039 VIN model-year cycles.
 fn model_year_candidates(code: char) -> Option<[i32; 2]> {
-    let index = "ABCDEFGHJKLMNPRSTVWXY123456789".chars().position(|ch| ch == code)?;
+    let index = "ABCDEFGHJKLMNPRSTVWXY123456789"
+        .chars()
+        .position(|ch| ch == code)?;
     let first = 1980 + i32::try_from(index).ok()?;
     Some([first, first + 30])
 }
@@ -63,9 +65,15 @@ impl VIN {
         let query = "SELECT VinSchemaId FROM Wmi_VinSchema WHERE WmiId = ? AND ? BETWEEN YearFrom AND IFNULL(YearTo, 2999)";
         let mut resolved = None;
         for year in candidates {
-            let mut statement = con.prepare(query).map_err(|_| Error::VPICQueryError(query))?;
-            statement.bind((1, wmi_id)).map_err(|_| Error::VPICQueryError(query))?;
-            statement.bind((2, i64::from(year))).map_err(|_| Error::VPICQueryError(query))?;
+            let mut statement = con
+                .prepare(query)
+                .map_err(|_| Error::VPICQueryError(query))?;
+            statement
+                .bind((1, wmi_id))
+                .map_err(|_| Error::VPICQueryError(query))?;
+            statement
+                .bind((2, i64::from(year)))
+                .map_err(|_| Error::VPICQueryError(query))?;
             if statement.next().map_err(|_| Error::VPICQueryError(query))? == State::Row {
                 if resolved.is_some() {
                     return Err(Error::AmbiguousModelYear);
@@ -341,9 +349,16 @@ mod calendar_remediation_tests {
         assert_eq!(old.get_model_year().unwrap(), 1998);
         let new = fixture("INSERT INTO Wmi_VinSchema VALUES (1, 20, 2025, 2030)");
         assert_eq!(new.get_model_year().unwrap(), 2028);
-        let both = fixture("INSERT INTO Wmi_VinSchema VALUES (1, 10, 1990, 2000), (1, 20, 2025, 2030)");
-        assert!(matches!(both.get_model_year(), Err(Error::AmbiguousModelYear)));
+        let both =
+            fixture("INSERT INTO Wmi_VinSchema VALUES (1, 10, 1990, 2000), (1, 20, 2025, 2030)");
+        assert!(matches!(
+            both.get_model_year(),
+            Err(Error::AmbiguousModelYear)
+        ));
         let missing = fixture("");
-        assert!(matches!(missing.get_model_year(), Err(Error::InvalidModelYear)));
+        assert!(matches!(
+            missing.get_model_year(),
+            Err(Error::InvalidModelYear)
+        ));
     }
 }

@@ -437,7 +437,11 @@ mod vin_pattern_integrity_tests {
             ("ABX", "AB[]", false),
             ("ABX", "AB_", true),
         ] {
-            assert_eq!(VIN::match_pattern(key, pattern), expected, "{key} / {pattern}");
+            assert_eq!(
+                VIN::match_pattern(key, pattern),
+                expected,
+                "{key} / {pattern}"
+            );
         }
         assert!(!VIN::match_pattern("ABC", &"%".repeat(257)));
     }
