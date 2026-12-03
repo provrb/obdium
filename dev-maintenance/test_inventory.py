@@ -30,7 +30,8 @@ class InventoryTests(unittest.TestCase):
             root = Path(tmp) / "repo"
             root.mkdir()
             def git(*args):
-                subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+                env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+                subprocess.run(["git", *args], cwd=root, env=env, check=True, capture_output=True)
             git("init", "-q")
             git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-qm", "test")
             other = Path(tmp) / "other space"

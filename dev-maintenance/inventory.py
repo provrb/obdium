@@ -6,9 +6,12 @@ from pathlib import Path
 import shutil
 import subprocess
 
+from worktree_job import git_env
+
 
 def command(args, cwd):
-    env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
+    env = git_env()
+    env["GIT_OPTIONAL_LOCKS"] = "0"
     try:
         result = subprocess.run(args, cwd=cwd, env=env, capture_output=True,
                                 timeout=30, check=False)

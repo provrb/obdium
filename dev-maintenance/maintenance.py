@@ -33,18 +33,13 @@ def checked(path):
     return path
 
 
-def size(path, device=None):
-    path = checked(path)
-    if not path.exists():
+def size(path):
+    result = audit_size(path)
+    if result["status"] == "absent":
         return 0
-    info = path.lstat()
-    if (device is not None and info.st_dev != device) or os.path.ismount(path):
-        raise ValueError(f"Mount/device boundary: {path}")
-    if stat.S_ISREG(info.st_mode):
-        return info.st_size
-    if not stat.S_ISDIR(info.st_mode):
-        raise ValueError(f"Unsupported file: {path}")
-    return sum(size(child, info.st_dev) for child in path.iterdir())
+    if result["status"] != "complete":
+        raise ValueError(f"Incomplete size audit: {path}")
+    return result["bytes"]
 
 
 def scope(repo, profile):
@@ -75,21 +70,20 @@ def dispose(root, job, apply=False):
     marker, claim, temp = job / "ready", job / "cleaning", job / "temp"
     if set(x.name for x in job.iterdir()) - {"ready", "temp"}:
         raise ValueError("Unexpected entries in job")
+    if not apply:
+        return size(temp)
+
+    # Keep the claim on every incomplete or interrupted removal for manual review.
+    claim.mkdir()
+    if marker.read_text(encoding="ascii") != job.name:
+        raise ValueError("Disposal marker changed")
+    checked(temp)
     count = size(temp)
-    if apply:
-        # Atomic exclusive claim prevents concurrent disposal. A crashed claim
-        # is deliberately preserved; there is no safe time-based takeover.
-        claim.mkdir()
-        try:
-            if marker.read_text(encoding="ascii") != job.name:
-                raise ValueError("Disposal marker changed")
-            checked(temp)
-            if temp.exists():
-                shutil.rmtree(temp)
-            marker.unlink()
-        finally:
-            claim.rmdir()
-        job.rmdir()
+    if temp.exists():
+        shutil.rmtree(temp)
+    marker.unlink()
+    claim.rmdir()
+    job.rmdir()
     return count
 
 
@@ -139,6 +133,9 @@ def audit_size(path, seconds=2.0, max_entries=100_000):
             return {"bytes": info.st_size, "status": "complete"}
         if not stat.S_ISDIR(info.st_mode):
             raise ValueError(f"Unsupported file: {path}")
+        if os.path.ismount(path):
+            return {"bytes": 0, "status": "partial", "entries": 0,
+                    "skipped": 1, "errors": 0, "limit_reached": False}
         stack.append(os.scandir(path))
         while stack:
             if entries >= max_entries or time.monotonic() >= deadline:
@@ -155,9 +152,12 @@ def audit_size(path, seconds=2.0, max_entries=100_000):
                 continue
             entries += 1
             try:
-                item = entry.stat(follow_symlinks=False)
+                # DirEntry.stat may report st_dev as zero on Windows; os.stat
+                # provides the volume identity needed for boundary checks.
+                item = os.stat(entry.path, follow_symlinks=False)
                 if (stat.S_ISLNK(item.st_mode) or
                         getattr(item, "st_file_attributes", 0) & 0x400 or
+                        os.path.ismount(entry.path) or
                         item.st_dev != info.st_dev):
                     skipped += 1
                 elif stat.S_ISREG(item.st_mode):

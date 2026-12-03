@@ -74,13 +74,35 @@ class MaintenanceTests(unittest.TestCase):
             self.assertNotEqual(m.scope(self.root, "apollo"), m.scope(self.root, "fixflow"))
             self.assertNotEqual(m.scope(self.root, "apollo"), m.scope(self.root.parent, "apollo"))
 
-    def test_failed_cleanup_releases_claim(self):
+    def test_partial_cleanup_failure_keeps_claim(self):
         job = self.job()
-        with patch.object(m.shutil, "rmtree", side_effect=PermissionError("locked")):
+
+        def partial_failure(path):
+            (Path(path) / "payload").unlink()
+            raise PermissionError("locked")
+
+        with patch.object(m.shutil, "rmtree", side_effect=partial_failure):
             self.assertEqual(m.cleanup(self.root, True)[0]["status"], "blocked")
         self.assertTrue((job / "ready").exists())
-        self.assertFalse((job / "cleaning").exists())
-        self.assertEqual(m.cleanup(self.root, True)[0]["status"], "removed")
+        self.assertTrue((job / "cleaning").is_dir())
+        self.assertTrue((job / "temp").exists())
+        self.assertEqual(m.cleanup(self.root, True)[0]["reason"], "claimed")
+
+    def test_interrupted_cleanup_keeps_claim(self):
+        job = self.job()
+        with patch.object(m.shutil, "rmtree", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                m.dispose(self.root, job, True)
+        self.assertTrue((job / "cleaning").is_dir())
+        self.assertEqual(m.cleanup(self.root, True)[0]["reason"], "claimed")
+
+    def test_partial_size_inventory_blocks_cleanup(self):
+        job = self.job()
+        with patch.object(m, "audit_size", return_value={"bytes": 3, "status": "partial"}):
+            with self.assertRaises(ValueError):
+                m.dispose(self.root, job, True)
+        self.assertTrue((job / "cleaning").is_dir())
+        self.assertTrue((job / "temp" / "payload").exists())
 
     def test_audit_skips_links_without_counting_external_data(self):
         directory = self.root / "audit"
@@ -151,7 +173,7 @@ class MaintenanceTests(unittest.TestCase):
         mount = job / "temp" / "nested"
         mount.mkdir()
         (mount / "keep").write_text("preserve")
-        with patch.object(m.os.path, "ismount", side_effect=lambda p: p == mount):
+        with patch.object(m.os.path, "ismount", side_effect=lambda p: Path(p) == mount):
             self.assertEqual(m.cleanup(self.root, True)[0]["status"], "blocked")
         self.assertEqual((mount / "keep").read_text(), "preserve")
 
