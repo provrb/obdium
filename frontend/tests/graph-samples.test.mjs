@@ -205,3 +205,37 @@ test("disconnect clears every selected chart and dataset after releasing tracker
   }
   assert.deepEqual(Array.from(context.graphSelections.keys()), ["first", "missing", "second"]);
 });
+
+test("a chart redraw failure cannot interrupt disconnect cleanup", () => {
+  const source = readFileSync(new URL("../scripts/features.js", import.meta.url), "utf8");
+  const start = source.indexOf("export function stopGraphTracking()");
+  const end = source.indexOf("export function resumeGraphTracking()", start);
+  assert.ok(start >= 0 && end > start);
+  const order = [];
+  const errors = [];
+  const failure = new Error("synthetic redraw failure");
+  const makeGraph = (id) => ({
+    data: { labels: ["0:01"], datasets: [{ data: [1000] }] },
+    update() {
+      order.push(id);
+      if (id === "first") throw failure;
+    },
+  });
+  const charts = new Map([["first", makeGraph("first")], ["second", makeGraph("second")]]);
+  const context = {
+    activeTrackers: { stopAll() { order.push("stop"); } },
+    graphSelections: charts,
+    Chart: { getChart: (id) => charts.get(id) },
+    console: { error: (...args) => errors.push(args) },
+  };
+  runInNewContext(source.slice(start, end).replace("export ", "") +
+    "\nthis.stopGraphTracking = stopGraphTracking;", context);
+  assert.doesNotThrow(() => context.stopGraphTracking());
+  assert.deepEqual(order, ["stop", "first", "second"]);
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0][1], failure);
+  for (const chart of charts.values()) {
+    assert.deepEqual(Array.from(chart.data.labels), []);
+    assert.deepEqual(Array.from(chart.data.datasets[0].data), []);
+  }
+});
