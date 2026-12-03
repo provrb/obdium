@@ -36,3 +36,9 @@ Additional OBDb v3 default.json source inspection (counts of command objects, no
 | Tesla-Model-3 | 0 | 0 | 6c87afd4224c8ad52552e9e21bf99585dfb47903 | empty source; no coverage claim |
 
 Source path for each: signalsets/v3/default.json. Combined with earlier Ford Mustang and Toyota bZ4X survey: 10 repositories, 1341 command objects (1330 Mode 22). No data imported into repository; no vehicle compatibility proved. OBDb requests product distributors contact them before launch; rights and source obligations remain to be reviewed per dataset. Future: versioned source/vehicle/ECU evidence, documented filter semantics, independent unit/scale/endianness fixtures, then supported 29-bit and extended addressing paths. No automatic live read, no new dependency, no merge. Retain draft pending official CI and review.
+
+## Follow-up — command metadata found in published signalsets
+
+A structural check of 33 public OBDb model repositories (rules replicated in a throwaway script, Rust importer not executed) found that all 5980 Mode 22 command objects were rejected, almost always because of `dbg` or `dbgfilter`. Synthetic fixtures did not contain these keys. The importer now accepts `fcm1`, `dbg` and `dbgfilter` and preserves them in the profile. The [command documentation](https://pelican.clutch.engineering/handbook/obd/extended-pids/command) describes `fcm1` as enabling flow control and `dbg` only as debugging responses; `dbgfilter` has no documented meaning. Neither debug key is interpreted as vehicle support.
+
+Excluding Nissan-Leaf (root diagnosticLevel), 3199 of 5946 objects across 21 models are estimated to fit structurally. This is not OBDium coverage. Model-year `filter`, extended/29-bit addressing, bit fields, enumerations and null thresholds still fail closed. OBDb does not supply the exact response length the importer requires, so automatic use remains blocked on another verified source.

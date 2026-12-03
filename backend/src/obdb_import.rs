@@ -42,7 +42,26 @@ struct Command {
     rax: String,
     cmd: Service,
     freq: f64,
+    #[serde(default)]
+    fcm1: bool,
+    #[serde(default)]
+    dbg: bool,
+    #[serde(default)]
+    dbgfilter: Option<YearFilter>,
     signals: Vec<Signal>,
+}
+
+/// OBDb year metadata, preserved verbatim and never evaluated here.
+/// Source data contains `from` later than `to`; do not assume a closed range.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct YearFilter {
+    #[serde(default)]
+    pub from: Option<u16>,
+    #[serde(default)]
+    pub to: Option<u16>,
+    #[serde(default)]
+    pub years: Vec<u16>,
 }
 
 #[derive(Deserialize)]
@@ -120,6 +139,9 @@ struct Scale {
 pub struct ObdbReadProfile {
     request_id: u16,
     response_id: u16,
+    flow_control: bool,
+    debug: bool,
+    debug_years: Option<YearFilter>,
     profile: ReadProfile,
     scales: Vec<Scale>,
 }
@@ -205,6 +227,9 @@ impl ObdbReadProfile {
         Ok(Self {
             request_id,
             response_id,
+            flow_control: command.fcm1,
+            debug: command.dbg,
+            debug_years: command.dbgfilter,
             profile,
             scales,
         })
@@ -299,6 +324,23 @@ impl ObdbReadProfile {
 
     pub fn response_id(&self) -> u16 {
         self.response_id
+    }
+
+    /// The source declares that this read needs CAN flow control enabled.
+    /// A transport must honour this or refuse the read; nothing is sent here.
+    pub fn requires_flow_control(&self) -> bool {
+        self.flow_control
+    }
+
+    /// The source marks the command for response debugging. Its effect is not
+    /// documented, so treat the definition as unconfirmed, not as validated.
+    pub fn is_debug(&self) -> bool {
+        self.debug
+    }
+
+    /// Undocumented source metadata. Not evidence of model-year support.
+    pub fn debug_years(&self) -> Option<&YearFilter> {
+        self.debug_years.as_ref()
     }
 
     /// The source and bytes must be from the same complete reassembled reply.
@@ -471,7 +513,10 @@ mod tests {
             ("eax", json!("12")),
             ("din", json!("03")),
             ("filter", json!({"from": 2025})),
-            ("fcm1", json!(true)),
+            ("fcm1", json!("true")),
+            ("dbg", json!(1)),
+            ("dbgfilter", json!({"from": 2020, "unknown": 1})),
+            ("dbgfilter", json!({"years": ["2020"]})),
             ("rax", json!("18DAF110")),
         ] {
             let mut c = command();
@@ -630,9 +675,8 @@ mod tests {
         ] {
             let duplicate = source.replace(old, new);
             assert_eq!(
-                ObdbReadProfile::from_signalset_json(
-                    duplicate.as_bytes(), 0x700, 0x708, 0x1234, 5
-                ).unwrap_err(),
+                ObdbReadProfile::from_signalset_json(duplicate.as_bytes(), 0x700, 0x708, 0x1234, 5)
+                    .unwrap_err(),
                 ObdbError::InvalidJson
             );
         }
@@ -642,8 +686,13 @@ mod tests {
     fn bounded_catalog_size_and_command_count() {
         assert_eq!(
             ObdbReadProfile::from_signalset_json(
-                &vec![b' '; MAX_SIGNALSET_BYTES + 1], 0x700, 0x708, 0x1234, 5
-            ).unwrap_err(),
+                &vec![b' '; MAX_SIGNALSET_BYTES + 1],
+                0x700,
+                0x708,
+                0x1234,
+                5
+            )
+            .unwrap_err(),
             ObdbError::TooLarge
         );
         let commands = vec![json!({"hdr": "701", "cmd": {"22": "1234"}}); MAX_COMMANDS + 1];
@@ -665,4 +714,37 @@ mod tests {
         );
     }
 
+    #[test]
+    fn published_command_metadata_is_accepted_and_preserved() {
+        // Same key structure as published signalsets, with synthetic values.
+        let mut c = command();
+        c["fcm1"] = json!(true);
+        c["dbg"] = json!(true);
+        c["dbgfilter"] = json!({"to": 2013, "years": [2018], "from": 2020});
+        for p in [
+            import(c.clone()).unwrap(),
+            select(signalset(vec![c])).unwrap(),
+        ] {
+            assert!(p.requires_flow_control());
+            assert!(p.is_debug());
+            assert_eq!(
+                p.debug_years(),
+                Some(&YearFilter {
+                    from: Some(2020),
+                    to: Some(2013),
+                    years: vec![2018],
+                })
+            );
+            let values = p.decode(0x708, &[0x62, 0x12, 0x34, 0, 100]).unwrap();
+            assert_eq!(values[0].value, 50.0);
+        }
+    }
+
+    #[test]
+    fn absent_command_metadata_is_not_invented() {
+        let p = import(command()).unwrap();
+        assert!(!p.requires_flow_control());
+        assert!(!p.is_debug());
+        assert_eq!(p.debug_years(), None);
+    }
 }
