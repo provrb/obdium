@@ -33,16 +33,18 @@ def checked(path):
     return path
 
 
-def size(path):
+def size(path, device=None):
     path = checked(path)
     if not path.exists():
         return 0
     info = path.lstat()
+    if (device is not None and info.st_dev != device) or os.path.ismount(path):
+        raise ValueError(f"Mount/device boundary: {path}")
     if stat.S_ISREG(info.st_mode):
         return info.st_size
     if not stat.S_ISDIR(info.st_mode):
         raise ValueError(f"Unsupported file: {path}")
-    return sum(size(child) for child in path.iterdir())
+    return sum(size(child, info.st_dev) for child in path.iterdir())
 
 
 def scope(repo, profile):
@@ -194,7 +196,7 @@ def audit(repo, profile, root):
     return {**free_space(repo, root), "paths": results}
 
 
-def run_job(root, command):
+def run_job(root, command, disposable_build=False):
     if not command:
         raise ValueError("Missing foreground command")
     checked(root).mkdir(parents=True, exist_ok=True)
@@ -203,6 +205,9 @@ def run_job(root, command):
     temp = job / "temp"
     temp.mkdir()
     env = dict(os.environ, TEMP=str(temp), TMP=str(temp), TMPDIR=str(temp), DEV_MAINT_TASK_DIR=str(temp))
+    if disposable_build:
+        env.update(CARGO_TARGET_DIR=str(temp / "cargo-target"),
+                   PYTHONPYCACHEPREFIX=str(temp / "pycache"))
     # No ready marker if execution is interrupted or cannot be confirmed terminated.
     result = subprocess.run(command, env=env, check=False)
     with (job / "ready").open("x", encoding="ascii") as marker:
@@ -220,7 +225,9 @@ def main():
     parser.add_argument("--profile", choices=PROFILES, required=True)
     parser.add_argument("action", choices=("audit", "preflight", "cleanup", "postflight", "run"))
     parser.add_argument("--apply", action="store_true", help="Remove only completed managed jobs")
-    parser.add_argument("--heavy", action="store_true", help="Fail preflight below 25 GB")
+    parser.add_argument("--heavy", action="store_true", help="Require 25 GB for preflight/run")
+    parser.add_argument("--disposable-build", action="store_true",
+                        help="Redirect Cargo target and Python bytecode into task-owned temporary storage")
     argv = sys.argv[1:]
     if "--" in argv:
         split = argv.index("--")
@@ -231,10 +238,19 @@ def main():
         parser.error("run requires a foreground command after --; other actions do not")
     if args.apply and args.action not in ("cleanup", "postflight"):
         parser.error("--apply is only for cleanup/postflight")
+    if args.disposable_build and args.action != "run":
+        parser.error("--disposable-build is only for run")
+    if args.heavy and args.action not in ("preflight", "run"):
+        parser.error("--heavy is only for preflight/run")
     repo = checked(Path(__file__).parent.parent)
     root = scope(repo, args.profile)
     if args.action == "run":
-        return run_job(root, command)
+        space = free_space(repo, root)
+        threshold = 25 * GB if args.heavy or args.disposable_build else 15 * GB
+        if min(space.values()) < threshold:
+            print("Run deferred: insufficient free space", file=sys.stderr)
+            return 75
+        return run_job(root, command, disposable_build=args.disposable_build)
     if args.action in ("cleanup", "postflight"):
         probe = root
         while not probe.exists():
