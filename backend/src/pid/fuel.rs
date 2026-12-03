@@ -80,7 +80,11 @@ fn primary_fuel_trim(response: &crate::Response, pid: u8) -> Scalar {
         },
     };
     // A second byte is validated but not exposed as a bank without topology evidence.
-    Scalar::new((f32::from(raw) - 128.0) * (100.0 / 128.0), Unit::Percent, None)
+    Scalar::new(
+        (f32::from(raw) - 128.0) * (100.0 / 128.0),
+        Unit::Percent,
+        None,
+    )
 }
 
 fn fuel_percentage(response: &crate::Response, pid: u8) -> Scalar {
@@ -98,13 +102,21 @@ fn fuel_type_from_response(response: &crate::Response) -> FuelType {
 
 fn injection_timing_from_response(response: &crate::Response) -> Scalar {
     response.map_checked_pid_data::<2>(&[0x41, 0x5D], |bytes| {
-        Scalar::new(f32::from(u16::from_be_bytes(bytes)) / 128.0 - 210.0, Unit::Degrees, None)
+        Scalar::new(
+            f32::from(u16::from_be_bytes(bytes)) / 128.0 - 210.0,
+            Unit::Degrees,
+            None,
+        )
     })
 }
 
 fn cylinder_mass_from_response(response: &crate::Response) -> Scalar {
     response.map_checked_pid_data::<2>(&[0x41, 0xA2], |bytes| {
-        Scalar::new(f32::from(u16::from_be_bytes(bytes)) / 32.0, Unit::MiligramsPerStroke, None)
+        Scalar::new(
+            f32::from(u16::from_be_bytes(bytes)) / 32.0,
+            Unit::MiligramsPerStroke,
+            None,
+        )
     })
 }
 
@@ -256,7 +268,10 @@ mod fuel_measurement_tests {
             "42 06 80",
             "NO DATA",
         ] {
-            assert_eq!(primary_fuel_trim(&fixture(payload), 0x06).unit, Unit::NoData);
+            assert_eq!(
+                primary_fuel_trim(&fixture(payload), 0x06).unit,
+                Unit::NoData
+            );
         }
     }
 
@@ -274,16 +289,31 @@ mod fuel_measurement_tests {
                 assert_eq!(fuel_percentage(&fixture(&payload), pid).unit, Unit::NoData);
             }
         }
-        assert_eq!(fuel_percentage(&fixture("41 2E FF"), 0x52).unit, Unit::NoData);
+        assert_eq!(
+            fuel_percentage(&fixture("41 2E FF"), 0x52).unit,
+            Unit::NoData
+        );
     }
 
     #[test]
     fn fuel_type_distinguishes_unavailable_and_unknown_codes() {
-        assert_eq!(fuel_type_from_response(&fixture("41 51 02")).to_string(), "Methanol");
-        assert_eq!(fuel_type_from_response(&fixture("41 51 03")).to_string(), "Ethanol");
-        assert_eq!(fuel_type_from_response(&fixture("41 51 00")).to_string(), "Unknown");
+        assert_eq!(
+            fuel_type_from_response(&fixture("41 51 02")).to_string(),
+            "Methanol"
+        );
+        assert_eq!(
+            fuel_type_from_response(&fixture("41 51 03")).to_string(),
+            "Ethanol"
+        );
+        assert_eq!(
+            fuel_type_from_response(&fixture("41 51 00")).to_string(),
+            "Unknown"
+        );
         for payload in ["41 51", "41 51 GG", "41 51 03 00", "41 52 03", "NO DATA"] {
-            assert_eq!(fuel_type_from_response(&fixture(payload)).to_string(), "Unavailable");
+            assert_eq!(
+                fuel_type_from_response(&fixture(payload)).to_string(),
+                "Unavailable"
+            );
         }
     }
 
@@ -300,8 +330,17 @@ mod fuel_measurement_tests {
             assert_eq!(value.unit, Unit::Degrees);
             assert!((f64::from(value.value) - expected).abs() < 0.0001);
         }
-        for payload in ["41 5D 69", "41 5D 69 GG", "41 5D 69 00 00", "41 0E 69 00", "NO DATA"] {
-            assert_eq!(injection_timing_from_response(&fixture(payload)).unit, Unit::NoData);
+        for payload in [
+            "41 5D 69",
+            "41 5D 69 GG",
+            "41 5D 69 00 00",
+            "41 0E 69 00",
+            "NO DATA",
+        ] {
+            assert_eq!(
+                injection_timing_from_response(&fixture(payload)).unit,
+                Unit::NoData
+            );
         }
     }
 
@@ -317,8 +356,17 @@ mod fuel_measurement_tests {
             assert_eq!(value.unit, Unit::MiligramsPerStroke);
             assert_eq!(f64::from(value.value), expected);
         }
-        for payload in ["41 A2 04", "41 A2 04 GG", "41 A2 04 00 00", "41 9D 04 00", "NO DATA"] {
-            assert_eq!(cylinder_mass_from_response(&fixture(payload)).unit, Unit::NoData);
+        for payload in [
+            "41 A2 04",
+            "41 A2 04 GG",
+            "41 A2 04 00 00",
+            "41 9D 04 00",
+            "NO DATA",
+        ] {
+            assert_eq!(
+                cylinder_mass_from_response(&fixture(payload)).unit,
+                Unit::NoData
+            );
         }
     }
 }
