@@ -101,23 +101,19 @@ impl VIN {
     }
 
     pub fn get_make_id(&self) -> Result<i64, Error> {
-        let wmi_id = self.get_wmi_id()?;
         let con = self.vpic_connection()?;
-        let query = "SELECT MakeId FROM Wmi_Make WHERE WmiId = ?";
-        let mut statement = con
-            .prepare(query)
-            .map_err(|_| Error::VPICQueryError(query))?;
-
-        statement
-            .bind((1, wmi_id))
-            .map_err(|_| Error::VPICQueryError(query))?;
-
-        match statement.next() {
-            Ok(State::Row) => Ok(statement
-                .read::<i64, _>("MakeId")
-                .map_err(|_| Error::VPICQueryError(query))?),
-            _ => Err(Error::NoResultsFound(query)),
+        // A WMI may identify several brands. Prefer the decoded model's make.
+        if let Ok(model_id) = self.get_model_id() {
+            let query = "SELECT DISTINCT MakeId FROM Make_Model WHERE ModelId = ?";
+            if let Some(make_id) = unique_make(con, query, model_id)? {
+                return Ok(make_id);
+            }
         }
+
+        // If the model is unavailable, only accept an unambiguous WMI make.
+        let query = "SELECT DISTINCT MakeId FROM Wmi_Make WHERE WmiId = ?";
+        unique_make(con, query, self.get_wmi_id()?)?
+            .ok_or(Error::NoResultsFound(query))
     }
 
     pub fn get_manufacturer_id(&self) -> Result<i64, Error> {
@@ -138,5 +134,46 @@ impl VIN {
                 .map_err(|_| Error::VPICQueryError(query))?),
             _ => Err(Error::NoResultsFound(query)),
         }
+    }
+}
+
+// Never select an arbitrary first row when multiple brands match.
+fn unique_make(
+    con: &sqlite::Connection,
+    query: &'static str,
+    id: i64,
+) -> Result<Option<i64>, Error> {
+    let mut statement = con.prepare(query).map_err(|_| Error::VPICQueryError(query))?;
+    statement.bind((1, id)).map_err(|_| Error::VPICQueryError(query))?;
+    match statement.next().map_err(|_| Error::VPICQueryError(query))? {
+        State::Done => Ok(None),
+        State::Row => {
+            let make = statement.read::<i64, _>("MakeId")
+                .map_err(|_| Error::VPICQueryError(query))?;
+            match statement.next().map_err(|_| Error::VPICQueryError(query))? {
+                State::Done => Ok(Some(make)),
+                State::Row => Ok(None),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn make_lookup_requires_unique_brand() {
+        let con = sqlite::Connection::open(":memory:").unwrap();
+        con.execute("CREATE TABLE Wmi_Make (WmiId INTEGER, MakeId INTEGER);
+                     CREATE TABLE Make_Model (ModelId INTEGER, MakeId INTEGER);
+                     INSERT INTO Wmi_Make VALUES (1, 10), (1, 20), (2, 30);
+                     INSERT INTO Make_Model VALUES (100, 20), (100, 20);").unwrap();
+        let model = "SELECT DISTINCT MakeId FROM Make_Model WHERE ModelId = ?";
+        let wmi = "SELECT DISTINCT MakeId FROM Wmi_Make WHERE WmiId = ?";
+        assert_eq!(unique_make(&con, model, 100).unwrap(), Some(20));
+        assert_eq!(unique_make(&con, model, 999).unwrap(), None);
+        assert_eq!(unique_make(&con, wmi, 1).unwrap(), None);
+        assert_eq!(unique_make(&con, wmi, 2).unwrap(), Some(30));
     }
 }
