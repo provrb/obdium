@@ -270,10 +270,7 @@ mod tests {
             profile.decode(&[0x7f, 0x22]),
             Err(DecodeError::ResponseLength)
         );
-        assert_eq!(
-            profile.decode(&[0x62, 0x12, 0x34, 0, 0]).unwrap()[0].raw,
-            0
-        );
+        assert_eq!(profile.decode(&[0x62, 0x12, 0x34, 0, 0]).unwrap()[0].raw, 0);
     }
 
     #[test]
