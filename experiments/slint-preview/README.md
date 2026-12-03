@@ -121,3 +121,9 @@ No physical adapter access, worker connection, ECU commands, automatic polling, 
 ## F22.05 — Offline native worker/event-loop acceptance
 
 Extend the existing explicit Linux window smoke to spawn the actual Rust DiagnosticWorker and drive it from Slint's nonblocking timer before the synthetic demo starts. In order, submit the capability probe, RPM read and confirmed DTC read while disconnected, require the matching sequence and typed Disconnected result for each, require the UI to remain idle with no measurement, then require actual worker shutdown before starting the existing demo smoke. Any wrong result, unexpected sequence, channel error, shutdown failure or overall timeout fails the smoke. No Connect request, port enumeration, physical vehicle command, automatic retries, new dependency or lockfile change. This is an offline acceptance candidate, not production GUI wiring or proof of bounded physical I/O. Local Rust/Slint toolchain unavailable; this test is authored, not executed or formatted locally. Exact-head CI and independent review pending; the candidate branch has no open PR of its own.
+
+## F22.05 — Accessible control names and keyboard flow
+
+Give each preview ComboBox an accessible label that describes its purpose. Extend the private Linux AT-SPI smoke to verify those labels, start only the synthetic demo with Space, and move keyboard focus to the enabled sample button with Tab. The smoke checks the actual native Slint window and accessible tree; it does not enumerate ports, open an adapter, send ECU commands or write data.
+
+This covers the preview controls only. Full screen-reader review, visible-focus rendering, all-control keyboard traversal and parity with the legacy screens remain open. Exact-head CI and visual acceptance are required; no physical hardware or vehicle test is involved.

@@ -19,14 +19,27 @@ from gi.repository import Atspi, GLib
 MAX_TREE_NODES = 256
 MAX_TREE_DEPTH = 16
 START_DEMO_NAME = "Start synthetic demo"
+END_DEMO_NAME = "End synthetic demo"
 READ_SAMPLE_NAME = "Read synthetic sample again"
+ACTIVE_DEMO_NAME = "SYNTHETIC DEMO — no vehicle connected"
 WINDOW_TITLE = "OBDium | Slint preview"
 PRIVATE_ATSPI_BUS_ENV = "OBDIUM_PRIVATE_ATSPI_BUS"
+TAB_KEYSYM = 0xFF09
+SPACE_KEYSYM = 0x20
 REQUIRED_TEXT_NAMES = {
     "OBDium",
     "Engine speed",
     "Core: initialized, disconnected",
     "Unavailable",
+}
+REQUIRED_INITIAL_COMBO_NAMES = {
+    "Serial port",
+    "Host serial baud rate",
+    "Vehicle-side OBD protocol",
+}
+REQUIRED_ACTIVE_COMBO_NAMES = {
+    "Recorded sensor",
+    "Recorded DTC category",
 }
 
 
@@ -66,6 +79,76 @@ def accessible_tree(application: object) -> list[object]:
                 pending.append((child, depth + 1))
 
     return result
+
+
+def named_nodes(application: object) -> list[tuple[str, object]]:
+    application.clear_cache()
+    return [
+        (node.get_name() or "", node)
+        for node in accessible_tree(application)
+    ]
+
+
+def require_combo_labels(application: object, required: set[str]) -> None:
+    labels = {
+        name
+        for name, node in named_nodes(application)
+        if name and node.get_role() == Atspi.Role.COMBO_BOX
+    }
+    missing = required - labels
+    if missing:
+        raise AssertionError(f"AT-SPI combo boxes are missing labels: {sorted(missing)}")
+
+
+def wait_for_name(application: object, name: str, deadline: float) -> None:
+    while time.monotonic() < deadline:
+        if any(current == name for current, _ in named_nodes(application)):
+            return
+        time.sleep(0.05)
+    raise TimeoutError(f"AT-SPI name did not appear: {name}")
+
+
+def wait_for_button(
+    application: object,
+    name: str,
+    deadline: float,
+    *,
+    enabled: bool | None = None,
+    focused: bool = False,
+) -> object:
+    while time.monotonic() < deadline:
+        matches = [
+            node
+            for current, node in named_nodes(application)
+            if current == name and node.get_role() == Atspi.Role.PUSH_BUTTON
+        ]
+        if len(matches) > 1:
+            raise AssertionError(f"AT-SPI exposed duplicate buttons named {name!r}")
+        if matches:
+            states = matches[0].get_state_set()
+            is_enabled = states.contains(Atspi.StateType.ENABLED)
+            is_focused = states.contains(Atspi.StateType.FOCUSED)
+            if (enabled is None or is_enabled == enabled) and (
+                not focused or is_focused
+            ):
+                return matches[0]
+        time.sleep(0.05)
+    raise TimeoutError(
+        f"AT-SPI button {name!r} did not reach its expected enabled/focus state"
+    )
+
+
+def send_keyboard_event(keysym: int) -> None:
+    try:
+        sent = Atspi.generate_keyboard_event(
+            keysym,
+            None,
+            Atspi.KeySynthType.SYM,
+        )
+    except GLib.Error as error:
+        raise RuntimeError("AT-SPI could not synthesize a keyboard event") from error
+    if not sent:
+        raise RuntimeError("AT-SPI did not synthesize a keyboard event")
 
 
 def stop_process(process: subprocess.Popen[bytes]) -> None:
@@ -161,16 +244,15 @@ def run(executable: Path) -> int:
         if application is None:
             raise TimeoutError("Slint preview did not register on the AT-SPI bus")
 
-        nodes = accessible_tree(application)
-        named_nodes = [(node.get_name() or "", node) for node in nodes]
-        names = {name for name, _ in named_nodes if name}
+        named = named_nodes(application)
+        names = {name for name, _ in named if name}
         missing_names = REQUIRED_TEXT_NAMES - names
         if missing_names:
             raise AssertionError(f"AT-SPI tree is missing text names: {sorted(missing_names)}")
 
         buttons = [
             (name, node)
-            for name, node in named_nodes
+            for name, node in named
             if node.get_role() == Atspi.Role.PUSH_BUTTON
         ]
         start = [node for name, node in buttons if name == START_DEMO_NAME]
@@ -185,9 +267,44 @@ def run(executable: Path) -> int:
         if sample[0].get_state_set().contains(Atspi.StateType.ENABLED):
             raise AssertionError("Read synthetic sample again must start disabled")
 
+        require_combo_labels(application, REQUIRED_INITIAL_COMBO_NAMES)
+        if not start[0].get_component_iface().grab_focus():
+            raise AssertionError("Could not focus the synthetic demo button")
+        wait_for_button(
+            application,
+            START_DEMO_NAME,
+            deadline,
+            enabled=True,
+            focused=True,
+        )
+        send_keyboard_event(SPACE_KEYSYM)
+        wait_for_name(application, ACTIVE_DEMO_NAME, deadline)
+        wait_for_button(
+            application,
+            END_DEMO_NAME,
+            deadline,
+            enabled=True,
+            focused=True,
+        )
+        require_combo_labels(application, REQUIRED_ACTIVE_COMBO_NAMES)
+        wait_for_button(
+            application,
+            READ_SAMPLE_NAME,
+            deadline,
+            enabled=True,
+        )
+        send_keyboard_event(TAB_KEYSYM)
+        wait_for_button(
+            application,
+            READ_SAMPLE_NAME,
+            deadline,
+            enabled=True,
+            focused=True,
+        )
+
         print(
-            "AT-SPI smoke passed: initial text, push-button names, and enabled states "
-            f"({len(nodes)} accessible nodes)"
+            "AT-SPI smoke passed: labelled controls, synthetic Space activation, "
+            "and Tab focus navigation"
         )
         return 0
     finally:

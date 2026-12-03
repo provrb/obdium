@@ -69,6 +69,7 @@ export component PreviewWindow inherits Window {
                 wrap: word-wrap;
             }
             if root.demo-active : ComboBox {
+                accessible-label: "Recorded sensor";
                 model: root.sensor-names;
                 current-index: 0;
                 selected(value) => { root.inspect-sensor(self.current-index - 1); }
@@ -83,6 +84,7 @@ export component PreviewWindow inherits Window {
                 font-size: 18px;
             }
             if root.demo-active : ComboBox {
+                accessible-label: "Recorded DTC category";
                 model: ["Select a DTC category", "Confirmed", "Pending", "Permanent"];
                 current-index: 0;
                 selected(value) => { root.inspect-dtc(self.current-index - 1); }
@@ -111,6 +113,7 @@ export component PreviewWindow inherits Window {
                 wrap: word-wrap;
             }
             ComboBox {
+                accessible-label: "Serial port";
                 model: root.port-names;
                 current-index <=> root.port-index;
                 enabled: root.selection-available;
@@ -119,6 +122,7 @@ export component PreviewWindow inherits Window {
                 }
             }
             baud-choice := ComboBox {
+                accessible-label: "Host serial baud rate";
                 model: ["38400", "9600", "115200", "57600", "230400", "4800"];
                 enabled: root.selection-available;
                 selected(value) => {
@@ -126,6 +130,7 @@ export component PreviewWindow inherits Window {
                 }
             }
             protocol-choice := ComboBox {
+                accessible-label: "Vehicle-side OBD protocol";
                 model: ["Automatic", "J1850 PWM", "J1850 VPW", "ISO 9141-2", "KWP slow", "KWP fast", "CAN 11-bit 500k", "CAN 29-bit 500k", "CAN 11-bit 250k", "CAN 29-bit 250k"];
                 enabled: root.selection-available;
                 selected(value) => {
