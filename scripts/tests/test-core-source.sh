@@ -9,7 +9,7 @@ cat > "$tmp/desktop" <<'JSON'
 JSON
 jq '.packages[0].name="obdium-core-probe" | .packages[0].manifest_path="/repo/backend/core/Cargo.toml"' "$tmp/desktop" > "$tmp/core"
 cat > "$tmp/native" <<'JSON'
-{"version":1,"packages":[{"name":"obdium-slint-preview","dependencies":[{"name":"obdium-core-probe","rename":"obdium","kind":null,"optional":false,"path":"/repo/backend/core"}]}]}
+{"version":1,"packages":[{"name":"obdium-slint-preview","dependencies":[{"name":"obdium-core-probe","rename":"obdium","kind":null,"target":null,"optional":false,"path":"/repo/backend/core"}]}]}
 JSON
 bash "$check" "$tmp/desktop" "$tmp/core" "$tmp/native"
 reject() {
@@ -26,5 +26,11 @@ for mutation in '.packages[0].dependencies[0].path="/repo/old-core"' '.packages[
     jq "$mutation" "$tmp/native" > "$tmp/bad"
     reject "$tmp/desktop" "$tmp/core" "$tmp/bad"
 done
+for target in 'cfg(windows)' 'cfg(unix)' 'x86_64-pc-windows-msvc'; do
+    jq --arg target "$target" '.packages[0].dependencies[0].target=$target' "$tmp/native" > "$tmp/bad"
+    reject "$tmp/desktop" "$tmp/core" "$tmp/bad"
+done
+jq 'del(.packages[0].dependencies[0].target)' "$tmp/native" > "$tmp/bad"
+reject "$tmp/desktop" "$tmp/core" "$tmp/bad"
 reject "$tmp/desktop" "$tmp/core" "$tmp/missing"
 echo 'Core source positive and negative controls passed'
