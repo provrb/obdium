@@ -85,7 +85,7 @@ jobs:
           sudo apt-get install -y \
             libx11-xcb-dev xinput libxcursor-dev libxkbcommon-dev \
             libxkbcommon-x11-dev libx11-dev libwayland-dev libfontconfig1-dev \
-            libudev-dev pkg-config xvfb xauth at-spi2-core dbus-daemon \
+            libudev-dev pkg-config xvfb xauth x11-utils at-spi2-core dbus-daemon \
             gir1.2-atspi-2.0 python3-gi
       - name: Verify native dependency boundary
         shell: bash
@@ -116,7 +116,7 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          xvfb-run -a timeout --kill-after=5s 30s dbus-run-session -- /usr/bin/python3 ../../scripts/tests/slint_atspi_smoke.py ./target/release/obdium-slint-preview
+          xvfb-run -a timeout --kill-after=5s 30s dbus-run-session -- env OBDIUM_PRIVATE_ATSPI_BUS=1 /usr/bin/python3 ../../scripts/tests/slint_atspi_smoke.py ./target/release/obdium-slint-preview
       - name: Smoke test actual native window (Linux X11)
         if: runner.os == 'Linux'
         shell: bash

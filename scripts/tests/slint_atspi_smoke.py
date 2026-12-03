@@ -20,6 +20,8 @@ MAX_TREE_NODES = 256
 MAX_TREE_DEPTH = 16
 START_DEMO_NAME = "Start synthetic demo"
 READ_SAMPLE_NAME = "Read synthetic sample again"
+WINDOW_TITLE = "OBDium | Slint preview"
+PRIVATE_ATSPI_BUS_ENV = "OBDIUM_PRIVATE_ATSPI_BUS"
 REQUIRED_TEXT_NAMES = {
     "OBDium",
     "Engine speed",
@@ -77,6 +79,57 @@ def stop_process(process: subprocess.Popen[bytes]) -> None:
         process.wait(timeout=2)
 
 
+def wait_for_window(process: subprocess.Popen[bytes], deadline: float) -> None:
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError(
+                f"Slint preview exited before showing its window: {process.returncode}"
+            )
+        try:
+            result = subprocess.run(
+                ["xwininfo", "-root", "-tree"],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=1,
+            )
+        except subprocess.TimeoutExpired as error:
+            raise RuntimeError("X11 window query timed out") from error
+        if result.returncode != 0:
+            raise RuntimeError(f"X11 window query failed: {result.stderr.strip()}")
+        if f'"{WINDOW_TITLE}"' in result.stdout:
+            return
+        time.sleep(0.1)
+    raise TimeoutError("Slint preview window did not appear")
+
+
+def enable_atspi_for_smoke() -> None:
+    if os.environ.get(PRIVATE_ATSPI_BUS_ENV) != "1":
+        raise RuntimeError(
+            "refusing to enable AT-SPI outside the private smoke-test bus"
+        )
+
+    try:
+        # AccessKit lazily registers its tree when AT-SPI IsEnabled changes.
+        subprocess.run(
+            [
+                "busctl",
+                "--user",
+                "set-property",
+                "org.a11y.Bus",
+                "/org/a11y/bus",
+                "org.a11y.Status",
+                "IsEnabled",
+                "b",
+                "true",
+            ],
+            check=True,
+            timeout=5,
+        )
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        raise RuntimeError("could not enable AT-SPI for smoke test") from error
+
+
 def run(executable: Path) -> int:
     if not executable.is_file():
         raise FileNotFoundError(f"Slint preview executable not found: {executable}")
@@ -90,6 +143,10 @@ def run(executable: Path) -> int:
     deadline = time.monotonic() + 20
 
     try:
+        # Let Slint initialize its native adapter before enabling AT-SPI.
+        wait_for_window(process, deadline)
+        enable_atspi_for_smoke()
+
         application = None
         while time.monotonic() < deadline:
             if process.poll() is not None:
