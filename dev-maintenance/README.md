@@ -38,3 +38,11 @@ For an eligible foreground command:
     py -3 -B dev-maintenance/build_guard.py --profile obdium -- <command> <arguments>
 
 All three repositories use the same per-user lock location. Exit 75 means another cooperating heavy build holds the lock or less than 25 decimal GB is free on an affected volume. Do not retry in a busy loop; proceed with independent light work. Commands must wait for their own children, close handles and preserve required outputs. This is opt-in cooperation, not a global process scheduler; unwrapped commands and orphaned descendants are not controlled. Never delete the shared lock file. Four Linux tests passed, including real contention between independent processes; Windows locking and actual resource savings remain unverified. No global setting or scheduled task is installed.
+
+## Disposable worktree lifecycle
+
+For trusted, read-only foreground checks on an exact commit:
+
+    py -3 -B dev-maintenance/worktree_job.py <full-commit-SHA> -- <command> <arguments>
+
+Creates a new detached worktree in the system temporary directory. After the foreground command finishes (including nonzero exit), removes only the newly created worktree using Git's normal non-forced removal if HEAD, detached state, reflog and status including ignored and untracked files confirm unchanged state. New commits, reset commits recorded in the reflog, changed files, ignored outputs, interrupted or uncertain runs are retained and reported for reconciliation. Commands must wait for descendants and close all handles; this is not a security sandbox or an orphan-worktree collector. Do not use for edits, builds that leave artifacts inside the checkout, or concurrent mutation. Required evidence must be stored outside the disposable worktree. Existing worktrees are never removed by this command. Seven Linux tests passed against actual temporary Git repositories, including commit/reset preservation. Windows verification is pending.
