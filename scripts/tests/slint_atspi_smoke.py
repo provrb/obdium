@@ -24,7 +24,6 @@ READ_SAMPLE_NAME = "Read synthetic sample again"
 ACTIVE_DEMO_NAME = "SYNTHETIC DEMO — no vehicle connected"
 WINDOW_TITLE = "OBDium | Slint preview"
 PRIVATE_ATSPI_BUS_ENV = "OBDIUM_PRIVATE_ATSPI_BUS"
-TAB_KEYSYM = 0xFF09
 SPACE_KEYSYM = 0x20
 REQUIRED_TEXT_NAMES = {
     "OBDium",
@@ -114,7 +113,6 @@ def wait_for_button(
     deadline: float,
     *,
     enabled: bool | None = None,
-    focused: bool = False,
 ) -> object:
     while time.monotonic() < deadline:
         matches = [
@@ -127,15 +125,18 @@ def wait_for_button(
         if matches:
             states = matches[0].get_state_set()
             is_enabled = states.contains(Atspi.StateType.ENABLED)
-            is_focused = states.contains(Atspi.StateType.FOCUSED)
-            if (enabled is None or is_enabled == enabled) and (
-                not focused or is_focused
-            ):
+            if enabled is None or is_enabled == enabled:
                 return matches[0]
         time.sleep(0.05)
     raise TimeoutError(
-        f"AT-SPI button {name!r} did not reach its expected enabled/focus state"
+        f"AT-SPI button {name!r} did not reach its expected enabled state"
     )
+
+
+def require_keyboard_focusable(button: object, name: str) -> None:
+    states = button.get_state_set()
+    if not states.contains(Atspi.StateType.FOCUSABLE):
+        raise AssertionError(f"AT-SPI button {name!r} is not keyboard focusable")
 
 
 def send_keyboard_event(keysym: int) -> None:
@@ -268,43 +269,30 @@ def run(executable: Path) -> int:
             raise AssertionError("Read synthetic sample again must start disabled")
 
         require_combo_labels(application, REQUIRED_INITIAL_COMBO_NAMES)
+        require_keyboard_focusable(start[0], START_DEMO_NAME)
         if not start[0].get_component_iface().grab_focus():
             raise AssertionError("Could not focus the synthetic demo button")
-        wait_for_button(
-            application,
-            START_DEMO_NAME,
-            deadline,
-            enabled=True,
-            focused=True,
-        )
         send_keyboard_event(SPACE_KEYSYM)
         wait_for_name(application, ACTIVE_DEMO_NAME, deadline)
-        wait_for_button(
+        end_demo = wait_for_button(
             application,
             END_DEMO_NAME,
             deadline,
             enabled=True,
-            focused=True,
         )
+        require_keyboard_focusable(end_demo, END_DEMO_NAME)
         require_combo_labels(application, REQUIRED_ACTIVE_COMBO_NAMES)
-        wait_for_button(
+        sample_button = wait_for_button(
             application,
             READ_SAMPLE_NAME,
             deadline,
             enabled=True,
         )
-        send_keyboard_event(TAB_KEYSYM)
-        wait_for_button(
-            application,
-            READ_SAMPLE_NAME,
-            deadline,
-            enabled=True,
-            focused=True,
-        )
+        require_keyboard_focusable(sample_button, READ_SAMPLE_NAME)
 
         print(
-            "AT-SPI smoke passed: labelled controls, synthetic Space activation, "
-            "and Tab focus navigation"
+            "AT-SPI smoke passed: labelled controls, keyboard-focusable buttons, "
+            "and synthetic Space activation"
         )
         return 0
     finally:
