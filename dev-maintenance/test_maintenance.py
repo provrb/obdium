@@ -82,6 +82,45 @@ class MaintenanceTests(unittest.TestCase):
         self.assertFalse((job / "cleaning").exists())
         self.assertEqual(m.cleanup(self.root, True)[0]["status"], "removed")
 
+    def test_audit_skips_links_without_counting_external_data(self):
+        directory = self.root / "audit"
+        directory.mkdir()
+        (directory / "regular").write_bytes(b"abc")
+        outside = self.root / "outside"
+        outside.write_bytes(b"x" * 100)
+        try:
+            (directory / "link").symlink_to(outside)
+        except OSError as exc:
+            self.skipTest(str(exc))
+        result = m.audit_size(directory)
+        self.assertEqual(result["bytes"], 3)
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["skipped"], 1)
+
+    def test_audit_budget_is_explicit(self):
+        for i in range(3):
+            (self.root / str(i)).write_bytes(b"abc")
+        result = m.audit_size(self.root, max_entries=1)
+        self.assertEqual(result["bytes"], 3)
+        self.assertEqual(result["status"], "partial")
+        self.assertTrue(result["limit_reached"])
+
+    def test_preflight_does_not_scan_large_caches(self):
+        with patch.object(m, "audit", side_effect=AssertionError("unexpected traversal")), patch.object(m, "free_space", return_value={"free_bytes": 24*m.GB, "managed_free_bytes": 30*m.GB}), patch.object(sys, "argv", ["maintenance.py", "--profile", "apollo", "preflight", "--heavy"]), patch("builtins.print"):
+            self.assertEqual(m.main(), 1)
+
+    def test_shared_cache_paths_are_read_only(self):
+        cache = self.root / "cargo"
+        (cache / "registry").mkdir(parents=True)
+        (cache / "registry" / "keep").write_bytes(b"abc")
+        with patch.dict(os.environ, {"CARGO_HOME": str(cache), "npm_config_cache": str(self.root / "npm")}):
+            result = m.audit(self.root, "apollo", self.root / "managed")
+        entry = next(x for x in result["paths"] if x["path"] == str(cache / "registry"))
+        self.assertEqual(entry["scope"], "shared-read-only")
+        self.assertEqual(entry["bytes"], 3)
+        self.assertEqual(m.cleanup(self.root / "managed", True), [])
+        self.assertTrue((cache / "registry" / "keep").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
