@@ -71,6 +71,7 @@ impl<T> Default for UniqueMap<T> {
 #[serde(deny_unknown_fields)]
 struct Definition {
     ecuname: String,
+    #[serde(default)]
     endian: String,
     obd: Obd,
     requests: Vec<Request>,
@@ -91,8 +92,11 @@ struct Obd {
 #[serde(deny_unknown_fields)]
 struct Request {
     name: String,
+    #[serde(default)]
     sentbytes: String,
+    #[serde(default)]
     replybytes: String,
+    #[serde(default)]
     minbytes: usize,
     #[serde(default)]
     shiftbytescount: usize,
@@ -102,6 +106,7 @@ struct Request {
     deny_sds: Vec<String>,
     #[serde(default)]
     sendbyte_dataitems: UniqueMap<IgnoredAny>,
+    #[serde(default)]
     receivebyte_dataitems: UniqueMap<Item>,
 }
 
@@ -390,6 +395,26 @@ mod tests {
             import(d).unwrap_err(),
             ImportError::Profile(DecodeError::InvalidField)
         );
+    }
+
+    #[test]
+    fn omitted_optional_fields_do_not_block_unrelated_read() {
+        let mut d = definition();
+        d["requests"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"name":"Unrelated", "sentbytes":"2E1234"}));
+        assert!(import(d.clone()).is_ok());
+        let bytes = serde_json::to_vec(&d).unwrap();
+        assert_eq!(
+            import_read(&bytes, "Unrelated", 5).unwrap_err(),
+            ImportError::Unsupported
+        );
+        d["requests"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("replybytes");
+        assert_eq!(import(d).unwrap_err(), ImportError::Unsupported);
     }
 
     #[test]
