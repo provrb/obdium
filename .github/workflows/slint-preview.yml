@@ -82,7 +82,11 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libx11-xcb-dev xinput libxcursor-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-dev libwayland-dev libfontconfig1-dev libudev-dev pkg-config xvfb xauth
+          sudo apt-get install -y \
+            libx11-xcb-dev xinput libxcursor-dev libxkbcommon-dev \
+            libxkbcommon-x11-dev libx11-dev libwayland-dev libfontconfig1-dev \
+            libudev-dev pkg-config xvfb xauth at-spi2-core dbus-daemon \
+            gir1.2-atspi-2.0 python3-gi
       - name: Verify native dependency boundary
         shell: bash
         run: |
@@ -108,6 +112,11 @@ jobs:
           if ($smoke.ExitCode -ne 0) {
             throw "Windows native window smoke failed with exit code $($smoke.ExitCode)"
           }
+      - name: Smoke test Linux AT-SPI tree
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          xvfb-run -a timeout --kill-after=5s 30s dbus-run-session -- /usr/bin/python3 ../../scripts/tests/slint_atspi_smoke.py ./target/release/obdium-slint-preview
       - name: Smoke test actual native window (Linux X11)
         if: runner.os == 'Linux'
         shell: bash
