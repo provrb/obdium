@@ -75,7 +75,10 @@ impl OBD {
             return Response::no_data();
         };
         let mut contents = Vec::new();
-        if file.take(MAX_REPLAY_BYTES + 1).read_to_end(&mut contents).is_err()
+        if file
+            .take(MAX_REPLAY_BYTES + 1)
+            .read_to_end(&mut contents)
+            .is_err()
             || contents.len() as u64 > MAX_REPLAY_BYTES
         {
             return Response::no_data();
@@ -102,7 +105,9 @@ impl OBD {
             return Response::no_data();
         };
         if *request.command_type() == CommandType::PIDCommand {
-            return self.parse_pid_response(raw).unwrap_or_else(|_| Response::no_data());
+            return self
+                .parse_pid_response(raw)
+                .unwrap_or_else(|_| Response::no_data());
         }
         Response::new(raw.to_string(), raw.to_string())
     }
@@ -118,10 +123,8 @@ mod tests {
 
     fn fixture(entries: Value) -> (PathBuf, OBD) {
         let id = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!(
-            "obdium-legacy-replay-{}-{id}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("obdium-legacy-replay-{}-{id}", std::process::id()));
         fs::create_dir(&root).unwrap();
         let path = root.join("requests.json");
         fs::write(&path, serde_json::to_vec(&entries).unwrap()).unwrap();
@@ -138,7 +141,10 @@ mod tests {
         ]));
         obd.replay_requests(true);
         let response = obd.get_recorded_response(&Command::new_pid(b"010C"));
-        assert_eq!(response.checked_pid_data::<2>(&[0x41, 0x0C]), Ok([0x1A, 0xF8]));
+        assert_eq!(
+            response.checked_pid_data::<2>(&[0x41, 0x0C]),
+            Ok([0x1A, 0xF8])
+        );
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -153,7 +159,9 @@ mod tests {
         obd.replay_requests(true);
         assert!(!path.exists());
         assert_eq!(
-            obd.get_recorded_response(&Command::new_at(b"ATI")).formatted_response.as_deref(),
+            obd.get_recorded_response(&Command::new_at(b"ATI"))
+                .formatted_response
+                .as_deref(),
             Some("NO DATA")
         );
         fs::remove_dir_all(root).unwrap();
@@ -163,10 +171,17 @@ mod tests {
     fn oversized_recording_is_not_loaded_or_modified() {
         let (root, mut obd) = fixture(json!([]));
         let path = root.join("requests.json");
-        fs::OpenOptions::new().write(true).open(&path).unwrap().set_len(MAX_REPLAY_BYTES + 1).unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(MAX_REPLAY_BYTES + 1)
+            .unwrap();
         obd.replay_requests(true);
         assert_eq!(
-            obd.get_recorded_response(&Command::new_at(b"ATI")).formatted_response.as_deref(),
+            obd.get_recorded_response(&Command::new_at(b"ATI"))
+                .formatted_response
+                .as_deref(),
             Some("NO DATA")
         );
         assert_eq!(fs::metadata(&path).unwrap().len(), MAX_REPLAY_BYTES + 1);
