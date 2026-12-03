@@ -28,6 +28,10 @@ pub enum Error {
     InvalidVinSchemaId,
     #[error("Model year is invalid.")]
     InvalidModelYear,
+    #[error("More than one model year fits the available vehicle evidence.")]
+    AmbiguousModelYear,
+    #[error("Conflicting vehicle attribute definitions.")]
+    AmbiguousVehicleDefinition,
     #[error("Vehicle spec schema ID is invalid.")]
     InvalidVSpecSchemaId,
     #[error("Vehicle spec pattern ID is invalid.")]

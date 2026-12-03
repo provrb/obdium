@@ -30,63 +30,71 @@ impl VIN {
         self.get_vehicle_spec(&table_name, id)
     }
 
+    /// Bounded ASCII vPIC pattern matching, including full percent suffixes.
     pub(crate) fn match_pattern(key: &str, pattern: &str) -> bool {
-        let mut key_chars = key.chars().peekable();
-        let mut pat_chars = pattern.chars().peekable();
-
-        while let Some(pc) = pat_chars.next() {
-            match pc {
-                '_' => {
-                    if key_chars.next().is_none() {
-                        return false;
-                    }
+        // VIN descriptors are short; reject unsupported or oversized grammar.
+        if !key.is_ascii() || !pattern.is_ascii() || key.len() > 17 || pattern.len() > 256 {
+            return false;
+        }
+        let key = key.as_bytes();
+        let mut pattern = pattern.bytes().peekable();
+        let mut reachable = [false; 18];
+        reachable[0] = true;
+        while let Some(token) = pattern.next() {
+            if token == b'%' {
+                for index in 1..=key.len() {
+                    reachable[index] |= reachable[index - 1];
                 }
-                '%' => {
-                    return true;
-                }
-                '[' => {
-                    let mut class = Vec::new();
-                    let mut negated = false;
-                    if let Some(&'^') = pat_chars.peek() {
-                        pat_chars.next(); // consume ^
-                        negated = true;
-                    }
+                continue;
+            }
 
-                    while let Some(c) = pat_chars.next() {
-                        if c == ']' {
+            let mut accepted = [false; 128];
+            match token {
+                b'_' => accepted.fill(true),
+                b'[' => {
+                    let negated = pattern.peek() == Some(&b'^');
+                    if negated {
+                        pattern.next();
+                    }
+                    let mut populated = false;
+                    loop {
+                        let Some(first) = pattern.next() else {
+                            return false;
+                        };
+                        if first == b']' {
                             break;
                         }
-
-                        if let Some(&'-') = pat_chars.peek() {
-                            pat_chars.next(); // consume '-'
-                            if let Some(end) = pat_chars.next() {
-                                for ch in c..=end {
-                                    class.push(ch);
-                                }
-                            }
-                        } else {
-                            class.push(c);
-                        }
-                    }
-
-                    match key_chars.next() {
-                        Some(kc) => {
-                            let contains = class.contains(&kc);
-                            if (contains && negated) || (!contains && !negated) {
+                        populated = true;
+                        if pattern.peek() == Some(&b'-') {
+                            pattern.next();
+                            let Some(last) = pattern.next() else {
+                                return false;
+                            };
+                            if last == b']' || first > last {
                                 return false;
                             }
+                            accepted[usize::from(first)..=usize::from(last)].fill(true);
+                        } else {
+                            accepted[usize::from(first)] = true;
                         }
-                        None => return false,
+                    }
+                    if !populated {
+                        return false;
+                    }
+                    if negated {
+                        for value in &mut accepted {
+                            *value = !*value;
+                        }
                     }
                 }
-                c => match key_chars.next() {
-                    Some(kc) if kc == c => {}
-                    _ => return false,
-                },
+                literal => accepted[usize::from(literal)] = true,
             }
+            for index in (1..=key.len()).rev() {
+                reachable[index] = reachable[index - 1] && accepted[usize::from(key[index - 1])];
+            }
+            reachable[0] = false;
         }
-
-        key_chars.next().is_none()
+        reachable[key.len()]
     }
 
     pub fn get_organization_id(&self) -> Result<i64, Error> {
@@ -152,7 +160,12 @@ impl VIN {
             .bind((possible_vin_schema_ids.len() + 1, element_id.as_i64()))
             .map_err(|_| Error::VPICQueryError("query pattern"))?;
 
-        while let Ok(State::Row) = statement.next() {
+        let mut matched: Option<(i64, i64, String, i64, String)> = None;
+        while statement
+            .next()
+            .map_err(|_| Error::VPICQueryError("query pattern"))?
+            == State::Row
+        {
             let pattern = statement
                 .read::<String, _>("Keys")
                 .map_err(|_| Error::VPICQueryError("query pattern"))?;
@@ -172,33 +185,29 @@ impl VIN {
                     .read::<i64, _>("VinSchemaId")
                     .map_err(|_| Error::VPICQueryError("query pattern"))?;
 
-                return Ok((
+                let candidate = (
                     pattern_id,
                     vin_schema_id,
                     pattern,
                     element_id.as_i64(),
                     attribute_id,
-                ));
+                );
+                if let Some(previous) = &matched {
+                    if previous.4 != candidate.4 {
+                        return Err(Error::AmbiguousVehicleDefinition);
+                    }
+                    // Identical attributes may appear in multiple rows.
+                    // Stable provenance choice is safe only after equality.
+                    if candidate.0 < previous.0 {
+                        matched = Some(candidate);
+                    }
+                } else {
+                    matched = Some(candidate);
+                }
             }
         }
 
-        // // Do not try any other possible vin_schema_ids
-        // if !retry {
-        //     return Err(Error::NoResultsFound(query))
-        // }
-
-        // // WORST CASE - VIN_SCHEMA_ID PROVIDED WILL YIELD 0 RESULTS
-        // // WE SHOULD ATLEAST TRY ANY OTHER VIN_SCHEMA_ID THAT HAVE THE
-        // // SAME ORGID
-
-        // // retry for every possible vin_schema_id
-        // for possible_vin_schema_id in possible_vin_schema_ids {
-        //     if let Ok(row) = self.query_pattern(possible_vin_schema_id, element_id, key, false) {
-        //         return Ok(row);
-        //     }
-        // }
-
-        Err(Error::NoResultsFound("query pattern"))
+        matched.ok_or(Error::NoResultsFound("query pattern"))
     }
 
     pub(crate) fn query_vspec_pattern(
@@ -404,6 +413,58 @@ impl VIN {
             Err(Error::InvalidVSpecPatternId)
         } else {
             Ok(vspec_pattern_id)
+        }
+    }
+}
+
+#[cfg(test)]
+mod vin_pattern_integrity_tests {
+    use super::*;
+
+    #[test]
+    fn wildcard_requires_the_complete_suffix_and_valid_class() {
+        for (key, pattern, expected) in [
+            ("ABXYZCD", "AB%CD", true),
+            ("ABXYZ", "AB%CD", false),
+            ("ABCD", "AB%CD", true),
+            ("ABXYZ", "AB%", true),
+            ("AB7", "AB[0-9]", true),
+            ("ABX", "AB[^0-9]", true),
+            ("AB7", "AB[^0-9]", false),
+            ("ABX", "AB[X", false),
+            ("ABX", "AB[^", false),
+            ("ABX", "AB[Z-A]", false),
+            ("ABX", "AB[]", false),
+            ("ABX", "AB_", true),
+        ] {
+            assert_eq!(VIN::match_pattern(key, pattern), expected, "{key} / {pattern}");
+        }
+        assert!(!VIN::match_pattern("ABC", &"%".repeat(257)));
+    }
+
+    #[test]
+    fn conflicting_patterns_are_rejected_independent_of_row_order() {
+        for reversed in [false, true] {
+            let con = sqlite::Connection::open(":memory:").unwrap();
+            con.execute(
+                "CREATE TABLE Wmi (Id INTEGER, Wmi TEXT);
+                 INSERT INTO Wmi VALUES (1, 'ABC');
+                 CREATE TABLE Wmi_VinSchema (WmiId INTEGER, VinSchemaId INTEGER, OrgId INTEGER, YearFrom INTEGER, YearTo INTEGER);
+                 INSERT INTO Wmi_VinSchema VALUES (1, 10, 1, 1990, 2000);
+                 CREATE TABLE Pattern (Id INTEGER, VinSchemaId INTEGER, ElementId INTEGER, Keys TEXT, AttributeId TEXT);
+                 INSERT INTO Pattern VALUES (1,10,28,'12345','100'), (2,10,28,'12345','200');",
+            )
+            .unwrap();
+            if reversed {
+                con.execute("PRAGMA reverse_unordered_selects=ON").unwrap();
+            }
+            let mut vin = VIN::default();
+            vin.vin.set("ABC123456W1234567".into()).unwrap();
+            vin.vpic_db_con = Some(con);
+            assert!(matches!(
+                vin.get_model_id(),
+                Err(Error::AmbiguousVehicleDefinition)
+            ));
         }
     }
 }

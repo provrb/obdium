@@ -63,18 +63,25 @@ impl VIN {
                 return -1;
             }
 
-            while let Ok(State::Row) = statement.next() {
+            let mut resolved = None;
+            loop {
+                match statement.next() {
+                    Ok(State::Done) => break,
+                    Ok(State::Row) => {}
+                    Err(_) => return -1,
+                }
                 let schema_id = match statement.read::<i64, _>("VinSchemaId") {
                     Ok(id) => id,
                     Err(_) => return -1,
                 };
-
                 if matched_schema_ids.contains(&schema_id) {
-                    return schema_id;
+                    if resolved.is_some_and(|previous| previous != schema_id) {
+                        return -1;
+                    }
+                    resolved = Some(schema_id);
                 }
             }
-
-            -1
+            resolved.unwrap_or(-1)
         });
 
         if vin_schema_id == -1 {
@@ -97,7 +104,8 @@ impl VIN {
         let wmi_id = self.get_wmi_id()?;
 
         let con = self.vpic_connection()?;
-        let query = "SELECT * FROM Wmi_VinSchema WHERE WmiId = ? and OrgId = ?";
+        let model_year = self.get_model_year()?;
+        let query = "SELECT * FROM Wmi_VinSchema WHERE WmiId = ? and OrgId = ? AND ? BETWEEN YearFrom AND IFNULL(YearTo, 2999)";
         let mut statement = con
             .prepare(query)
             .map_err(|_| Error::VPICQueryError(query))?;
@@ -110,14 +118,19 @@ impl VIN {
             .bind((2, org_id))
             .map_err(|_| Error::VPICQueryError(query))?;
 
+        statement
+            .bind((3, i64::from(model_year)))
+            .map_err(|_| Error::VPICQueryError(query))?;
         let mut schema_ids = Vec::new();
-        while let Ok(State::Row) = statement.next() {
+        while statement.next().map_err(|_| Error::VPICQueryError(query))? == State::Row {
             let vin_schema_id = statement
                 .read::<i64, _>("VinSchemaId")
                 .map_err(|_| Error::VPICQueryError(query))?;
             schema_ids.push(vin_schema_id);
         }
 
+        schema_ids.sort_unstable();
+        schema_ids.dedup();
         Ok(schema_ids)
     }
 
