@@ -320,7 +320,10 @@ mod tests {
     #[test]
     fn converts_scaled_definition_without_treating_minimum_as_exact() {
         let imported = import(definition()).unwrap();
-        let values = imported.profile.decode(&[0x62, 0x12, 0x34, 0, 100]).unwrap();
+        let values = imported
+            .profile
+            .decode(&[0x62, 0x12, 0x34, 0, 100])
+            .unwrap();
         assert_eq!(values[0].raw, 100);
         assert_eq!(values[0].value, 42.0);
         assert_eq!(values[0].unit, "g");
