@@ -385,9 +385,7 @@ pub fn decode_freeze_frame_identity(
         .map(|reply| {
             let (left, right) = match (frame, reply.payload.as_slice()) {
                 (None, [0x41, 0x02, a, b]) => (*a, *b),
-                (Some(expected), [0x42, 0x02, actual, a, b]) if expected == *actual => {
-                    (*a, *b)
-                }
+                (Some(expected), [0x42, 0x02, actual, a, b]) if expected == *actual => (*a, *b),
                 _ => return Err(FreezeFrameError::UnexpectedPayload),
             };
             let code = if left == 0 && right == 0 {
@@ -888,11 +886,9 @@ mod freeze_frame_identity_tests {
         let old = decode_freeze_frame_identity("7E8 04 41 02 03 00", None).unwrap();
         assert_eq!(old[0].code.as_deref(), Some("P0300"));
         assert_eq!(old[0].frame, None);
-        let replies = decode_freeze_frame_identity(
-            "7E8 05 42 02 00 43 4A\r7E9 05 42 02 00 00 00",
-            Some(0),
-        )
-        .unwrap();
+        let replies =
+            decode_freeze_frame_identity("7E8 05 42 02 00 43 4A\r7E9 05 42 02 00 00 00", Some(0))
+                .unwrap();
         assert_eq!(replies[0].ecu, CanId::Standard(0x7E8));
         assert_eq!(replies[0].code.as_deref(), Some("C034A"));
         assert_eq!(replies[0].frame, Some(0));
