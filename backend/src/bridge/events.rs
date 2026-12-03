@@ -53,9 +53,9 @@ pub fn listen_send_pids(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
     PAUSE_OBD_COUNT.fetch_sub(1, Ordering::Relaxed);
     println!("Supported pids: {supported_pids_info:?}");
 
-    window.listen("get-pids", move |_| {
+    for_connection(window.listen("get-pids", move |_| {
         let _ = window_arc.emit("update-pids", &supported_pids_info);
-    });
+    }));
 }
 
 pub fn listen_track_custom_pid(window: &Arc<WebviewWindow>) {
@@ -265,11 +265,47 @@ pub fn listen_decode_vin(window: &WebviewWindow) {
     });
 }
 
+static DISCONNECTING: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn disconnect_pending() -> bool {
+    DISCONNECTING.load(Ordering::Acquire)
+}
+
+fn is_current_connection(obd: &Arc<Mutex<OBD>>) -> bool {
+    ACTIVE_OBD.lock().unwrap().as_ref().is_some_and(|active| Arc::ptr_eq(active, obd))
+}
+
+// Called with the connection's OBD lock held. Keep the active Arc registered
+// until cleanup finishes; a stale worker must never clean up a newer session.
+fn finish_disconnect(window: &Arc<WebviewWindow>, connection: &Arc<Mutex<OBD>>, obd: &mut OBD, message: &str) {
+    if !is_current_connection(connection) {
+        return;
+    }
+    obd.disconnect();
+    obdium::explain::forget();
+    unlisten_events(window);
+    *ACTIVE_OBD.lock().unwrap() = None;
+    do_send_connection_status(window, obd, message.to_string(), false);
+}
+
+struct DisconnectGuard;
+impl Drop for DisconnectGuard {
+    fn drop(&mut self) {
+        PAUSE_OBD_COUNT.fetch_sub(1, Ordering::Relaxed);
+        DISCONNECTING.store(false, Ordering::Release);
+    }
+}
+
 pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
+    // App-lifetime handler: do not put it in CONNECTION_LISTENERS.
+    listen_disconnect_elm(window);
     let window_arc = Arc::new(window.clone());
     let window_clone = Arc::clone(&window_arc);
 
     window_clone.listen("connect-elm", move |event| {
+        if ACTIVE_OBD.lock().unwrap().is_some() {
+            return;
+        }
         let payload = event.payload();
         let connect_payload: ConnectPaylod = match serde_json::from_str(payload) {
             Ok(p) => p,
@@ -299,10 +335,24 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
                 *active = Some(Arc::clone(&obd));
             }
 
-            // Usually called once
-            do_send_vehicle_details(&window_arc, &obd);
+            listen_set_unit_preferences(&window_arc, &obd);
+            listen_send_connection_status(&window_arc, &obd);
+            listen_change_obd_settings(&window_arc, &obd);
+            listen_send_pids(&window_arc, &obd);
+            listen_send_readiness_test(&window_arc, &obd);
+            listen_send_dtcs(&window_arc, &obd);
+            listen_clear_dtcs(&window_arc, &obd);
+            listen_run_user_command(&window_arc);
 
-            // Live tracking data
+            {
+                let obd = obd.lock().unwrap();
+                let band = obd.serial_port_baud_rate().unwrap_or_default();
+                let port = obd.serial_port_name().unwrap_or_default();
+                let message = format!("Connected to port {port} on {band} baud");
+                do_send_connection_status(&window_arc, &obd, message, true);
+            }
+
+            do_send_vehicle_details(&window_arc, &obd);
             track_data(&window_arc, &obd);
 
             // spawn thread to keep checking if obd disconnects
@@ -312,18 +362,15 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
                 let mut was_responding = true;
                 loop {
                     sleep(Duration::from_secs(1)).await;
+                    if !is_current_connection(&obd_clone) {
+                        break;
+                    }
                     let mut obd = obd_clone.lock().unwrap();
+                    if !is_current_connection(&obd_clone) {
+                        break;
+                    }
                     if !obd.is_connected() {
-                        do_send_connection_status(
-                            &window_arc_clone,
-                            &obd,
-                            "Connection dropped".to_string(),
-                            false,
-                        );
-                        let mut active = ACTIVE_OBD.lock().unwrap();
-                        *active = None;
-                        drop(obd);
-                        unlisten_events(&window_arc_clone);
+                        finish_disconnect(&window_arc_clone, &obd_clone, &mut obd, "Connection dropped");
                         break;
                     }
 
@@ -334,6 +381,10 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
                         continue;
                     }
                     let responding = obd.check_vehicle_responding(Duration::from_secs(4));
+                    if !obd.is_connected() {
+                        finish_disconnect(&window_arc_clone, &obd_clone, &mut obd, "Connection dropped");
+                        break;
+                    }
                     if responding != was_responding {
                         was_responding = responding;
                         let message = if responding {
@@ -346,53 +397,32 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
                 }
             });
 
-            listen_disconnect_elm(&window_arc);
-
-            listen_set_unit_preferences(&window_arc, &obd);
-            listen_send_connection_status(&window_arc, &obd);
-            listen_change_obd_settings(&window_arc, &obd);
-
-            listen_send_pids(&window_arc, &obd);
-            listen_send_readiness_test(&window_arc, &obd);
-            listen_send_dtcs(&window_arc, &obd);
-            listen_clear_dtcs(&window_arc, &obd);
-
-            listen_run_user_command(&window_arc);
         }
     });
 }
 
 pub fn listen_disconnect_elm(window: &Arc<WebviewWindow>) {
-    let window_arc_for_listen = Arc::clone(window);
-    for_connection(window_arc_for_listen.listen("disconnect-elm", {
-        let window_arc_for_listen = Arc::clone(&window_arc_for_listen);
-        move |_| {
-            PAUSE_OBD_COUNT.fetch_add(1, Ordering::Relaxed);
-            std::thread::sleep(Duration::from_millis(50));
-
-            let maybe_obd = {
-                let mut active = ACTIVE_OBD.lock().unwrap();
-                active.take()
-            };
-
-            if let Some(obd_arc) = maybe_obd {
-                if let Ok(mut obd) = obd_arc.lock() {
-                    do_send_connection_status(
-                        &window_arc_for_listen,
-                        &obd,
-                        "Connection dropped".to_string(),
-                        false,
-                    );
-                    obd.disconnect();
-                    obdium::explain::forget();
-                }
-
-                unlisten_events(&window_arc_for_listen);
-            }
-
-            PAUSE_OBD_COUNT.fetch_sub(1, Ordering::Relaxed);
+    let window_arc = Arc::clone(window);
+    window.listen("disconnect-elm", move |_| {
+        if DISCONNECTING.swap(true, Ordering::AcqRel) {
+            return;
         }
-    }));
+        // Pause before waiting for the adapter, so polling cannot queue more work.
+        PAUSE_OBD_COUNT.fetch_add(1, Ordering::Relaxed);
+        let guard = DisconnectGuard;
+        let connection = ACTIVE_OBD.lock().unwrap().clone();
+        let window = Arc::clone(&window_arc);
+        // Serial I/O is blocking. Never wait for the OBD mutex in this callback.
+        std::thread::spawn(move || {
+            let _guard = guard;
+            if let Some(connection) = connection {
+                let mut obd = connection.lock().unwrap_or_else(|p| p.into_inner());
+                finish_disconnect(&window, &connection, &mut obd, "Disconnected from ELM327");
+            } else if ACTIVE_OBD.lock().unwrap().is_none() {
+                do_send_connection_status(&window, &OBD::default(), "Already disconnected".into(), false);
+            }
+        });
+    });
 }
 
 pub fn listen_change_obd_settings(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
@@ -576,7 +606,12 @@ pub fn do_send_vehicle_details(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>
     spawn(async move {
         PAUSE_OBD_COUNT.fetch_add(1, Ordering::Relaxed);
         std::thread::sleep(Duration::from_millis(4000));
+        let connection = Arc::clone(&obd);
         let mut obd = obd.lock().unwrap();
+        if !is_current_connection(&connection) || !obd.is_connected() || DISCONNECTING.load(Ordering::Acquire) {
+            PAUSE_OBD_COUNT.fetch_sub(1, Ordering::Relaxed);
+            return;
+        }
 
         // send the vin and vehicle details to the frontend
         match obd.get_vin() {
