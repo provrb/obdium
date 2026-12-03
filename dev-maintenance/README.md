@@ -20,3 +20,13 @@ Tests:
     py -3 -B -m unittest discover -s dev-maintenance -p "test_maintenance.py" -v
 
 For Linux use python3 dev-maintenance/maintenance.py --profile obdium ACTION. Eight core unit tests were run on Linux before publication; Windows PowerShell, junction handling and actual laptop storage remain to be validated. No application, deployment, dependency, or CI changes. Policy PR #157 must be reviewed independently. Do not make this mandatory until Windows verification and applicable repository gates pass.
+
+## Extended resource inventory
+
+From the repository root:
+
+    py -3 -B dev-maintenance/inventory.py
+    py -3 -B dev-maintenance/inventory.py --docker
+    py -3 -B -m unittest discover -s dev-maintenance -p "test_*.py" -v
+
+The inventory reports Git worktree identities and flags, checkout free space and logical CPU count. Docker is optional and queries the configured context read-only (images, containers, volumes and build cache totals as reported by Docker). An unavailable or malformed response is not an empty inventory. The inventory never authorizes removal, infers task ownership or checks other worktrees for activity. Do not equate Docker reclaimable space with safe deletion. The additional seven Linux tests passed, including a real temporary Git repository and linked worktree; Docker outputs and failure paths were simulated. Windows execution and real Docker validation remain pending.
