@@ -31,10 +31,13 @@ def check(root: Path) -> list[str]:
         if "(docs/ROADMAP.md)" not in policy:
             errors.append("AGENTS.md must link to the canonical roadmap.")
         sections = re.split(r"(?m)^## ", policy)
-        matches = [
-            section for section in sections[1:]
-            if section.splitlines()[0] == "Mandatory engineering criteria"
-        ]
+        matches = []
+        for section in sections[1:]:
+            heading = section.partition("\n")[0]
+            if not heading.strip():
+                errors.append("AGENTS.md must not contain empty section headings.")
+            if heading == "Mandatory engineering criteria":
+                matches.append(section)
         if len(matches) != 1:
             errors.append("AGENTS.md must have exactly one mandatory criteria section.")
         else:

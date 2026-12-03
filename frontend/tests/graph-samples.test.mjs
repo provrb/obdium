@@ -155,3 +155,53 @@ test("invalid or reversed receipt clock cannot publish a measurement", () => {
   now = Infinity;
   assert.equal(sampler.take(), null);
 });
+
+test("disconnect clears every selected chart and dataset after releasing trackers", async () => {
+  const source = readFileSync(new URL("../scripts/features.js", import.meta.url), "utf8");
+  const start = source.indexOf("const activeTrackers = createTrackerRegistry();");
+  const end = source.indexOf("export function appendTerminalOutput", start);
+  assert.ok(start >= 0 && end > start);
+  let released = 0;
+  const redraws = [];
+  const makeGraph = (id) => ({
+    data: { labels: [], datasets: [{ data: [] }, { data: [] }] },
+    options: { scales: { x: { title: {} }, y: { title: { text: "RPM" } } } },
+    config: { options: {} },
+    update() { redraws.push([id, released]); },
+  });
+  const charts = new Map([["first", makeGraph("first")], ["second", makeGraph("second")]]);
+  const context = {
+    createTrackerRegistry,
+    createGraphSampler,
+    window: { connected: true },
+    Chart: { getChart: (id) => charts.get(id) },
+    performance: { now: () => 100 },
+    listen: async () => () => released++,
+    setInterval: () => 1,
+    clearInterval: () => released++,
+  };
+  runInNewContext(
+    source.slice(start, end).replaceAll("export ", "") +
+      "\nthis.trackGraph = trackGraph; this.stopGraphTracking = stopGraphTracking; this.graphSelections = graphSelections;",
+    context,
+  );
+  await context.trackGraph("first", "RPM", "RPM");
+  await context.trackGraph("missing", "RPM", "RPM");
+  await context.trackGraph("second", "RPM", "RPM");
+  for (const chart of charts.values()) {
+    chart.data.labels = ["0:01"];
+    chart.data.datasets[0].data = [1000];
+    chart.data.datasets[1].data = [2000];
+  }
+  redraws.length = 0;
+  context.stopGraphTracking();
+  assert.equal(released, 4);
+  assert.deepEqual(redraws, [["first", 4], ["second", 4]]);
+  for (const chart of charts.values()) {
+    assert.deepEqual(Array.from(chart.data.labels), []);
+    for (const dataset of chart.data.datasets) {
+      assert.deepEqual(Array.from(dataset.data), []);
+    }
+  }
+  assert.deepEqual(Array.from(context.graphSelections.keys()), ["first", "missing", "second"]);
+});
