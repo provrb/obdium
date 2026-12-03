@@ -95,6 +95,19 @@ jobs:
         run: cargo test --locked
       - name: Release build (no publishing)
         run: cargo build --release --locked
+      - name: Smoke test actual native window (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $smoke = Start-Process -FilePath ".\target\release\obdium-slint-preview.exe" -ArgumentList "--smoke-test" -NoNewWindow -PassThru
+          if (-not $smoke.WaitForExit(30000)) {
+            $smoke.Kill()
+            [void]$smoke.WaitForExit(5000)
+            throw "Windows native window smoke exceeded 30 seconds"
+          }
+          if ($smoke.ExitCode -ne 0) {
+            throw "Windows native window smoke failed with exit code $($smoke.ExitCode)"
+          }
       - name: Smoke test actual native window (Linux X11)
         if: runner.os == 'Linux'
         shell: bash
