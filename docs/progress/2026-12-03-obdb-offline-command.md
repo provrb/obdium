@@ -42,3 +42,18 @@ Source path for each: signalsets/v3/default.json. Combined with earlier Ford Mus
 A structural check of 33 public OBDb model repositories (rules replicated in a throwaway script, Rust importer not executed) found that all 5980 Mode 22 command objects were rejected, almost always because of `dbg` or `dbgfilter`. Synthetic fixtures did not contain these keys. The importer now accepts `fcm1`, `dbg` and `dbgfilter` and preserves them in the profile. The [command documentation](https://pelican.clutch.engineering/handbook/obd/extended-pids/command) describes `fcm1` as enabling flow control and `dbg` only as debugging responses; `dbgfilter` has no documented meaning. Neither debug key is interpreted as vehicle support.
 
 Excluding Nissan-Leaf (root diagnosticLevel), 3199 of 5946 objects across 21 models are estimated to fit structurally. This is not OBDium coverage. Model-year `filter`, extended/29-bit addressing, bit fields, enumerations and null thresholds still fail closed. OBDb does not supply the exact response length the importer requires, so automatic use remains blocked on another verified source.
+
+## Follow-up — addressing, bit fields, null markers and year selection
+
+Behaviour was checked against the OBDb reference decoder and its tests (`python/can/signals.py`, `test_receive_address.py`, `test_null_bounds.py` in OBDb/.schemas, CC-BY-SA-4.0). No code or data was copied.
+
+- 29-bit request/reply identifiers and ISO-TP extended addressing. 11-bit and 29-bit identifiers never compare equal; the extension byte is part of the ECU address.
+- MSB-first bit fields up to four bytes, reusing the `ReadProfile` bit window.
+- `nullmin`/`nullmax` produce an explicit "no value", distinct from zero and from range errors. An omitted `min` is now zero, as in the source format.
+- `select_reads` lists the reads for one ECU address and model year, with a reason for each rejected definition. An unknown year never selects a filtered variant.
+
+Two deliberate differences from the reference: out-of-range values are errors instead of being limited, and a filter with equal `from` and `to` matches only that year.
+
+The same 33-repository structural check now estimates 5306 of 5980 Mode 22 objects across 29 models. This is not validated vehicle support. Still rejected: missing reply address, session changes, enumerations, signed fields over two bytes and custom timeouts.
+
+Automatic selection remains partial: choosing the signalset from a verified VIN/ECU identity belongs to F23.02, and the exact response length still needs a verified source. ODX/PDX import and DoIP are not implemented here.
