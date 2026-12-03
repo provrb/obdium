@@ -1,0 +1,22 @@
+# Local development maintenance
+
+Shared v1 engine, profile: obdium. Requires Python 3.10+ already available locally; no pip packages. Windows entrypoint uses the Python launcher from PowerShell. No service, scheduled task, CI workflow or global tool configuration is installed.
+
+From the repository root in PowerShell:
+
+    .\dev-maintenance\maintenance.ps1 audit
+    .\dev-maintenance\maintenance.ps1 preflight --heavy
+    .\dev-maintenance\maintenance.ps1 cleanup
+    .\dev-maintenance\maintenance.ps1 cleanup --apply
+    .\dev-maintenance\maintenance.ps1 run -- py -3 -c "import os; print(os.environ['DEV_MAINT_TASK_DIR'])"
+    .\dev-maintenance\maintenance.ps1 postflight
+
+Run foreground commands only. They must wait for all descendants and close all handles before returning; do not wrap servers, detached/background workers or tasks that must keep outputs. Put only disposable outputs in DEV_MAINT_TASK_DIR. TEMP/TMP/TMPDIR are scoped to the command. The wrapper removes its managed temporary directory after the foreground command exits, including nonzero exits, after checking ownership scope and links. Required evidence and outputs must be saved elsewhere before the command exits. If termination is unconfirmed or cleanup was interrupted while claimed, the directory is preserved for manual reconciliation; never infer abandonment from age.
+
+Audit reports logical bytes for known project paths, not allocated disk blocks, plus free space for both checkout and managed temporary volumes. Preflight exits nonzero below 15 decimal GB, or below 25 GB with --heavy; below 50 GB is an audit warning. Cleanup defaults to preview; postflight applies cleanup only to confirmed managed jobs. A retained job is not proof of safe deletion. A blocked cleanup returns nonzero. No recursive deletion of arbitrary project paths, caches, Git worktrees, Docker objects, databases or historical artifacts. Existing unregistered resources require separate ownership/consumer checks under AGENTS.md. Managed scopes are separated by project and absolute checkout path; reconcile prior scopes before removing worktrees. This is a trusted local development helper, not a sandbox for malicious commands or concurrent filesystem mutation.
+
+Tests:
+
+    py -3 -B -m unittest discover -s dev-maintenance -p "test_maintenance.py" -v
+
+For Linux use python3 dev-maintenance/maintenance.py --profile obdium ACTION. Eight core unit tests were run on Linux before publication; Windows PowerShell, junction handling and actual laptop storage remain to be validated. No application, deployment, dependency, or CI changes. Policy PR #157 must be reviewed independently. Do not make this mandatory until Windows verification and applicable repository gates pass.
