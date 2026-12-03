@@ -1,0 +1,414 @@
+//! Restricted offline conversion of an individual DDT JSON definition.
+//! No archive extraction, identity authorization, or transport access.
+
+use crate::ddt_field::{DecodeError, ReadProfile};
+use serde::de::{Error as _, IgnoredAny, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer};
+use serde_json::json;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::marker::PhantomData;
+
+const MAX_BYTES: usize = 2 * 1024 * 1024;
+const MAX_ENTRIES: usize = 4096;
+const MAX_FIELDS: usize = 128;
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum ImportError {
+    #[error("DDT definition exceeds the byte limit")]
+    TooLarge,
+    #[error("Invalid individual DDT JSON")]
+    InvalidJson,
+    #[error("Requested definition was not found")]
+    NotFound,
+    #[error("Duplicate or invalid definition name")]
+    InvalidName,
+    #[error("Unsupported DDT request or data semantics")]
+    Unsupported,
+    #[error("Invalid normalized profile: {0}")]
+    Profile(#[from] DecodeError),
+}
+
+// Ordinary serde maps replace duplicate keys. Reject them instead.
+struct UniqueMap<T>(BTreeMap<String, T>);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for UniqueMap<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct MapVisitor<T>(PhantomData<T>);
+
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for MapVisitor<T> {
+            type Value = UniqueMap<T>;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a bounded map with unique names")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut entries = BTreeMap::new();
+                while let Some((key, value)) = map.next_entry::<String, T>()? {
+                    if entries.len() >= MAX_ENTRIES || !valid_name(&key) {
+                        return Err(A::Error::custom("invalid or excessive names"));
+                    }
+                    if entries.insert(key, value).is_some() {
+                        return Err(A::Error::custom("duplicate name"));
+                    }
+                }
+                Ok(UniqueMap(entries))
+            }
+        }
+
+        deserializer.deserialize_map(MapVisitor(PhantomData))
+    }
+}
+
+impl<T> Default for UniqueMap<T> {
+    fn default() -> Self {
+        Self(BTreeMap::new())
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Definition {
+    ecuname: String,
+    endian: String,
+    obd: Obd,
+    requests: Vec<Request>,
+    data: UniqueMap<Data>,
+    // Retain no device, identity or transport metadata as authorization.
+    #[serde(default, rename = "autoidents")]
+    _autoidents: Option<IgnoredAny>,
+    #[serde(default, rename = "devices")]
+    _devices: Option<IgnoredAny>,
+}
+
+#[derive(Deserialize)]
+struct Obd {
+    protocol: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    name: String,
+    sentbytes: String,
+    replybytes: String,
+    minbytes: usize,
+    #[serde(default)]
+    shiftbytescount: usize,
+    #[serde(default)]
+    manualsend: bool,
+    #[serde(default)]
+    deny_sds: Vec<String>,
+    #[serde(default)]
+    sendbyte_dataitems: UniqueMap<IgnoredAny>,
+    receivebyte_dataitems: UniqueMap<Item>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Item {
+    firstbyte: usize,
+    #[serde(default)]
+    bitoffset: usize,
+    #[serde(default)]
+    endian: String,
+    #[serde(default, rename = "ref")]
+    is_reference: bool,
+}
+
+fn eight() -> usize {
+    8
+}
+
+fn one_byte() -> usize {
+    1
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Data {
+    #[serde(default = "eight")]
+    bitscount: usize,
+    #[serde(default = "one_byte")]
+    bytescount: usize,
+    #[serde(default)]
+    scaled: bool,
+    #[serde(default)]
+    signed: bool,
+    #[serde(default)]
+    bytesascii: bool,
+    #[serde(default)]
+    binary: bool,
+    #[serde(default, rename = "byte")]
+    _byte: bool,
+    #[serde(default = "one")]
+    step: f64,
+    #[serde(default)]
+    offset: f64,
+    #[serde(default = "one")]
+    divideby: f64,
+    #[serde(default)]
+    unit: String,
+    #[serde(default)]
+    lists: UniqueMap<String>,
+    #[serde(default, rename = "format")]
+    _format: String,
+    #[serde(default, rename = "comment")]
+    _comment: String,
+}
+
+#[derive(Debug)]
+pub struct ImportedRead {
+    pub ecu_name: String,
+    pub request_name: String,
+    pub profile: ReadProfile,
+}
+
+fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 128
+        && name.trim() == name
+        && !name.chars().any(char::is_control)
+}
+
+fn three_bytes(text: &str) -> Option<[u8; 3]> {
+    if text.len() > 32 {
+        return None;
+    }
+    let hex: Vec<_> = text.bytes().filter(|byte| *byte != b' ').collect();
+    if hex.len() != 6 || !hex.iter().all(u8::is_ascii_hexdigit) {
+        return None;
+    }
+    let mut result = [0; 3];
+    for (out, pair) in result.iter_mut().zip(hex.chunks_exact(2)) {
+        let pair = std::str::from_utf8(pair).ok()?;
+        *out = u8::from_str_radix(pair, 16).ok()?;
+    }
+    Some(result)
+}
+
+/// Convert one explicitly selected request into an offline normalized profile.
+/// The exact response length is independent fixture evidence, NOT DDT minbytes.
+/// Only a narrow CAN single-DID, scaled, whole-byte subset is supported.
+/// A successful import does not establish ECU identity, rights or compatibility.
+pub fn import_read(
+    bytes: &[u8],
+    request_name: &str,
+    exact_response_bytes: usize,
+) -> Result<ImportedRead, ImportError> {
+    if bytes.len() > MAX_BYTES {
+        return Err(ImportError::TooLarge);
+    }
+    if !valid_name(request_name) {
+        return Err(ImportError::InvalidName);
+    }
+    let definition: Definition =
+        serde_json::from_slice(bytes).map_err(|_| ImportError::InvalidJson)?;
+    if !valid_name(&definition.ecuname) {
+        return Err(ImportError::InvalidName);
+    }
+    if definition.obd.protocol != "CAN"
+        || !(4..=4095).contains(&exact_response_bytes)
+        || definition.requests.len() > MAX_ENTRIES
+    {
+        return Err(ImportError::Unsupported);
+    }
+    let mut names = BTreeSet::new();
+    for request in &definition.requests {
+        if !valid_name(&request.name) || !names.insert(&request.name) {
+            return Err(ImportError::InvalidName);
+        }
+    }
+    let request = definition
+        .requests
+        .iter()
+        .find(|request| request.name == request_name)
+        .ok_or(ImportError::NotFound)?;
+    let Some([0x22, high, low]) = three_bytes(&request.sentbytes) else {
+        return Err(ImportError::Unsupported);
+    };
+    if three_bytes(&request.replybytes) != Some([0x62, high, low])
+        || request.minbytes < 3
+        || request.minbytes > exact_response_bytes
+        || request.shiftbytescount != 0
+        || request.manualsend
+        || !request.deny_sds.is_empty()
+        || !request.sendbyte_dataitems.0.is_empty()
+        || request.receivebyte_dataitems.0.is_empty()
+        || request.receivebyte_dataitems.0.len() > MAX_FIELDS
+    {
+        return Err(ImportError::Unsupported);
+    }
+    let mut fields = Vec::new();
+    for (name, item) in &request.receivebyte_dataitems.0 {
+        let data = definition.data.0.get(name).ok_or(ImportError::NotFound)?;
+        if item.bitoffset != 0
+            || item.is_reference
+            || !data.scaled
+            || data.bytesascii
+            || data.binary
+            || !data.lists.0.is_empty()
+            || !(1..=4).contains(&data.bytescount)
+            || data.bitscount != data.bytescount * 8
+        {
+            return Err(ImportError::Unsupported);
+        }
+        let endian = match item.endian.as_str() {
+            "" => definition.endian.as_str(),
+            explicit => explicit,
+        };
+        let endian = match endian {
+            "Big" => "big",
+            "Little" => "little",
+            _ => return Err(ImportError::Unsupported),
+        };
+        fields.push(json!({
+            "name": name, "unit": data.unit, "first_byte": item.firstbyte,
+            "byte_width": data.bytescount, "endian": endian, "signed": data.signed,
+            "step": data.step, "offset": data.offset, "divisor": data.divideby
+        }));
+    }
+    let normalized = json!({
+        "did": u16::from_be_bytes([high, low]),
+        "response_bytes": exact_response_bytes,
+        "fields": fields
+    });
+    let encoded = serde_json::to_vec(&normalized).map_err(|_| ImportError::InvalidJson)?;
+    let profile = ReadProfile::from_json(&encoded)?;
+    Ok(ImportedRead {
+        ecu_name: definition.ecuname,
+        request_name: request.name.clone(),
+        profile,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Value;
+
+    fn definition() -> Value {
+        json!({
+            "ecuname": "Synthetic", "endian": "Big",
+            "obd": {"protocol": "CAN"}, "devices": [], "autoidents": [],
+            "data": {"measurement": {
+                "bitscount": 16, "bytescount": 2, "scaled": true,
+                "step": 2, "offset": 10, "divideby": 5, "unit": "g"
+            }},
+            "requests": [{
+                "name": "Read synthetic", "sentbytes": "22 12 34",
+                "replybytes": "62 12 34", "minbytes": 3,
+                "receivebyte_dataitems": {"measurement": {"firstbyte": 4}}
+            }]
+        })
+    }
+
+    fn import(value: Value) -> Result<ImportedRead, ImportError> {
+        import_read(&serde_json::to_vec(&value).unwrap(), "Read synthetic", 5)
+    }
+
+    #[test]
+    fn converts_scaled_definition_without_treating_minimum_as_exact() {
+        let imported = import(definition()).unwrap();
+        let values = imported.profile.decode(&[0x62, 0x12, 0x34, 0, 100]).unwrap();
+        assert_eq!(values[0].raw, 100);
+        assert_eq!(values[0].value, 42.0);
+        assert_eq!(values[0].unit, "g");
+        assert_eq!(imported.ecu_name, "Synthetic");
+        assert_eq!(
+            imported.profile.decode(&[0x62, 0x12, 0x34]),
+            Err(DecodeError::ResponseLength)
+        );
+    }
+
+    #[test]
+    fn item_endian_overrides_default_and_signed_value_is_preserved() {
+        let mut d = definition();
+        d["requests"][0]["receivebyte_dataitems"]["measurement"]["endian"] = json!("Little");
+        d["data"]["measurement"]["signed"] = json!(true);
+        let imported = import(d).unwrap();
+        let response = [0x62, 0x12, 0x34, 0, 0x80];
+        assert_eq!(imported.profile.decode(&response).unwrap()[0].raw, -32768);
+    }
+
+    #[test]
+    fn unsupported_requests_and_access_rules_fail_closed() {
+        for (key, value) in [
+            ("sentbytes", json!("2E 12 34")),
+            ("sentbytes", json!("22 12 34 00")),
+            ("replybytes", json!("62 12 35")),
+            ("replybytes", json!("62123")),
+            ("minbytes", json!(6)),
+            ("manualsend", json!(true)),
+            ("shiftbytescount", json!(1)),
+            ("deny_sds", json!(["nosds"])),
+            ("sendbyte_dataitems", json!({"dynamic": {"firstbyte": 4}})),
+        ] {
+            let mut d = definition();
+            d["requests"][0][key] = value;
+            assert_eq!(import(d).unwrap_err(), ImportError::Unsupported, "{key}");
+        }
+    }
+
+    #[test]
+    fn unsupported_fields_and_missing_references_are_rejected() {
+        for (key, value) in [
+            ("bitscount", json!(12)),
+            ("scaled", json!(false)),
+            ("bytesascii", json!(true)),
+            ("binary", json!(true)),
+            ("lists", json!({"0":"off"})),
+        ] {
+            let mut d = definition();
+            d["data"]["measurement"][key] = value;
+            assert_eq!(import(d).unwrap_err(), ImportError::Unsupported, "{key}");
+        }
+        let mut d = definition();
+        d["requests"][0]["receivebyte_dataitems"]["measurement"]["bitoffset"] = json!(1);
+        assert_eq!(import(d).unwrap_err(), ImportError::Unsupported);
+        let mut d = definition();
+        d["data"] = json!({});
+        assert_eq!(import(d).unwrap_err(), ImportError::NotFound);
+    }
+
+    #[test]
+    fn decoder_validation_is_reused() {
+        let mut d = definition();
+        d["data"]["measurement"]["divideby"] = json!(0);
+        assert_eq!(
+            import(d).unwrap_err(),
+            ImportError::Profile(DecodeError::InvalidField)
+        );
+        let mut d = definition();
+        d["requests"][0]["receivebyte_dataitems"]["measurement"]["firstbyte"] = json!(3);
+        assert_eq!(
+            import(d).unwrap_err(),
+            ImportError::Profile(DecodeError::InvalidField)
+        );
+    }
+
+    #[test]
+    fn duplicates_and_size_limit_are_rejected() {
+        let mut d = definition();
+        let request = d["requests"][0].clone();
+        d["requests"] = json!([request.clone(), request]);
+        assert_eq!(import(d).unwrap_err(), ImportError::InvalidName);
+        let encoded = definition().to_string().replace(
+            "\"measurement\":{\"bitscount\":16",
+            "\"measurement\":{},\"measurement\":{\"bitscount\":16",
+        );
+        assert_eq!(
+            import_read(encoded.as_bytes(), "Read synthetic", 5).unwrap_err(),
+            ImportError::InvalidJson
+        );
+        assert_eq!(
+            import_read(&vec![b' '; MAX_BYTES + 1], "Read synthetic", 5).unwrap_err(),
+            ImportError::TooLarge
+        );
+    }
+}
