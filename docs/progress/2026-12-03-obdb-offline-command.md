@@ -14,3 +14,25 @@ Status: IN_PROGRESS (partial; #161, #24, #33). Stacked on #153, not live support
 Strict selected-command JSON only, explicit 11-bit source/target identifiers, one read-only UDS DID, byte-aligned 8/16/24/32-bit fields (signed width limited by #153 to 8/16 bits), independent exact response length, bounded metadata and source-correlated decode. Reuse ReadProfile for raw integer, identity, response length and negative status. Preserve source-specific scale order and unit token; no clamping. Unsupported fields including year filters, extra session commands, polling options and partial bitfields fail closed. No extraction from full signalset yet, no claim of license or exact identity, no transport or scheduling. CAN identifier is supplied by caller, not proof of actual source. Synthetic fixtures only. Next: whole-file context and version/filter validation, source provenance and exact ECU variant match, further bit/signed/null/enum semantics only with verified fixtures, then port to canonical native core as F22 integration permits.
 
 No local official Rust toolchain or vehicle used, no RED/GREEN claimed. Hosted Rustfmt/Clippy/tests and independent review required. No merge to main or bypass of #153/#155. Rollback by reverting the isolated importer and registration commits.
+
+
+## Follow-up — bounded full signalset envelope and multibrand survey
+
+Initial importer HEAD 016ec9ee702228d8d3dce170a309582c7f1980eb: hosted core probe [47226090490](https://github.com/croquete1/obdium/actions/runs/47226090490), Rustfmt [47226090432](https://github.com/croquete1/obdium/actions/runs/47226090432) and House Rules [47226090462](https://github.com/croquete1/obdium/actions/runs/47226090462) passed. Full CI 47226090545 was still in progress at observation. New source commit c934cb1b9e8a7fa93855001db5ec29c824eb9692 requires fresh exact-head checks.
+
+The new offline envelope selector enforces 4 MiB and 4096-command limits; validates JSON object key uniqueness before conversion to Value (including nested/unselected objects); requires explicit CAN11 request ID, response ID, DID and independently established response length. It rejects root diagnosticLevel and unknown root keys; ignores only non-executed notice/ECU descriptions/signal groups/synthetics (no computation or UI integration). Duplicate request-header/DID candidates are ambiguous even if one has a different reply address or a filter. Do not select first or infer a vehicle from a catalog filename. The selected object goes through the previous strict importer, so unsupported selected routing/session/enum/filter semantics still fail closed. Explicitly exclude F190 per OBDb schema's privacy restriction; standardized VIN reading is a separate existing path. Seven further synthetic regression functions (14 total), no local execution.
+
+Additional OBDb v3 default.json source inspection (counts of command objects, not supported measurements):
+
+| Repository under https://github.com/OBDb/ | Commands | Mode 22 | Git blob | Semantics observed requiring future validation |
+| --- | ---: | ---: | --- | --- |
+| Volkswagen-ID.4 | 251 | 251 | 6fb2097a4f556760bf42ba7861494f32489c9a8b | priority/tester addresses, filters, enums |
+| BMW-i3 | 43 | 43 | 14ec8aea7421a512eaa4ccd95fe223ec97a33ba5 | extended addressing, null thresholds |
+| Hyundai-IONIQ-5 | 39 | 38 | b6a4aab934d8508dbfa9908fb0eff1d452456ee5 | flow control, filters, null thresholds |
+| Kia-EV6 | 39 | 38 | 654c427413d76a7918bd47e1ee4c2d35adec9aea | flow control, filters, null thresholds |
+| Chevrolet-Bolt-EV | 294 | 294 | 8cdcae30ebda5683ee41d8717cae1e7a2ff2cbd3 | filters, enums |
+| Nissan-LEAF | 43 | 34 | 839237052a45d7e656275d23909eef67f37e888f | root diagnosticLevel, other services |
+| Honda-Civic | 266 | 266 | 9f92d7725ec1861f96d0ccaa5176dda61392e7bc | filters, null thresholds, enums |
+| Tesla-Model-3 | 0 | 0 | 6c87afd4224c8ad52552e9e21bf99585dfb47903 | empty source; no coverage claim |
+
+Source path for each: signalsets/v3/default.json. Combined with earlier Ford Mustang and Toyota bZ4X survey: 10 repositories, 1341 command objects (1330 Mode 22). No data imported into repository; no vehicle compatibility proved. OBDb requests product distributors contact them before launch; rights and source obligations remain to be reviewed per dataset. Future: versioned source/vehicle/ECU evidence, documented filter semantics, independent unit/scale/endianness fixtures, then supported 29-bit and extended addressing paths. No automatic live read, no new dependency, no merge. Retain draft pending official CI and review.
