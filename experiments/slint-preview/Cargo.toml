@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 obdium = { package = "obdium-core-probe", path = "../../backend/core" }
-slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-18"] }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-18", "accessibility"] }
 
 [build-dependencies]
 slint-build = "=1.19.1"
