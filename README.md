@@ -3,7 +3,7 @@
 
 <div align="center">
   <h1>OBDium</h1>
-  <b>Your open-source app for everything car diagnostics.</b>
+  <b>Open-source vehicle diagnostics, with an offline-first design.</b>
   <p><em>A Rust-based vehicle diagnostics tool designed to connect with ELM327 adapters, offering live OBD-II data, fault code analysis, and offline VIN decoding.</em></p>
   
   <img src="https://img.shields.io/badge/upstream%20version-1.5.1-blue" alt="Upstream version">
@@ -79,21 +79,23 @@ Consult the roadmap and exact commit's validation evidence before relying on any
 
 ## About
 
-**OBDium** is a fast, modern and extensible Rust-based diagnostic tool for interfacing with OBD-II systems via ELM327 serial adapters fully offline. It provides live access to vehicle sensor data, in-depth diagnostics, and accurate VIN decoding without relying on external crates for critical parsing logic.
+**OBDium** is a Rust-based, offline-first diagnostic tool for OBD-II systems using compatible ELM327 serial adapters. It provides vehicle sensor readings, diagnostic trouble codes and local VIN lookups where supported. Available measurements depend on the vehicle, ECU, protocol and adapter; missing or unsupported data must not be interpreted as zero.
 
-The goal with OBDium is to fill a gap in the ecosystem, providing the best free, open-source, and easy-to-use vehicle diagnostics tool.
+The fork aims to provide a free, maintainable and accessible native diagnostic application. Performance and compatibility claims require measured evidence.
 
 ## Features
 
-- **⚠️ View Trouble Codes:** Read diagnostic trouble codes, including **Powertrain, Body, Chassis,** and **Network** alongside a description
-- **🧠 Live Vehicle Metrics:** Reads and decodes various OBD-II PIDs (engine, fuel, air, exhaust, diagnostics, etc.) with plans for manufacturer specific PIDs soon
-- **🔎 Advanced VIN Decoding:** In-depth VIN decoding using a custom parser and SQLite-backed lookups based off of the NHTSA's VPIC MSSQL database
-- **🧪 I/M Readiness Tests:** Verify that your car's emissions systems are functioning properly for both compression and spark ignition engines
-- **📱 Modern GUI:** No more ugly and outdated native applications. Developed with modern web development technologies using Tauri with JS/HTML/CSS
-- **🖥️ Cross-platform:** Available on macOS, Windows 10 and 11, and Linux
+The existing desktop application provides the following capabilities; see the roadmap for verified coverage and native Slint parity.
+
+- **Diagnostic trouble codes:** Read reported powertrain, body, chassis and network codes where supported. A code is diagnostic evidence, not proof that a particular part has failed.
+- **Live vehicle metrics:** Decode supported standard OBD-II PIDs. Manufacturer-specific measurements require verified definitions and compatibility evidence.
+- **Offline VIN decoding:** Local SQLite-backed lookups using NHTSA vPIC-derived data; coverage and model-year resolution may be incomplete or ambiguous.
+- **I/M readiness:** Display reported emissions monitor support and completion where available. Readiness does not certify component health, emissions compliance or roadworthiness.
+- **Desktop interface:** The operational legacy UI uses Tauri 2 and JavaScript/HTML/CSS. A native Rust/Slint replacement is under staged development; preview features are not a production cutover.
+- **Platform scope:** Windows and Linux are active development and acceptance targets. Historical upstream macOS builds are not evidence of current fork support.
 
 ## Download
-[You can download the latest release here.](https://github.com/provrb/obdium/releases)
+[Browse historical upstream releases.](https://github.com/provrb/obdium/releases) These are upstream artifacts, not builds of this fork. Development commits and draft PRs are not release assets.
 
 ## Quick Start
 For a full user manual, view the docs [here.](https://provrb.github.io/obdium/)
@@ -102,7 +104,7 @@ For a full user manual, view the docs [here.](https://provrb.github.io/obdium/)
 
 1. Run the application
 2. Connect your ELM327 adapter to your vehicles OBD-II port and device
-3. Turn on your ignition or start your vehicle
+3. Keep the vehicle stationary and follow its manufacturer's diagnostic and ignition instructions. Never run an engine in an enclosed space or operate diagnostic controls while driving. Start with read-only diagnosis; do not clear codes or invoke state-changing functions as part of connection testing.
 4. Navigate to the **Connection** panel:
    - Select your serial port. If no serial ports appear, you can click the refresh button to reload and rediscover serial ports
    - Optionally change or leave the `OBD-II Protocol` and `Baud Rate` settings as is
@@ -121,13 +123,13 @@ For a full user manual, view the docs [here.](https://provrb.github.io/obdium/)
 - Add a custom PID to track in the **PID List** panel.
 
 ### Demo mode
-Demo mode is a unique feature that replays requests and simulates receiving a vehicle's live OBD-II data completely locally by reading an OBDium `requests.json` file. 
+Demo mode simulates diagnostic responses locally from an OBDium `requests.json` file. Simulated readings are not current measurements from a connected vehicle. Use trusted, sanitized fixtures; preserve original recordings before experimenting with replay.
 
 You can record your own requests when connected to an actual vehicle by navigating to the **Settings** panel and toggling the **Record OBD Responses** option. By default, the file containing your recorded responses will be in a subfolder called `data` in the directory the app is ran in. You can change this by clicking the **Choose a File** button below.
 
 To replay already recorded requests simply:
 1. Download an existing recorded requests file. You can use another OBDium users requests file or use the one [here](https://github.com/provrb/obdium/blob/main/backend/data/requests.json)
-   - You can also share your vehicles recorded requests for people from the community to use!
+   - Recordings can include VINs and other identifying or sensitive vehicle data. Use synthetic fixtures for public reports; do not upload raw customer or vehicle recordings. Redact identifying fields and obtain appropriate consent before any authorized sharing.
 2. Drag and drop the file into your data directory
    - This allows you to use your own recorded requests from your vehicle at a later time without having to be hooked up
 3. Navigate to the **Connection** panel
@@ -137,7 +139,7 @@ To replay already recorded requests simply:
 Data will start popping up and simulate a real vehicle.
 
 ## Build from Source
-Instructions on how to download the source code and build the application manually. 
+These instructions build the operational legacy application from this fork, not a released native Slint product. Install the platform prerequisites listed in the [CI workflow](.github/workflows/ci.yml). The current CI uses Rust 1.100.0. Use a disposable development worktree for experiments and consult the [migration ADR](docs/decisions/ADR-001-slint-migration.md) before changing architecture.
 
 <details>
    <summary><b>Command-Line Installation</b></summary>
@@ -149,14 +151,14 @@ Instructions on how to download the source code and build the application manual
    2. **Install Tauri**
 
       ```sh
-      cargo install tauri-cli --version "^2.0.0"
+      cargo install tauri-cli --version "^2.0.0" --locked
       ```
 
    3. **Clone the repository**
 
       ```sh
-      git clone https://github.com/provrb/obdium.git
-      cd obdium
+      git clone https://github.com/croquete1/obdium.git
+      cd obdium/backend
       ```
 
    With this you can:
@@ -169,7 +171,7 @@ Instructions on how to download the source code and build the application manual
 
    2. **Find the application**:
 
-      - The application binary will be located in: `backend/target/release`
+      - The application binary will be located in: `backend/target/release` (relative to the repository root)
       - Windows' MSI and NSIS installers will be located in: `backend/target/release/bundle`
       - Linux bundles will be located in:
          - `backend/target/release/bundle/deb`
@@ -196,9 +198,9 @@ This project required extensive research into concepts like ELM327, the OBD-II p
 
    1. **All real-time vehicle communication** is done through the [OBD](backend/src/obd.rs) struct. To initiate communication, OBDium establishes a serial port connection to the ELM327 adapter. Vehicle data is requested using PIDs (Parameter IDs) and service numbers. An example request to get the Engine Coolant Temperature would look as such: `0105`. A full list of standard OBD-II PIDs can be found [here](https://en.wikipedia.org/wiki/OBD-II_PIDs).
 
-   2. **Responses** from the vehicle are returned as hexadecimal-encoded strings. In general, responses contain particular bytes: 'A' refers to the byte at index 0, which spans to 'E' at byte index 4. Finally, a specific equation is used alongside these special bytes (A, B, C, D, E) to calculate the expected result. See the implementation of the response logic at ['src/response.rs'](backend/src/response.rs). For Engine Coolant Temperature it would be `A - 40`.
+   2. **Responses** can include hexadecimal application data, framing, ECU identifiers or adapter status messages. After validating the response and extracting its data bytes, 'A' refers to the first data byte; the number and meaning of bytes depend on the service and PID. Finally, a specific equation is used alongside these special bytes (A, B, C, D, E) to calculate the expected result. See the implementation of the response logic at ['src/response.rs'](backend/src/response.rs). For Engine Coolant Temperature it would be `A - 40`.
 
-   3. For the **VIN parsing implementation**, I spent several hours reverse engineering the [National Highway Traffic Safety Administration’s Product Information Catalog Vehicle Listing (vPIC) MSSQL implementation](https://vpic.nhtsa.dot.gov/api/) to work with SQLite and Rust. Now, from just a simple VIN, the exact, make, model and year of that vehicle can be decoded, providing specific details like airbag locations, the number of engine cylinders, or if the vehicle comes equipped with traction control.
+   3. For the **VIN parsing implementation**, I spent several hours reverse engineering the [National Highway Traffic Safety Administration’s Product Information Catalog Vehicle Listing (vPIC) MSSQL implementation](https://vpic.nhtsa.dot.gov/api/) to work with SQLite and Rust. The local catalogue can report vehicle attributes where records match. A VIN alone does not guarantee a unique or complete result; unresolved year or conflicting catalogue evidence must remain explicit. Do not infer the presence of safety equipment from missing data.
 
    For any questions about the implementation or logic behind OBDium, feel free to create a Discussion or open an Issue!
 </details>
