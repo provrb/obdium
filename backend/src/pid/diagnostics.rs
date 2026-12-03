@@ -356,16 +356,96 @@ fn decode_readiness_bytes(b: u8, c: u8, d: u8) -> [Test; 11] {
     tests
 }
 
+/// A freeze-frame identity is not a confirmed/pending/permanent DTC list.
+#[derive(Debug, PartialEq, Eq)]
+pub struct FreezeFrameIdentity {
+    pub ecu: crate::isotp::CanId,
+    /// None denotes the historical Mode 01 PID 02 profile.
+    pub frame: Option<u8>,
+    pub code: Option<String>,
+    pub payload: Vec<u8>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum FreezeFrameError {
+    #[error(transparent)]
+    Transport(#[from] crate::isotp::IsoTpError),
+    #[error("Freeze-frame reply does not match the requested service, PID or frame")]
+    UnexpectedPayload,
+}
+
+/// Decode collected classic CAN replies only; caller establishes profile,
+/// session and request identity. No adapter commands or live fallback.
+pub fn decode_freeze_frame_identity(
+    raw: &str,
+    frame: Option<u8>,
+) -> Result<Vec<FreezeFrameIdentity>, FreezeFrameError> {
+    parse_elm_classic_can_reply(raw)?
+        .into_iter()
+        .map(|reply| {
+            let (left, right) = match (frame, reply.payload.as_slice()) {
+                (None, [0x41, 0x02, a, b]) => (*a, *b),
+                (Some(expected), [0x42, 0x02, actual, a, b]) if expected == *actual => {
+                    (*a, *b)
+                }
+                _ => return Err(FreezeFrameError::UnexpectedPayload),
+            };
+            let code = if left == 0 && right == 0 {
+                None
+            } else {
+                let category = match left >> 6 {
+                    0 => 'P',
+                    1 => 'C',
+                    2 => 'B',
+                    _ => 'U',
+                };
+                Some(format!(
+                    "{category}{:X}{:X}{right:02X}",
+                    (left >> 4) & 0x03,
+                    left & 0x0F
+                ))
+            };
+            Ok(FreezeFrameIdentity {
+                ecu: reply.ecu,
+                frame,
+                code,
+                payload: reply.payload,
+            })
+        })
+        .collect()
+}
+
 impl OBD {
-    /// Get the DTC that caused the freeze frame.
+    /// Historical PID 02 compatibility path; never dispatch Mode 02 implicitly.
     pub fn get_freeze_frame_dtc(&mut self) -> Vec<TroubleCode> {
-        if let Err(err) = self.send_command(&mut Command::new_pid(b"0102")) {
-            println!("when getting dtc3: {err}");
+        // The legacy return type cannot preserve multi-ECU provenance.
+        // Keep this unindexed path limited to a single observed CAN reply.
+        if self.replay_requests || self.send_command(&mut Command::new_pid(b"0102")).is_err() {
             return Vec::new();
         }
-
-        let mut raw_response = self.read_iso_tp_response().join("");
-        OBD::decode_trouble_codes(&mut raw_response)
+        let Ok(response) = self.get_at_response() else {
+            return Vec::new();
+        };
+        let Some(raw) = response.raw_response() else {
+            return Vec::new();
+        };
+        let Ok(replies) = decode_freeze_frame_identity(&raw, None) else {
+            return Vec::new();
+        };
+        let [reply] = replies.as_slice() else {
+            return Vec::new();
+        };
+        let Some(code) = &reply.code else {
+            return Vec::new();
+        };
+        let category = match code.as_bytes().first() {
+            Some(b'P') => TroubleCodeCategory::Powertrain,
+            Some(b'C') => TroubleCodeCategory::Chassis,
+            Some(b'B') => TroubleCodeCategory::Body,
+            Some(b'U') => TroubleCodeCategory::Network,
+            _ => return Vec::new(),
+        };
+        vec![TroubleCode::new(category, code.clone(), false)]
     }
 
     pub fn get_permanant_trouble_codes(&mut self) -> Vec<TroubleCode> {
@@ -471,12 +551,8 @@ impl OBD {
 
     // Check on this. Might be broken when there are more than 3 DTC's
     pub fn get_trouble_codes(&mut self) -> Vec<TroubleCode> {
-        let n_dtcs = self.get_num_trouble_codes();
-        if n_dtcs == 0 {
-            // no trouble codes
-            return Vec::new();
-        }
-
+        // PID 01 is not a complete or reliable DTC inventory.
+        // An explicitly requested read must not be skipped on that count.
         if let Err(err) = self.send_command(&mut Command::new_svc(b"03")) {
             println!("when getting dtc1: {err}");
             return Vec::new();
@@ -798,6 +874,44 @@ mod readiness_reply_tests {
             "48 6B 10 41 01 00 07 00 00",
         ] {
             assert!(decode_readiness_reply(raw).is_none(), "{raw:?}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod freeze_frame_identity_tests {
+    use super::*;
+    use crate::isotp::CanId;
+
+    #[test]
+    fn indexed_and_historical_identities_are_distinct() {
+        let old = decode_freeze_frame_identity("7E8 04 41 02 03 00", None).unwrap();
+        assert_eq!(old[0].code.as_deref(), Some("P0300"));
+        assert_eq!(old[0].frame, None);
+        let replies = decode_freeze_frame_identity(
+            "7E8 05 42 02 00 43 4A\r7E9 05 42 02 00 00 00",
+            Some(0),
+        )
+        .unwrap();
+        assert_eq!(replies[0].ecu, CanId::Standard(0x7E8));
+        assert_eq!(replies[0].code.as_deref(), Some("C034A"));
+        assert_eq!(replies[0].frame, Some(0));
+        assert_eq!(replies[1].ecu, CanId::Standard(0x7E9));
+        assert_eq!(replies[1].code, None);
+    }
+
+    #[test]
+    fn freeze_frame_identity_rejects_mismatched_and_incomplete_replies() {
+        for raw in [
+            "7E8 05 42 02 01 03 00",
+            "7E8 04 41 02 03 00",
+            "7E8 05 42 03 00 03 00",
+            "7E8 04 42 02 00 03",
+            "7E8 06 42 02 00 03 00 00",
+            "7E8 03 7F 02 11",
+            "NO DATA",
+        ] {
+            assert!(decode_freeze_frame_identity(raw, Some(0)).is_err(), "{raw}");
         }
     }
 }
