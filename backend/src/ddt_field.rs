@@ -412,7 +412,10 @@ mod tests {
         let profile = parse(p.clone()).unwrap();
         assert_eq!(profile.decode(&response).unwrap()[0].raw, 1);
         assert_eq!(
-            profile.decode(&[0x62, 0x12, 0x34, 0x7f, 0xff, 0xff, 0xff]).unwrap()[0].raw,
+            profile
+                .decode(&[0x62, 0x12, 0x34, 0x7f, 0xff, 0xff, 0xff])
+                .unwrap()[0]
+                .raw,
             0
         );
         f["bit_window"] = json!({"lsb_offset":0, "bit_count":32});
