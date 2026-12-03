@@ -144,7 +144,9 @@ fn valid_member(value: &str) -> bool {
         && !value.contains(['/', '\\', ':', '\0'])
         && !value.starts_with('.')
         && value.trim() == value
-        && !value.chars().any(|c| matches!(c, '<' | '>' | '"' | '|' | '?' | '*'))
+        && !value
+            .chars()
+            .any(|c| matches!(c, '<' | '>' | '"' | '|' | '?' | '*'))
 }
 
 fn logical_address(value: &str) -> Option<u16> {
@@ -172,7 +174,10 @@ impl DdtCatalog {
                     .any(|value| !valid_text(value) || value.trim().is_empty())
                 || raw.projects.len() > MAX_ITEMS_PER_TARGET
                 || raw.autoidents.len() > MAX_ITEMS_PER_TARGET
-                || raw.projects.iter().any(|p| !valid_text(p) || p.trim().is_empty())
+                || raw
+                    .projects
+                    .iter()
+                    .any(|p| !valid_text(p) || p.trim().is_empty())
                 || raw.autoidents.iter().any(|id| !id.bounded())
             {
                 return Err(invalid());
@@ -287,12 +292,17 @@ mod tests {
     #[test]
     fn ambiguous_members_are_not_selected_by_order() {
         let c = catalog(json!({"z.json":target(), "a.json":target()}));
-        let CatalogMatch::Ambiguous(matches) =
-            c.match_target("TESTPH2", "CAN", 0x26, &identity())
+        let CatalogMatch::Ambiguous(matches) = c.match_target("TESTPH2", "CAN", 0x26, &identity())
         else {
             panic!("ambiguous result required");
         };
-        assert_eq!(matches.iter().map(|t| t.member.as_str()).collect::<Vec<_>>(), ["a.json", "z.json"]);
+        assert_eq!(
+            matches
+                .iter()
+                .map(|t| t.member.as_str())
+                .collect::<Vec<_>>(),
+            ["a.json", "z.json"]
+        );
     }
 
     #[test]
@@ -336,7 +346,12 @@ mod tests {
             CatalogMatch::IncompleteEvidence
         );
         assert_eq!(
-            c.match_target("TESTPH2", &"X".repeat(MAX_TEXT_BYTES + 1), 0x26, &identity()),
+            c.match_target(
+                "TESTPH2",
+                &"X".repeat(MAX_TEXT_BYTES + 1),
+                0x26,
+                &identity()
+            ),
             CatalogMatch::IncompleteEvidence
         );
     }
@@ -375,7 +390,14 @@ mod tests {
 
     #[test]
     fn paths_bad_addresses_and_unsupported_schema_are_rejected() {
-        for name in ["../a.json", "/a.json", "a\\b.json", "C:a.json", ".a.json", "a.xml"] {
+        for name in [
+            "../a.json",
+            "/a.json",
+            "a\\b.json",
+            "C:a.json",
+            ".a.json",
+            "a.xml",
+        ] {
             let encoded = format!("{{{}:{}}}", json!(name), target());
             assert!(DdtCatalog::from_json(encoded.as_bytes()).is_err(), "{name}");
         }
