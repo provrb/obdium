@@ -30,3 +30,11 @@ From the repository root:
     py -3 -B -m unittest discover -s dev-maintenance -p "test_*.py" -v
 
 The inventory reports Git worktree identities and flags, checkout free space and logical CPU count. Docker is optional and queries the configured context read-only (images, containers, volumes and build cache totals as reported by Docker). An unavailable or malformed response is not an empty inventory. The inventory never authorizes removal, infers task ownership or checks other worktrees for activity. Do not equate Docker reclaimable space with safe deletion. The additional seven Linux tests passed, including a real temporary Git repository and linked worktree; Docker outputs and failure paths were simulated. Windows execution and real Docker validation remain pending.
+
+## Cooperative heavy-build coordination
+
+For an eligible foreground command:
+
+    py -3 -B dev-maintenance/build_guard.py --profile obdium -- <command> <arguments>
+
+All three repositories use the same per-user lock location. Exit 75 means another cooperating heavy build holds the lock or less than 25 decimal GB is free on an affected volume. Do not retry in a busy loop; proceed with independent light work. Commands must wait for their own children, close handles and preserve required outputs. This is opt-in cooperation, not a global process scheduler; unwrapped commands and orphaned descendants are not controlled. Never delete the shared lock file. Four Linux tests passed, including real contention between independent processes; Windows locking and actual resource savings remain unverified. No global setting or scheduled task is installed.
