@@ -389,38 +389,84 @@ mod torque_decoding_tests {
     #[test]
     fn percent_torque_preserves_signed_values_and_arithmetic_endpoints() {
         for pid in [0x61, 0x62] {
-            for (raw, expected) in [(0, -125.0), (100, -25.0), (125, 0.0), (225, 100.0), (255, 130.0)] {
+            for (raw, expected) in [
+                (0, -125.0),
+                (100, -25.0),
+                (125, 0.0),
+                (225, 100.0),
+                (255, 130.0),
+            ] {
                 let response = fixture(&format!("41 {pid:02X} {raw:02X}"));
                 let torque = percent_torque_from_response(&response, pid);
                 assert_eq!(torque.unit, Unit::Percent);
                 assert_eq!(torque.value, expected);
             }
         }
-        for payload in ["41 61", "41 61 GG", "41 61 7D 00", "41 62 7D", "42 61 7D", "NO DATA"] {
-            assert_eq!(percent_torque_from_response(&fixture(payload), 0x61).unit, Unit::NoData);
+        for payload in [
+            "41 61",
+            "41 61 GG",
+            "41 61 7D 00",
+            "41 62 7D",
+            "42 61 7D",
+            "NO DATA",
+        ] {
+            assert_eq!(
+                percent_torque_from_response(&fixture(payload), 0x61).unit,
+                Unit::NoData
+            );
         }
-        assert_eq!(percent_torque_from_response(&Response::no_data(), 0x62).unit, Unit::NoData);
+        assert_eq!(
+            percent_torque_from_response(&Response::no_data(), 0x62).unit,
+            Unit::NoData
+        );
     }
 
     #[test]
     fn reference_torque_requires_both_bytes_and_preserves_zero() {
-        for (payload, expected) in [("41 63 00 00", 0.0), ("41 63 01 2C", 300.0), ("41 63 FF FF", 65535.0)] {
+        for (payload, expected) in [
+            ("41 63 00 00", 0.0),
+            ("41 63 01 2C", 300.0),
+            ("41 63 FF FF", 65535.0),
+        ] {
             let torque = reference_torque_from_response(&fixture(payload), Default::default());
             assert_eq!(torque.unit, Unit::NewtonMeters);
             assert_eq!(torque.value, expected);
         }
-        for payload in ["41 63 01", "41 63 01 GG", "41 63 01 2C 00", "41 64 01 2C", "NO DATA"] {
-            assert_eq!(reference_torque_from_response(&fixture(payload), Default::default()).unit, Unit::NoData);
+        for payload in [
+            "41 63 01",
+            "41 63 01 GG",
+            "41 63 01 2C 00",
+            "41 64 01 2C",
+            "NO DATA",
+        ] {
+            assert_eq!(
+                reference_torque_from_response(&fixture(payload), Default::default()).unit,
+                Unit::NoData
+            );
         }
     }
 
     #[test]
     fn torque_points_preserve_order_and_reject_incomplete_sets() {
         let points = torque_points_from_response(&fixture("41 64 64 7D 96 E1 FF"));
-        assert_eq!(points.each_ref().map(|value| value.unit), [Unit::Percent; 5]);
-        assert_eq!(points.map(|value| value.value), [-25.0, 0.0, 25.0, 100.0, 130.0]);
-        for payload in ["41 64 64 7D 96 E1", "41 64 64 7D 96 E1 FF 00", "41 64 64 7D GG E1 FF", "42 64 64 7D 96 E1 FF", "NO DATA"] {
-            assert!(torque_points_from_response(&fixture(payload)).iter().all(|value| value.unit == Unit::NoData));
+        assert_eq!(
+            points.each_ref().map(|value| value.unit),
+            [Unit::Percent; 5]
+        );
+        assert_eq!(
+            points.map(|value| value.value),
+            [-25.0, 0.0, 25.0, 100.0, 130.0]
+        );
+        for payload in [
+            "41 64 64 7D 96 E1",
+            "41 64 64 7D 96 E1 FF 00",
+            "41 64 64 7D GG E1 FF",
+            "42 64 64 7D 96 E1 FF",
+            "NO DATA",
+        ] {
+            assert!(torque_points_from_response(&fixture(payload))
+                .iter()
+                .all(|value| value.unit == Unit::NoData));
         }
     }
 }
