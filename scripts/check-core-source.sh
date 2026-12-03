@@ -25,7 +25,8 @@ jq -n -e --slurpfile desktop "$1" --slurpfile core "$2" --slurpfile native "$3" 
         and ($d | lib_source) == $source and ($c | lib_source) == $source
         and ([$n.dependencies[] | select(.name == "obdium-core-probe")] | length) == 1
         and ([$n.dependencies[] | select(.name == "obdium-core-probe" and .rename == "obdium"
-              and .kind == null and .optional == false and .path == $root)] | length) == 1
+              and .kind == null and has("target") and .target == null
+              and .optional == false and .path == $root)] | length) == 1
       then true else error("Desktop consumers do not share the canonical diagnostic source") end
 ' >/dev/null
 echo 'Canonical diagnostic source and native dependency verified'
