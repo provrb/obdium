@@ -1,12 +1,17 @@
 //! Restricted offline importer for one explicitly selected OBDb v3 command.
-//! Not a full signalset parser or a live transport authorization boundary.
+//! Bounded signalset selection is offline only, not a transport authorization boundary.
 
 use crate::ddt_field::{DecodeError, ReadProfile};
-use serde::Deserialize;
-use serde_json::json;
+use serde::de::{self, MapAccess, SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer};
+use serde_json::{json, Value};
+use std::collections::BTreeSet;
+use std::fmt;
 
 const MAX_BYTES: usize = 64 * 1024;
 const MAX_SIGNALS: usize = 128;
+const MAX_SIGNALSET_BYTES: usize = 4 * 1024 * 1024;
+const MAX_COMMANDS: usize = 4096;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ObdbError {
@@ -16,6 +21,10 @@ pub enum ObdbError {
     InvalidJson,
     #[error("Unsupported OBDb command or signal semantics")]
     Unsupported,
+    #[error("No matching command in signalset")]
+    NotFound,
+    #[error("Ambiguous command selection in signalset")]
+    Ambiguous,
     #[error("Unexpected response CAN identifier")]
     SourceMismatch,
     #[error("Measurement outside declared range: {0}")]
@@ -143,6 +152,7 @@ impl ObdbReadProfile {
             || request_id == 0x7df
             || request_id == response_id
             || response_id == 0x7df
+            || did == 0xf190
             || !command.freq.is_finite()
             || command.freq <= 0.0
             || !(4..=4095).contains(&exact_response_bytes)
@@ -200,6 +210,89 @@ impl ObdbReadProfile {
         })
     }
 
+    /// Select a unique explicit CAN11 request/DID from a bounded v3 signalset.
+    /// The caller must establish vehicle/ECU identity and rights independently.
+    /// Never pick the first variant or discard root session requirements.
+    pub fn from_signalset_json(
+        bytes: &[u8],
+        request_id: u16,
+        response_id: u16,
+        did: u16,
+        exact_response_bytes: usize,
+    ) -> Result<Self, ObdbError> {
+        if bytes.len() > MAX_SIGNALSET_BYTES {
+            return Err(ObdbError::TooLarge);
+        }
+        // Value would otherwise collapse duplicate object keys before selection.
+        serde_json::from_slice::<UniqueJson>(bytes).map_err(|_| ObdbError::InvalidJson)?;
+        let root: Value = serde_json::from_slice(bytes).map_err(|_| ObdbError::InvalidJson)?;
+        let root = root.as_object().ok_or(ObdbError::InvalidJson)?;
+        for (key, value) in root {
+            match key.as_str() {
+                "notice" if value.is_string() => {}
+                "ecu" | "signalGroups" | "synthetics" | "commands" if value.is_array() => {}
+                _ => return Err(ObdbError::Unsupported),
+            }
+        }
+        if request_id > 0x7ff
+            || response_id > 0x7ff
+            || request_id == 0x7df
+            || response_id == 0x7df
+            || request_id == response_id
+            || did == 0xf190
+            || !(4..=4095).contains(&exact_response_bytes)
+        {
+            return Err(ObdbError::Unsupported);
+        }
+        let commands = root
+            .get("commands")
+            .and_then(Value::as_array)
+            .ok_or(ObdbError::InvalidJson)?;
+        if commands.len() > MAX_COMMANDS {
+            return Err(ObdbError::TooLarge);
+        }
+        let mut selected = None;
+        for command in commands {
+            let hdr = command
+                .get("hdr")
+                .and_then(Value::as_str)
+                .ok_or(ObdbError::InvalidJson)?;
+            if !matches!(hdr.len(), 3 | 4) || hex(hdr, hdr.len()).is_none() {
+                return Err(ObdbError::InvalidJson);
+            }
+            if hex(hdr, 3) != Some(request_id) {
+                continue;
+            }
+            let service = command
+                .get("cmd")
+                .and_then(Value::as_object)
+                .ok_or(ObdbError::InvalidJson)?;
+            // Other service commands cannot participate in this read.
+            let Some(identifier) = service.get("22") else {
+                continue;
+            };
+            let identifier = identifier
+                .as_str()
+                .and_then(|text| hex(text, 4))
+                .ok_or(ObdbError::InvalidJson)?;
+            if identifier != did {
+                continue;
+            }
+            // Even an unsupported or differently routed duplicate is ambiguous.
+            // Filter/year/session semantics must not be used by guesswork.
+            if selected.replace(command).is_some() {
+                return Err(ObdbError::Ambiguous);
+            }
+        }
+        let command = selected.ok_or(ObdbError::NotFound)?;
+        let encoded = serde_json::to_vec(command).map_err(|_| ObdbError::InvalidJson)?;
+        let profile = Self::from_command_json(&encoded, exact_response_bytes)?;
+        if profile.response_id() != response_id {
+            return Err(ObdbError::SourceMismatch);
+        }
+        Ok(profile)
+    }
+
     pub fn request_id(&self) -> u16 {
         self.request_id
     }
@@ -241,10 +334,69 @@ impl ObdbReadProfile {
     }
 }
 
+// Validate uniqueness throughout the bounded JSON before building a Value.
+// serde_json's normal recursion limit remains enabled.
+struct UniqueJson;
+
+impl<'de> Deserialize<'de> for UniqueJson {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(UniqueVisitor)
+    }
+}
+
+struct UniqueVisitor;
+
+impl<'de> Visitor<'de> for UniqueVisitor {
+    type Value = UniqueJson;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("JSON without duplicate object keys")
+    }
+
+    fn visit_bool<E: de::Error>(self, _: bool) -> Result<Self::Value, E> {
+        Ok(UniqueJson)
+    }
+
+    fn visit_i64<E: de::Error>(self, _: i64) -> Result<Self::Value, E> {
+        Ok(UniqueJson)
+    }
+
+    fn visit_u64<E: de::Error>(self, _: u64) -> Result<Self::Value, E> {
+        Ok(UniqueJson)
+    }
+
+    fn visit_f64<E: de::Error>(self, _: f64) -> Result<Self::Value, E> {
+        Ok(UniqueJson)
+    }
+
+    fn visit_str<E: de::Error>(self, _: &str) -> Result<Self::Value, E> {
+        Ok(UniqueJson)
+    }
+
+    fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
+        Ok(UniqueJson)
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+        while seq.next_element::<UniqueJson>()?.is_some() {}
+        Ok(UniqueJson)
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+        let mut keys = BTreeSet::new();
+        while let Some(key) = map.next_key::<String>()? {
+            if !keys.insert(key) {
+                return Err(de::Error::custom("duplicate object key"));
+            }
+            map.next_value::<UniqueJson>()?;
+        }
+        Ok(UniqueJson)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::Value;
 
     fn command() -> Value {
         json!({
@@ -399,4 +551,118 @@ mod tests {
             Err(ObdbError::OutsideRange("SYNTHETIC_2".into()))
         );
     }
+
+    fn signalset(commands: Vec<Value>) -> Value {
+        json!({
+            "notice": "synthetic",
+            "ecu": [],
+            "signalGroups": [],
+            "synthetics": [],
+            "commands": commands,
+        })
+    }
+
+    fn select(value: Value) -> Result<ObdbReadProfile, ObdbError> {
+        ObdbReadProfile::from_signalset_json(
+            &serde_json::to_vec(&value).unwrap(),
+            0x700,
+            0x708,
+            0x1234,
+            5,
+        )
+    }
+
+    #[test]
+    fn selects_unique_read_among_other_services_and_unsupported_commands() {
+        let other = json!({"hdr": "700", "cmd": {"01": "0C"}, "signals": []});
+        let unsupported = json!({
+            "hdr": "701", "cmd": {"22": "1234"}, "din": "03", "signals": []
+        });
+        let p = select(signalset(vec![other, unsupported, command()])).unwrap();
+        assert_eq!(
+            p.decode(0x708, &[0x62, 0x12, 0x34, 0, 100]).unwrap()[0].value,
+            50.0
+        );
+    }
+
+    #[test]
+    fn variants_are_ambiguous_even_when_one_is_unsupported() {
+        let mut other = command();
+        other["rax"] = json!("709");
+        other["filter"] = json!({"from": 2025});
+        assert_eq!(
+            select(signalset(vec![command(), other])).unwrap_err(),
+            ObdbError::Ambiguous
+        );
+    }
+
+    #[test]
+    fn source_mismatch_and_absent_command_are_distinct() {
+        let mut other = command();
+        other["rax"] = json!("709");
+        assert_eq!(
+            select(signalset(vec![other.clone()])).unwrap_err(),
+            ObdbError::SourceMismatch
+        );
+        other["cmd"]["22"] = json!("1235");
+        assert_eq!(
+            select(signalset(vec![other])).unwrap_err(),
+            ObdbError::NotFound
+        );
+    }
+
+    #[test]
+    fn root_session_requirement_and_unknown_context_are_rejected() {
+        for key in ["diagnosticLevel", "unknown"] {
+            let mut catalog = signalset(vec![command()]);
+            catalog[key] = json!("03");
+            assert_eq!(select(catalog).unwrap_err(), ObdbError::Unsupported);
+        }
+    }
+
+    #[test]
+    fn duplicate_json_keys_cannot_be_collapsed_during_selection() {
+        let source = signalset(vec![command()]).to_string();
+        for (old, new) in [
+            ("\"hdr\":", "\"hdr\":\"701\",\"hdr\":"),
+            ("\"unit\":", "\"unit\":\"unknown\",\"unit\":"),
+            ("\"commands\":", "\"commands\":[],\"commands\":"),
+        ] {
+            let duplicate = source.replace(old, new);
+            assert_eq!(
+                ObdbReadProfile::from_signalset_json(
+                    duplicate.as_bytes(), 0x700, 0x708, 0x1234, 5
+                ).unwrap_err(),
+                ObdbError::InvalidJson
+            );
+        }
+    }
+
+    #[test]
+    fn bounded_catalog_size_and_command_count() {
+        assert_eq!(
+            ObdbReadProfile::from_signalset_json(
+                &vec![b' '; MAX_SIGNALSET_BYTES + 1], 0x700, 0x708, 0x1234, 5
+            ).unwrap_err(),
+            ObdbError::TooLarge
+        );
+        let commands = vec![json!({"hdr": "701", "cmd": {"22": "1234"}}); MAX_COMMANDS + 1];
+        assert_eq!(
+            select(signalset(commands)).unwrap_err(),
+            ObdbError::TooLarge
+        );
+    }
+
+    #[test]
+    fn vin_did_excluded_by_obdb_schema() {
+        let mut c = command();
+        c["cmd"]["22"] = json!("f190");
+        assert_eq!(import(c.clone()).unwrap_err(), ObdbError::Unsupported);
+        let source = serde_json::to_vec(&signalset(vec![c])).unwrap();
+        assert_eq!(
+            ObdbReadProfile::from_signalset_json(&source, 0x700, 0x708, 0xf190, 5).unwrap_err(),
+            ObdbError::Unsupported
+        );
+    }
+
 }
