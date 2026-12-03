@@ -1,6 +1,7 @@
 //! Restricted offline conversion of an individual DDT JSON definition.
 //! No archive extraction, identity authorization, or transport access.
 
+use crate::ddt_catalog::{CatalogMatch, DdtCatalog, EcuIdentity};
 use crate::ddt_field::{DecodeError, ReadProfile};
 use serde::de::{Error as _, IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
@@ -25,6 +26,14 @@ pub enum ImportError {
     InvalidName,
     #[error("Unsupported DDT request or data semantics")]
     Unsupported,
+    #[error("Incomplete catalog identity evidence")]
+    IncompleteIdentity,
+    #[error("No exact catalog match")]
+    CatalogNotFound,
+    #[error("Multiple exact catalog matches")]
+    AmbiguousIdentity,
+    #[error("Individual definition does not match the catalog evidence")]
+    IdentityMismatch,
     #[error("Invalid normalized profile: {0}")]
     Profile(#[from] DecodeError),
 }
@@ -76,9 +85,9 @@ struct Definition {
     obd: Obd,
     requests: Vec<Request>,
     data: UniqueMap<Data>,
-    // Retain no device, identity or transport metadata as authorization.
-    #[serde(default, rename = "autoidents")]
-    _autoidents: Option<IgnoredAny>,
+    // Identity metadata is evidence only, never authorization.
+    #[serde(default)]
+    autoidents: Vec<IndividualIdentity>,
     #[serde(default, rename = "devices")]
     _devices: Option<IgnoredAny>,
 }
@@ -86,6 +95,26 @@ struct Definition {
 #[derive(Deserialize)]
 struct Obd {
     protocol: String,
+    #[serde(default)]
+    funcaddr: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IndividualIdentity {
+    diagversion: String,
+    supplier: String,
+    soft: String,
+    version: String,
+}
+
+impl IndividualIdentity {
+    fn matches(&self, evidence: &EcuIdentity) -> bool {
+        self.diagversion == evidence.diagnostic_version
+            && self.supplier == evidence.supplier_code
+            && self.soft == evidence.soft_version
+            && self.version == evidence.version
+    }
 }
 
 #[derive(Deserialize)]
@@ -210,14 +239,81 @@ pub fn import_read(
     request_name: &str,
     exact_response_bytes: usize,
 ) -> Result<ImportedRead, ImportError> {
+    let definition = parse_definition(bytes)?;
+    convert_read(definition, request_name, exact_response_bytes)
+}
+
+fn parse_definition(bytes: &[u8]) -> Result<Definition, ImportError> {
     if bytes.len() > MAX_BYTES {
         return Err(ImportError::TooLarge);
     }
+    let definition: Definition =
+        serde_json::from_slice(bytes).map_err(|_| ImportError::InvalidJson)?;
+    if definition.autoidents.len() > 256 {
+        return Err(ImportError::Unsupported);
+    }
+    Ok(definition)
+}
+
+/// Supplied offline identity evidence; not a verified live session or source hash.
+pub struct CatalogEvidence<'a> {
+    pub project: &'a str,
+    pub protocol: &'a str,
+    pub logical_address: u16,
+    pub identity: &'a EcuIdentity,
+    pub member: &'a str,
+}
+
+/// Require an exact unique catalog candidate and matching individual metadata.
+/// The member label and bytes are supplied by the caller; this is not proof
+/// of their origin or integrity. No profile activation or transport access.
+pub fn import_catalog_read(
+    catalog: &DdtCatalog,
+    evidence: &CatalogEvidence<'_>,
+    bytes: &[u8],
+    request_name: &str,
+    exact_response_bytes: usize,
+) -> Result<ImportedRead, ImportError> {
+    let target = match catalog.match_target(
+        evidence.project,
+        evidence.protocol,
+        evidence.logical_address,
+        evidence.identity,
+    ) {
+        CatalogMatch::UniqueCandidate(target) => target,
+        CatalogMatch::IncompleteEvidence => return Err(ImportError::IncompleteIdentity),
+        CatalogMatch::NotFound => return Err(ImportError::CatalogNotFound),
+        CatalogMatch::Ambiguous(_) => return Err(ImportError::AmbiguousIdentity),
+    };
+    if target.member != evidence.member {
+        return Err(ImportError::IdentityMismatch);
+    }
+    let definition = parse_definition(bytes)?;
+    let address = &definition.obd.funcaddr;
+    if definition.ecuname != target.name
+        || definition.obd.protocol != target.protocol
+        || address.is_empty()
+        || address.len() > 4
+        || !address.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || u16::from_str_radix(address, 16).ok() != Some(target.logical_address)
+        || !definition
+            .autoidents
+            .iter()
+            .any(|identity| identity.matches(evidence.identity))
+    {
+        return Err(ImportError::IdentityMismatch);
+    }
+    convert_read(definition, request_name, exact_response_bytes)
+}
+
+fn convert_read(
+    definition: Definition,
+    request_name: &str,
+    exact_response_bytes: usize,
+) -> Result<ImportedRead, ImportError> {
     if !valid_name(request_name) {
         return Err(ImportError::InvalidName);
     }
-    let definition: Definition =
-        serde_json::from_slice(bytes).map_err(|_| ImportError::InvalidJson)?;
     if !valid_name(&definition.ecuname) {
         return Err(ImportError::InvalidName);
     }
@@ -422,6 +518,137 @@ mod tests {
             .unwrap()
             .remove("replybytes");
         assert_eq!(import(d).unwrap_err(), ImportError::Unsupported);
+    }
+
+    fn identity() -> EcuIdentity {
+        EcuIdentity {
+            diagnostic_version: "12".into(),
+            supplier_code: "SYN".into(),
+            soft_version: "SW".into(),
+            version: "CAL".into(),
+        }
+    }
+
+    fn catalog_entry() -> Value {
+        json!({
+            "group":"Engine", "protocol":"CAN", "projects":["TESTPH2"],
+            "address":"26", "ecuname":"Synthetic",
+            "autoidents":[{"diagnostic_version":"12", "supplier_code":"SYN",
+                "soft_version":"SW", "version":"CAL"}]
+        })
+    }
+
+    fn identified_definition() -> Value {
+        let mut d = definition();
+        d["obd"]["funcaddr"] = json!("26");
+        d["autoidents"] = json!([{
+            "diagversion":"12", "supplier":"SYN", "soft":"SW", "version":"CAL"
+        }]);
+        d
+    }
+
+    fn identified_import(
+        catalog: Value,
+        definition: Value,
+        project: &str,
+        member: &str,
+        identity: &EcuIdentity,
+    ) -> Result<ImportedRead, ImportError> {
+        let catalog = DdtCatalog::from_json(&serde_json::to_vec(&catalog).unwrap()).unwrap();
+        let evidence = CatalogEvidence {
+            project,
+            protocol: "CAN",
+            logical_address: 0x26,
+            identity,
+            member,
+        };
+        import_catalog_read(
+            &catalog,
+            &evidence,
+            &serde_json::to_vec(&definition).unwrap(),
+            "Read synthetic",
+            5,
+        )
+    }
+
+    #[test]
+    fn exact_catalog_identity_and_individual_schema_compose() {
+        let imported = identified_import(
+            json!({"a.json":catalog_entry()}),
+            identified_definition(),
+            "TESTPH2",
+            "a.json",
+            &identity(),
+        )
+        .unwrap();
+        let response = [0x62, 0x12, 0x34, 0, 100];
+        assert_eq!(imported.profile.decode(&response).unwrap()[0].value, 42.0);
+    }
+
+    #[test]
+    fn catalog_ambiguity_and_incomplete_evidence_are_distinct() {
+        let id = identity();
+        let result = identified_import(
+            json!({"a.json":catalog_entry(), "b.json":catalog_entry()}),
+            identified_definition(),
+            "TESTPH2",
+            "a.json",
+            &id,
+        );
+        assert_eq!(result.unwrap_err(), ImportError::AmbiguousIdentity);
+        let result = identified_import(
+            json!({"a.json":catalog_entry()}),
+            identified_definition(),
+            "TEST",
+            "a.json",
+            &id,
+        );
+        assert_eq!(result.unwrap_err(), ImportError::CatalogNotFound);
+        let mut incomplete = id;
+        incomplete.supplier_code = "????".into();
+        let result = identified_import(
+            json!({"a.json":catalog_entry()}),
+            identified_definition(),
+            "TESTPH2",
+            "a.json",
+            &incomplete,
+        );
+        assert_eq!(result.unwrap_err(), ImportError::IncompleteIdentity);
+    }
+
+    #[test]
+    fn definition_substitution_and_identity_mismatch_are_rejected() {
+        let id = identity();
+        let catalog = json!({"a.json":catalog_entry()});
+        let result = identified_import(
+            catalog.clone(),
+            identified_definition(),
+            "TESTPH2",
+            "b.json",
+            &id,
+        );
+        assert_eq!(result.unwrap_err(), ImportError::IdentityMismatch);
+        for (section, key, value) in [
+            ("obd", "funcaddr", json!("27")),
+            ("obd", "protocol", json!("KWP2000")),
+        ] {
+            let mut d = identified_definition();
+            d[section][key] = value;
+            let result = identified_import(catalog.clone(), d, "TESTPH2", "a.json", &id);
+            assert_eq!(result.unwrap_err(), ImportError::IdentityMismatch);
+        }
+        let mut d = identified_definition();
+        d["ecuname"] = json!("Other ECU");
+        let result = identified_import(catalog.clone(), d, "TESTPH2", "a.json", &id);
+        assert_eq!(result.unwrap_err(), ImportError::IdentityMismatch);
+        let mut d = identified_definition();
+        d["autoidents"][0]["soft"] = json!("OTHER");
+        let result = identified_import(catalog.clone(), d, "TESTPH2", "a.json", &id);
+        assert_eq!(result.unwrap_err(), ImportError::IdentityMismatch);
+        let mut d = identified_definition();
+        d["autoidents"] = json!([]);
+        let result = identified_import(catalog, d, "TESTPH2", "a.json", &id);
+        assert_eq!(result.unwrap_err(), ImportError::IdentityMismatch);
     }
 
     #[test]
