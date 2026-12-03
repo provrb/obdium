@@ -39,7 +39,11 @@ impl EcuIdentity {
             &self.version,
         ]
         .iter()
-        .all(|text| valid_text(text) && !text.trim().is_empty())
+        .all(|text| complete_text(text))
+            && self
+                .diagnostic_version
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit())
     }
 
     fn bounded(&self) -> bool {
@@ -127,6 +131,11 @@ fn valid_text(value: &str) -> bool {
     value.len() <= MAX_TEXT_BYTES && !value.chars().any(char::is_control)
 }
 
+// Unknown identity markers may be retained for inventory, but not matched.
+fn complete_text(value: &str) -> bool {
+    valid_text(value) && !value.trim().is_empty() && !value.contains('?')
+}
+
 fn valid_member(value: &str) -> bool {
     // Inert flat JSON member names only. Do not resolve filesystem paths.
     valid_text(value)
@@ -196,7 +205,7 @@ impl DdtCatalog {
         address: u16,
         identity: &EcuIdentity,
     ) -> CatalogMatch<'_> {
-        if project.trim().is_empty() || protocol.trim().is_empty() || !identity.complete() {
+        if !complete_text(project) || !complete_text(protocol) || !identity.complete() {
             return CatalogMatch::IncompleteEvidence;
         }
         let matches: Vec<_> = self
@@ -300,6 +309,55 @@ mod tests {
         assert_eq!(
             c.match_target("TESTPH2", "CAN", 0x26, &incomplete),
             CatalogMatch::IncompleteEvidence
+        );
+    }
+
+    #[test]
+    fn placeholders_cannot_authorize_an_exact_candidate() {
+        let mut t = target();
+        t["autoidents"][0]["supplier_code"] = json!("??????");
+        t["autoidents"][1]["supplier_code"] = json!("??????");
+        let c = catalog(json!({"unknown.json":t}));
+        assert_eq!(c.targets()[0].identities.len(), 1);
+        let mut unknown = identity();
+        unknown.supplier_code = "??????".into();
+        assert_eq!(
+            c.match_target("TESTPH2", "CAN", 0x26, &unknown),
+            CatalogMatch::IncompleteEvidence
+        );
+        let mut malformed = identity();
+        malformed.diagnostic_version = "GG".into();
+        assert_eq!(
+            c.match_target("TESTPH2", "CAN", 0x26, &malformed),
+            CatalogMatch::IncompleteEvidence
+        );
+        assert_eq!(
+            c.match_target("?", "CAN", 0x26, &identity()),
+            CatalogMatch::IncompleteEvidence
+        );
+        assert_eq!(
+            c.match_target("TESTPH2", &"X".repeat(MAX_TEXT_BYTES + 1), 0x26, &identity()),
+            CatalogMatch::IncompleteEvidence
+        );
+    }
+
+    #[test]
+    fn distinct_identity_tuples_do_not_collide_when_concatenated() {
+        let mut t = target();
+        t["autoidents"] = json!([{
+            "diagnostic_version":"12", "supplier_code":"AB",
+            "soft_version":"C", "version":"D"
+        }]);
+        let c = catalog(json!({"synthetic.json":t}));
+        let other = EcuIdentity {
+            diagnostic_version: "12".into(),
+            supplier_code: "A".into(),
+            soft_version: "BC".into(),
+            version: "D".into(),
+        };
+        assert_eq!(
+            c.match_target("TESTPH2", "CAN", 0x26, &other),
+            CatalogMatch::NotFound
         );
     }
 

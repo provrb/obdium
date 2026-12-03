@@ -45,3 +45,45 @@ field decoder and synthetic signed/endian/scale fixtures; XML parser
 review; exact session/ECU identity gates; then specific verified diesel
 measurements. No arbitrary Python expressions or service routines.
 Rollback by reverting functional commit.
+
+## Follow-up audit — AUTO-035 identity completeness
+
+Pinned ecu_database.py XML path constructs placeholder identity values
+00 / ?????? / 0000 / 0000 when no AutoIdent exists. Catalog inventory
+must not equate placeholders with observed exact ECU identity. Retain
+these entries for inspection, reject question-mark fields and invalid
+hex diagnostic versions as incomplete match evidence. Also bound lookup
+project/protocol values. Do not blanket reject legitimate zero-version
+components. Two new synthetic regressions: placeholder/incomplete lookup,
+and concatenation collision between distinct identity tuples.
+
+## Next decoder slice — source behavior and independent acceptance
+
+Pinned ecu_data.py getDisplayValue applies (raw * step + offset) /
+divideby, not raw * step / divideby + offset. Signed handling in the
+reference only implements byte widths one and two; do not silently
+extend to arbitrary signed bitfields without evidence. Validate even
+hex length before converting pairs; malformed input must not yield a
+partial measurement. Item endian overrides the ECU default, firstbyte
+is one-based relative to the application payload, not the CAN frame.
+ecu_request.py stores minbytes, shiftbytescount, replybytes,
+manualsend, send/receive data items and deny_sds separately. Do not
+interpret minbytes as exact payload length or permission to dispatch.
+A receive-only decoder must verify the request and positive reply
+identity and profile, and reject unsupported shift semantics, writes,
+dynamic send fields and arbitrary expressions. The upstream fixture
+is structural evidence only, not a licensed production ECU definition.
+
+Independent synthetic controls for the future Rust field decoder:
+raw 100, step 2, offset 10, divisor 5 => 42 (not 50);
+bytes 34 12 => 4660 little endian and 13330 big endian;
+signed two-byte FF FF => -1, 00 80 little endian => -32768;
+missing second byte, zero divisor, nonfinite scales and wrong
+positive-response header => typed failure. For DPF/SCR, keep measured
+vs estimated soot, ash mass vs volume, and reported fluid concentration
+as separate physical quantities. No guessed OEM address, copied data,
+or real vehicle operation. Signed non-byte-aligned fields, per-request
+shift, arbitrary-width text and XML/ZIP loading remain separate gates.
+
+Eight synthetic test functions in this candidate; no local Rust toolchain.
+Exact-head hosted formatter and CI still required before ready.
