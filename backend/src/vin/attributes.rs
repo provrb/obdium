@@ -27,22 +27,37 @@ impl VIN {
     }
 
     pub(crate) fn lookup_name_from_id(&self, table_name: &str, id: i64) -> Result<String, Error> {
+        const CONTEXT: &str = "lookup_name_from_id";
+        if table_name.is_empty() || table_name.chars().any(char::is_control) {
+            return Err(Error::VPICQueryError(CONTEXT));
+        }
         let con = self.vpic_connection()?;
-        let query = format!("SELECT Name FROM {} WHERE Id = ?", table_name);
+        // A catalogue-supplied table name is one identifier, never SQL syntax.
+        let query = format!(
+            "SELECT Name FROM \"{}\" WHERE Id = ?",
+            table_name.replace('"', "\"\"")
+        );
         let mut statement = con
             .prepare(query)
-            .map_err(|_| Error::VPICQueryError("lookup_name_from_id: prepare statement"))?;
-
+            .map_err(|_| Error::VPICQueryError(CONTEXT))?;
         statement
             .bind((1, id))
-            .map_err(|_| Error::VPICQueryError("lookup_name_from_id: bind statement"))?;
-
-        match statement.next() {
-            Ok(State::Row) => Ok(statement
+            .map_err(|_| Error::VPICQueryError(CONTEXT))?;
+        let mut resolved = None;
+        while statement
+            .next()
+            .map_err(|_| Error::VPICQueryError(CONTEXT))?
+            == State::Row
+        {
+            let name = statement
                 .read::<String, _>("Name")
-                .map_err(|_| Error::VPICQueryError("lookup_name_from_id: read response"))?),
-            _ => Err(Error::NoResultsFound("lookup_name_from_id")),
+                .map_err(|_| Error::VPICQueryError(CONTEXT))?;
+            if resolved.as_ref().is_some_and(|previous| previous != &name) {
+                return Err(Error::AmbiguousVehicleDefinition);
+            }
+            resolved = Some(name);
         }
+        resolved.ok_or(Error::NoResultsFound(CONTEXT))
     }
 
     /// Possible years in the two historical cycles, without a clock heuristic.

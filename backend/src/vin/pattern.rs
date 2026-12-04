@@ -3,30 +3,32 @@ use sqlite::State;
 use crate::vin::{ElementId, Error, VIN};
 
 impl VIN {
-    pub(crate) fn get_lookup_table(&self, element_id: ElementId) -> Option<String> {
-        // try and find the lookup table name for Element Id
-        let con = self.vpic_connection().ok()?;
-
+    pub(crate) fn get_lookup_table(&self, element_id: ElementId) -> Result<String, Error> {
+        let con = self.vpic_connection()?;
         let query = "SELECT LookupTable FROM Element WHERE Id = ?";
-        let mut statement = con.prepare(query).ok()?;
-        statement.bind((1, element_id.as_i64())).ok()?;
-
-        if let Ok(State::Row) = statement.next() {
-            statement.read::<String, _>("LookupTable").ok()
-        } else {
-            None
+        let mut statement = con
+            .prepare(query)
+            .map_err(|_| Error::VPICQueryError(query))?;
+        statement
+            .bind((1, element_id.as_i64()))
+            .map_err(|_| Error::VPICQueryError(query))?;
+        let mut resolved = None;
+        while statement.next().map_err(|_| Error::VPICQueryError(query))? == State::Row {
+            let name = statement
+                .read::<String, _>("LookupTable")
+                .map_err(|_| Error::VPICQueryError(query))?;
+            if resolved.as_ref().is_some_and(|previous| previous != &name) {
+                return Err(Error::AmbiguousVehicleDefinition);
+            }
+            resolved = Some(name);
         }
+        resolved.ok_or(Error::VPICNoLookupTable(element_id))
     }
 
     pub(crate) fn get_vspec_from_pattern(&self, element_id: ElementId) -> Result<String, Error> {
-        let table_name = match self.get_lookup_table(element_id) {
-            Some(name) => name,
-            None => return Err(Error::VPICNoLookupTable(element_id)),
-        };
-
+        let table_name = self.get_lookup_table(element_id)?;
         let data = self.query_vspec_pattern(element_id)?;
         let id: i64 = data.3.parse().map_err(|_| Error::ParseError)?;
-
         self.get_vehicle_spec(&table_name, id)
     }
 
@@ -272,23 +274,7 @@ impl VIN {
         lookup_table: &str,
         spec_id: i64,
     ) -> Result<String, Error> {
-        let con = self.vpic_connection()?;
-        let query = format!("SELECT Name FROM {} WHERE Id = ?", lookup_table);
-        let mut statement = con
-            .prepare(query)
-            .map_err(|_| Error::VPICQueryError("get_vehicle_spec: prepare statement"))?;
-
-        statement
-            .bind((1, spec_id))
-            .map_err(|_| Error::VPICQueryError("get_vehicle_spec: bind statement"))?;
-
-        if let Ok(State::Row) = statement.next() {
-            return statement
-                .read::<String, _>("Name")
-                .map_err(|_| Error::VPICQueryError("get_vehicle_spec: parse response"));
-        }
-
-        Err(Error::NoResultsFound("get_vehicle_spec"))
+        self.lookup_name_from_id(lookup_table, spec_id)
     }
 
     pub fn get_vspec_pattern_id(&self) -> Result<i64, Error> {
@@ -474,6 +460,47 @@ mod vin_pattern_integrity_tests {
             vin.vpic_connection().unwrap().execute("UPDATE VehicleSpecPattern SET AttributeId = 'A' WHERE VSpecSchemaPatternId = 1 AND ElementId = 38").unwrap();
             assert!(matches!(
                 vin.get_vspec_pattern_id(),
+                Err(Error::AmbiguousVehicleDefinition)
+            ));
+        }
+    }
+
+    #[test]
+    fn lookup_tables_and_names_reject_conflicts_and_treat_names_as_identifiers() {
+        for reversed in [false, true] {
+            let con = sqlite::Connection::open(":memory:").unwrap();
+            con.execute(
+                "CREATE TABLE Element (Id INTEGER, LookupTable TEXT);
+                 INSERT INTO Element VALUES (28,'Model'), (28,'Model');
+                 CREATE TABLE Model (Id INTEGER, Name TEXT);
+                 INSERT INTO Model VALUES (1,'A'), (1,'A');
+                 CREATE TABLE \"Model With Spaces\" (Id INTEGER, Name TEXT);
+                 INSERT INTO \"Model With Spaces\" VALUES (1,'B');",
+            )
+            .unwrap();
+            if reversed {
+                con.execute("PRAGMA reverse_unordered_selects=ON").unwrap();
+            }
+            let vin = VIN {
+                vpic_db_con: Some(con),
+                ..VIN::default()
+            };
+            assert_eq!(vin.get_lookup_table(ElementId::VehicleModel).unwrap(), "Model");
+            assert_eq!(vin.get_vehicle_spec("Model", 1).unwrap(), "A");
+            assert_eq!(vin.get_vehicle_spec("Model With Spaces", 1).unwrap(), "B");
+            assert!(vin.get_vehicle_spec("Model WHERE 1=1 --", 1).is_err());
+            let con = vin.vpic_connection().unwrap();
+            con.execute(
+                "INSERT INTO Element VALUES (28,'Other');
+                 INSERT INTO Model VALUES (1,'C');",
+            )
+            .unwrap();
+            assert!(matches!(
+                vin.get_lookup_table(ElementId::VehicleModel),
+                Err(Error::AmbiguousVehicleDefinition)
+            ));
+            assert!(matches!(
+                vin.get_vehicle_spec("Model", 1),
                 Err(Error::AmbiguousVehicleDefinition)
             ));
         }

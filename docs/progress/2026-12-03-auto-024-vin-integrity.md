@@ -40,3 +40,12 @@ VIN year guarantee. Existing two-cycle catalogue heuristic remains
 limited; explicit market/category and independently verified year are
 needed for regional support. Three new synthetic regressions authored;
 no local Rust, hardware or regional conformance claim. Hosted CI pending.
+
+Follow-up 04/12: restrict schema candidate query to WMI and resolved year
+before reading Pattern rows; reject conflicts with typed errors and cache
+only successful resolution. Resolve lookup-table and display-name rows
+without arbitrary first-row selection; quote table identifiers and share
+one name lookup implementation. Two offline SQLite regressions cover
+reversed row order, duplicate/conflicting candidates, unrelated rows,
+retry after failure, and quoted identifiers. No catalogue or regional
+acceptance claimed; exact-head hosted tests pending.
