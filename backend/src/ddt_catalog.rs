@@ -467,10 +467,12 @@ mod tests {
             let mut t = target();
             let item = t[field][0].clone();
             t[field] = json!(vec![item.clone(); MAX_ITEMS_PER_TARGET]);
-            assert!(DdtCatalog::from_json(&serde_json::to_vec(&json!({"a.json":t})).unwrap()).is_ok());
+            assert!(
+                DdtCatalog::from_json(&serde_json::to_vec(&json!({"a.json":t})).unwrap()).is_ok()
+            );
             t[field] = json!(vec![item; MAX_ITEMS_PER_TARGET + 1]);
-            let error =
-                DdtCatalog::from_json(&serde_json::to_vec(&json!({"a.json":t})).unwrap()).unwrap_err();
+            let error = DdtCatalog::from_json(&serde_json::to_vec(&json!({"a.json":t})).unwrap())
+                .unwrap_err();
             assert!(matches!(&error, CatalogError::Json(_)));
             assert!(error.to_string().contains("too many DDT target items"));
         }
