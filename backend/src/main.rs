@@ -23,10 +23,13 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
     },
-    thread::sleep,
     time::Duration,
 };
-use tauri::{async_runtime::spawn, Emitter, Listener, Manager, WebviewWindow};
+use tauri::{
+    async_runtime::{spawn, spawn_blocking},
+    Emitter, Listener, Manager, WebviewWindow,
+};
+use tokio::time::sleep;
 
 use crate::bridge::{events::listen_track_custom_pid, FrontendNotification};
 
@@ -129,7 +132,7 @@ fn main() {
                 let window_arc = Arc::new(window);
 
                 while !frontend_ready.load(Ordering::SeqCst) {
-                    sleep(Duration::from_millis(100));
+                    sleep(Duration::from_millis(100)).await;
                 }
 
                 listen_decode_vin(&window_arc);
@@ -137,10 +140,18 @@ fn main() {
                 listen_track_custom_pid(&window_arc);
                 listen_connect_elm(&window_arc);
 
-                sleep(Duration::from_secs(1));
+                sleep(Duration::from_secs(1)).await;
 
                 // load vpic database
-                let _ = try_load_vpic_database(&window_arc, db_path, xz_path);
+                match spawn_blocking(move || try_load_vpic_database(&window_arc, db_path, xz_path))
+                    .await
+                {
+                    Ok(Ok(())) => {}
+                    Ok(Err(error)) => eprintln!("[LOAD_VPIC_DATABASE] {error}"),
+                    Err(error) => {
+                        eprintln!("[LOAD_VPIC_DATABASE] blocking worker failed: {error}")
+                    }
+                }
             });
 
             Ok(())
