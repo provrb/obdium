@@ -12,6 +12,10 @@ cat > "$tmp/native" <<'JSON'
 {"version":1,"packages":[{"name":"obdium-slint-preview","dependencies":[{"name":"obdium-core-probe","rename":"obdium","kind":null,"target":null,"optional":false,"path":"/repo/backend/core"}]}]}
 JSON
 bash "$check" "$tmp/desktop" "$tmp/core" "$tmp/native"
+jq '.packages[0].manifest_path="C:\\Users\\runner\\repo\\backend\\Cargo.toml" | .packages[0].targets[0].src_path="C:\\Users\\runner\\repo\\backend\\core\\src\\lib.rs"' "$tmp/desktop" > "$tmp/windows-desktop"
+jq '.packages[0].manifest_path="C:\\Users\\runner\\repo\\backend\\core\\Cargo.toml" | .packages[0].targets[0].src_path="C:\\Users\\runner\\repo\\backend\\core\\src\\lib.rs"' "$tmp/core" > "$tmp/windows-core"
+jq '.packages[0].dependencies[0].path="C:\\Users\\runner\\repo\\backend\\core"' "$tmp/native" > "$tmp/windows-native"
+bash "$check" "$tmp/windows-desktop" "$tmp/windows-core" "$tmp/windows-native"
 reject() {
     if bash "$check" "$1" "$2" "$3" >/dev/null 2>&1; then
         echo 'Unexpectedly accepted divergent core source' >&2
