@@ -189,18 +189,19 @@ impl OBD {
     }
 
     pub fn engine_oil_temp(&mut self, mode: Service) -> Scalar {
-        let command = match mode {
-            Service::Mode01 => Command::new_pid(b"015C"),
-            Service::Mode22 => Command::new_arb("221154"),
-        };
-
-        self.query(command).map_no_data(|r| {
-            Scalar::new(
-                r.a_value() - 40.0,
-                Unit::Celsius,
-                Some(self.unit_preferences),
-            )
-        })
+        match mode {
+            Service::Mode01 => self
+                .query(Command::new_pid(b"015C"))
+                .map_checked_pid_data::<1>(&[0x41, 0x5C], |[a]| {
+                    Scalar::new(
+                        f32::from(a) - 40.0,
+                        Unit::Celsius,
+                        Some(self.unit_preferences),
+                    )
+                }),
+            // No vehicle/ECU-specific definition has been verified here.
+            Service::Mode22 => Scalar::no_data(),
+        }
     }
 
     /// No generic dual oil-temperature PID has been validated for these channels.
@@ -209,14 +210,10 @@ impl OBD {
         (Scalar::no_data(), Scalar::no_data())
     }
 
+    /// Legacy placeholder: no verified OEM oil-pressure profile is selected.
+    /// NoData indicates an unavailable measurement, not ECU-reported non-support.
     pub fn engine_oil_pressure(&mut self) -> Scalar {
-        self.query(Command::new_arb("221470")).map_no_data(|r| {
-            Scalar::new(
-                r.a_value() * 3.985,
-                Unit::KiloPascal,
-                Some(self.unit_preferences),
-            )
-        })
+        Scalar::no_data()
     }
 
     pub fn drivers_demand_engine_torque(&mut self) -> Scalar {
@@ -249,9 +246,10 @@ impl OBD {
         })
     }
 
+    /// Legacy placeholder: no verified OEM oil-life profile is selected.
+    /// DID 1940 is not a universal oil-life percentage.
     pub fn engine_oil_life(&mut self) -> Scalar {
-        self.query(Command::new_arb("221940"))
-            .map_no_data(|r| Scalar::new(r.a_value(), Unit::Percent, None))
+        Scalar::no_data()
     }
 
     // Returns 5 values.
