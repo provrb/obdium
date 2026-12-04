@@ -10,7 +10,7 @@ use std::fmt;
 
 const MAX_BYTES: usize = 64 * 1024;
 const MAX_SIGNALS: usize = 128;
-const MAX_SIGNALSET_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const MAX_SIGNALSET_BYTES: usize = 4 * 1024 * 1024;
 const MAX_COMMANDS: usize = 4096;
 const DEFAULT_PRIORITY: u8 = 0x18;
 const DEFAULT_TESTER: u8 = 0xf1;
