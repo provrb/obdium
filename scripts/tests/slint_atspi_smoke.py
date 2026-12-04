@@ -152,7 +152,7 @@ def focus_window(window_id: str) -> None:
             timeout=5,
         )
         focused = subprocess.run(
-            ["xdotool", "getwindowfocus"],
+            ["xdotool", "getwindowfocus", "-f"],
             check=True,
             capture_output=True,
             text=True,
@@ -160,8 +160,15 @@ def focus_window(window_id: str) -> None:
         )
     except (OSError, subprocess.SubprocessError) as error:
         raise RuntimeError("could not focus the Slint preview window") from error
-    if focused.stdout.strip().lower() != window_id.lower():
-        raise RuntimeError("X11 keyboard focus is not on the Slint preview window")
+    try:
+        focused_id = int(focused.stdout.strip(), 0)
+        expected_id = int(window_id, 0)
+    except ValueError as error:
+        raise RuntimeError("xdotool returned an invalid X11 window ID") from error
+    if focused_id != expected_id:
+        raise RuntimeError(
+            f"X11 keyboard focus is on 0x{focused_id:x}, expected 0x{expected_id:x}"
+        )
 
 
 def send_space_key() -> None:
