@@ -17,11 +17,18 @@
 - Os 11 testes House Rules, `scripts/check_house_rules.py` e `git diff --check` passaram.
 - A fixture shell do guard de source não foi executada localmente; o ambiente Windows não tem Bash/JQ funcionais. O CI exact-head do #73 ainda precisa validar essa fixture em Windows/Linux.
 
-## Evidência do parent e aceitação pendente
+## CI exact-head e aceitação pendente
 
-No exact-head #15 `eb71ec1`, CI 47373806719, Slint preview 47373806142, House Rules 47373806152, Rust format 47373806189 e main push evidence 47373806070 passaram. O preview validou AT-SPI/teclado e janela X11 em Linux e smoke de janela nativa em Windows. Essa evidência valida o parent, não o novo head #73.
+No código #73 `4d4c32a81af2c8f405a64ba3af20b96a7f2cb760`, todas as runs terminaram com sucesso:
 
-O #73 permanece draft; não há review formal. O CI exact-head do #73 ainda está pendente. A auditoria RustSec do lock Slint continua bloqueada por cinco avisos `unmaintained`, sem suppressões. Acessibilidade completa, Wayland, paridade visual/funcional, sessão real, migração SQLite/histórico, upgrade/rollback e packaging continuam por validar. Não houve merge para `main`; Tauri permanece operacional.
+- [CI 47379917678](https://github.com/croquete1/obdium/actions/runs/47379917678): formatação, sintaxe JavaScript e testes/Clippy/build release em Windows/Linux.
+- [Core probe 47379917664](https://github.com/croquete1/obdium/actions/runs/47379917664): formato, testes/Clippy/build release em Windows/Linux.
+- [Slint preview 47379917874](https://github.com/croquete1/obdium/actions/runs/47379917874): formato, testes/Clippy/build release; smoke AT-SPI/teclado e X11 em Linux, smoke de janela nativa em Windows.
+- [House Rules 47379917679](https://github.com/croquete1/obdium/actions/runs/47379917679), [Rust format 47379917657](https://github.com/croquete1/obdium/actions/runs/47379917657) e [dependency refresh 47379917902](https://github.com/croquete1/obdium/actions/runs/47379917902).
+
+No parent #15 `eb71ec1`, CI 47373806719, Slint preview 47373806142, House Rules 47373806152, Rust format 47373806189 e main push evidence 47373806070 passaram. A última auditoria estrita registada no lock do #15 identificou cinco avisos RustSec `unmaintained`; não foram suprimidos e não se repetiu a auditoria estrita após a sincronização do #73.
+
+O #73 permanece draft e não tem review formal. Acessibilidade completa, Wayland, paridade visual/funcional, sessão real, migração SQLite/histórico, upgrade/rollback e packaging continuam por validar. F22.03 permanece parcial; não houve merge para `main` nem cutover. Tauri permanece operacional.
 
 ## Armazenamento
 
