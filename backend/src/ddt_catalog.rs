@@ -1,7 +1,7 @@
 //! Offline inspection of an already extracted DDT-style db.json index.
 //! Catalog matches are candidates, never permission to contact an ECU.
 
-use serde::de::{Error as _, MapAccess, Visitor};
+use serde::de::{Error as _, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -17,6 +17,8 @@ pub enum CatalogError {
     TooLarge,
     #[error("Invalid DDT index JSON: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("Invalid DDT target reference")]
+    InvalidMember,
     #[error("Invalid or unsupported target definition: {0}")]
     InvalidTarget(String),
 }
@@ -63,10 +65,44 @@ impl EcuIdentity {
 struct RawTarget {
     group: String,
     protocol: String,
+    #[serde(deserialize_with = "bounded_items")]
     projects: Vec<String>,
     address: String,
     ecuname: String,
+    #[serde(deserialize_with = "bounded_items")]
     autoidents: Vec<EcuIdentity>,
+}
+
+fn bounded_items<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct ItemsVisitor<T>(std::marker::PhantomData<T>);
+
+    impl<'de, T: Deserialize<'de>> Visitor<'de> for ItemsVisitor<T> {
+        type Value = Vec<T>;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a bounded list of DDT target items")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            let mut items = Vec::new();
+            while items.len() < MAX_ITEMS_PER_TARGET {
+                match seq.next_element()? {
+                    Some(item) => items.push(item),
+                    None => return Ok(items),
+                }
+            }
+            if seq.next_element::<serde::de::IgnoredAny>()?.is_some() {
+                return Err(A::Error::custom("too many DDT target items"));
+            }
+            Ok(items)
+        }
+    }
+
+    deserializer.deserialize_seq(ItemsVisitor(std::marker::PhantomData))
 }
 
 // serde_json::Value or an ordinary map would silently replace duplicate keys.
@@ -166,14 +202,14 @@ impl DdtCatalog {
         let mut member_names = BTreeSet::new();
         let mut targets = Vec::with_capacity(index.len());
         for (member, raw) in index {
+            if !valid_member(&member) {
+                return Err(CatalogError::InvalidMember);
+            }
             let invalid = || CatalogError::InvalidTarget(member.clone());
-            if !valid_member(&member)
-                || !member_names.insert(member.to_lowercase())
+            if !member_names.insert(member.to_lowercase())
                 || [&raw.group, &raw.protocol, &raw.ecuname]
                     .iter()
                     .any(|value| !valid_text(value) || value.trim().is_empty())
-                || raw.projects.len() > MAX_ITEMS_PER_TARGET
-                || raw.autoidents.len() > MAX_ITEMS_PER_TARGET
                 || raw
                     .projects
                     .iter()
@@ -410,6 +446,36 @@ mod tests {
         let mut t = target();
         t["unexpected"] = json!("new schema");
         assert!(DdtCatalog::from_json(&serde_json::to_vec(&json!({"a.json":t})).unwrap()).is_err());
+    }
+
+    #[test]
+    fn invalid_member_errors_do_not_echo_untrusted_names() {
+        for name in [
+            "x".repeat(MAX_TEXT_BYTES + 1) + ".json",
+            "a\n\u{001b}[31m.json".to_string(),
+        ] {
+            let encoded = format!("{{{}:{}}}", json!(name), target());
+            let error = DdtCatalog::from_json(encoded.as_bytes()).unwrap_err();
+            assert!(matches!(&error, CatalogError::InvalidMember));
+            assert_eq!(error.to_string(), "Invalid DDT target reference");
+        }
+    }
+
+    #[test]
+    fn target_lists_enforce_limit_during_deserialization() {
+        for field in ["projects", "autoidents"] {
+            let mut t = target();
+            let item = t[field][0].clone();
+            t[field] = json!(vec![item.clone(); MAX_ITEMS_PER_TARGET]);
+            assert!(
+                DdtCatalog::from_json(&serde_json::to_vec(&json!({"a.json":t})).unwrap()).is_ok()
+            );
+            t[field] = json!(vec![item; MAX_ITEMS_PER_TARGET + 1]);
+            let error = DdtCatalog::from_json(&serde_json::to_vec(&json!({"a.json":t})).unwrap())
+                .unwrap_err();
+            assert!(matches!(&error, CatalogError::Json(_)));
+            assert!(error.to_string().contains("too many DDT target items"));
+        }
     }
 
     #[test]
