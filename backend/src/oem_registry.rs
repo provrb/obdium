@@ -58,15 +58,15 @@ struct RawEcu {
     request: String,
     #[serde(default)]
     extension: Option<u8>,
-    /// Empty means every software version of this ECU.
-    #[serde(default)]
+    /// Exact versions, or only `*` when the source covers every version.
     software: Vec<String>,
 }
 
 #[derive(Debug)]
 struct EcuRule {
     request: EcuAddress,
-    software: Vec<String>,
+    /// `None` is an explicit declaration that every version is covered.
+    software: Option<Vec<String>>,
 }
 
 #[derive(Debug)]
@@ -157,14 +157,18 @@ impl RawProfile {
             };
             // Two rules for one ECU could hide a software restriction.
             if ecus.iter().any(|rule: &EcuRule| rule.request == request)
-                || ecu.software.len() > MAX_ITEMS
+                || !(1..=MAX_ITEMS).contains(&ecu.software.len())
                 || !ecu.software.iter().all(|version| valid_text(version))
             {
                 return None;
             }
+            let any = ecu.software.iter().any(|version| version == "*");
+            if any && ecu.software.len() != 1 {
+                return None;
+            }
             ecus.push(EcuRule {
                 request,
-                software: ecu.software,
+                software: (!any).then_some(ecu.software),
             });
         }
         Some(OemProfile {
@@ -193,12 +197,11 @@ impl OemProfile {
             None => Some(true),
             Some(years) => evidence.model_year.map(|year| years.contains(year)),
         };
-        let software = if rule.software.is_empty() {
-            Some(true)
-        } else {
-            evidence
+        let software = match &rule.software {
+            None => Some(true),
+            Some(versions) => evidence
                 .software
-                .map(|found| rule.software.iter().any(|version| version == found))
+                .map(|found| versions.iter().any(|version| version == found)),
         };
         match (year, software) {
             (Some(false), _) | (_, Some(false)) => Some(false),
@@ -304,7 +307,7 @@ mod tests {
             .collect();
         json!({
             "id": id, "source": "synthetic", "revision": "1", "license": "GPL-3.0",
-            "sha256": hash, "vins": ["TSTZZZAB?????????"], "ecus": [{"request": "700"}]
+            "sha256": hash, "vins": ["TSTZZZAB?????????"], "ecus": [{"request": "700", "software": ["*"]}]
         })
     }
 
@@ -412,8 +415,16 @@ mod tests {
             ("vins", json!(["TST??????????????"])),
             ("vins", json!(["TSTZZZ???????????"])),
             ("vins", json!([])),
-            ("ecus", json!([{"request": "7000"}])),
-            ("ecus", json!([{"request": "700"}, {"request": "700"}])),
+            ("ecus", json!([{"request": "7000", "software": ["*"]}])),
+            ("ecus", json!([{"request": "700", "software": []}])),
+            ("ecus", json!([{"request": "700", "software": ["*", "1"]}])),
+            (
+                "ecus",
+                json!([
+                    {"request": "700", "software": ["*"]},
+                    {"request": "700", "software": ["1"]}
+                ]),
+            ),
         ] {
             let mut invalid = profile("a");
             invalid[key] = value;
