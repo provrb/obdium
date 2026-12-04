@@ -362,7 +362,10 @@ mod tests {
 
     #[test]
     fn invalid_profile_ids_are_not_echoed() {
-        for id in ["x".repeat(MAX_TEXT_BYTES + 1), "bad\n\u{001b}[31m".to_owned()] {
+        for id in [
+            "x".repeat(MAX_TEXT_BYTES + 1),
+            "bad\n\u{001b}[31m".to_owned(),
+        ] {
             let error = registry(vec![profile(&id)]).unwrap_err();
             assert_eq!(error, RegistryError::InvalidProfileId);
             assert_eq!(error.to_string(), "Invalid registry profile identifier");
