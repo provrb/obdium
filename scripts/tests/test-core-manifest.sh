@@ -9,6 +9,7 @@ core="$root/core.json"
 cat > "$desktop" <<'JSON'
 {"version":1,"packages":[{"name":"obdium","dependencies":[
  {"name":"serde","req":"^1.0","kind":null,"features":["derive","alloc"],"optional":false,"uses_default_features":true,"source":"registry+https://github.com/rust-lang/crates.io-index","registry":null,"rename":null,"target":null},
+ {"name":"regex","req":"^1.13","kind":null,"features":[],"optional":false,"uses_default_features":true,"source":"registry+https://github.com/rust-lang/crates.io-index","registry":null,"rename":null,"target":null},
  {"name":"tauri","req":"^2.0","kind":null,"features":[],"optional":false,"uses_default_features":true},
  {"name":"tauri-build","req":"^2.0","kind":"build","features":[],"optional":false,"uses_default_features":true}
 ]}]}
