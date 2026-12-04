@@ -8,6 +8,7 @@ pub mod isotp;
 pub mod mid;
 pub mod mode09;
 pub mod obd;
+pub mod obdb_import;
 mod pid;
 pub mod pid_collection;
 pub mod pid_support;
