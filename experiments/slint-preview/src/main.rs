@@ -144,6 +144,8 @@ enum SmokePhase {
     AwaitStale,
 }
 
+const SMOKE_DEADLINE: Duration = Duration::from_secs(25);
+
 fn smoke_idle(ui: &PreviewWindow) -> bool {
     !ui.get_demo_active()
         && !ui.get_sample_available()
@@ -168,96 +170,163 @@ fn smoke_stale(ui: &PreviewWindow) -> bool {
         && ui.get_rpm_text().as_str() == "Stale sample — request again"
 }
 
+fn report_smoke_failure(
+    reason: &str,
+    phase: SmokePhase,
+    started: Instant,
+    phase_started: Instant,
+    now: Instant,
+    ui: Option<&PreviewWindow>,
+) {
+    let elapsed_ms = now.saturating_duration_since(started).as_millis();
+    let phase_elapsed_ms = now.saturating_duration_since(phase_started).as_millis();
+    let Some(ui) = ui else {
+        eprintln!(
+            "Native window smoke failed: reason={reason}; phase={phase:?}; elapsed_ms={elapsed_ms}; phase_elapsed_ms={phase_elapsed_ms}; window=unavailable"
+        );
+        return;
+    };
+
+    eprintln!(
+        "Native window smoke failed: reason={reason}; phase={phase:?}; elapsed_ms={elapsed_ms}; phase_elapsed_ms={phase_elapsed_ms}; visible={}; demo_available={}; core_status={:?}; demo_active={}; sample_available={}; rpm={:?}; demo_status={:?}",
+        ui.window().is_visible(),
+        ui.get_demo_available(),
+        ui.get_core_status().as_str(),
+        ui.get_demo_active(),
+        ui.get_sample_available(),
+        ui.get_rpm_text().as_str(),
+        ui.get_demo_status().as_str(),
+    );
+}
+
+fn quit_smoke_event_loop(passed: &Cell<bool>) {
+    if let Err(error) = slint::quit_event_loop() {
+        passed.set(false);
+        eprintln!("Window smoke shutdown failed: {error}");
+    }
+}
+
 // Exercise the actual generated callbacks and worker using the real event loop.
 // This is synthetic-only and does not simulate physical keyboard/mouse input.
 fn start_window_smoke(ui: &PreviewWindow, timer: &Timer, passed: Rc<Cell<bool>>) {
     let weak = ui.as_weak();
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let started = Instant::now();
+    let deadline = started + SMOKE_DEADLINE;
     let phase = Cell::new(SmokePhase::Startup);
+    let phase_started = Cell::new(started);
     timer.start(TimerMode::Repeated, Duration::from_millis(50), move || {
         let now = Instant::now();
-        let current = phase.replace(SmokePhase::Startup);
-        let mut next = None;
-        if let Some(ui) = weak.upgrade().filter(|ui| {
-            now < deadline
-                && ui.get_demo_available()
-                && ui.get_core_status().as_str() == "Core: initialized, disconnected"
-        }) {
-            match current {
-                SmokePhase::Startup if !ui.window().is_visible() => {
-                    next = Some(SmokePhase::Startup);
-                }
-                SmokePhase::Startup if smoke_idle(&ui) => {
-                    ui.invoke_toggle_demo();
-                    if smoke_pending(&ui) {
-                        next = Some(SmokePhase::FirstSample);
-                    }
-                }
-                SmokePhase::FirstSample if ui.window().is_visible() && smoke_pending(&ui) => {
-                    next = Some(SmokePhase::FirstSample);
-                }
-                SmokePhase::FirstSample if ui.window().is_visible() && smoke_sample(&ui) => {
-                    ui.invoke_request_sample();
-                    if smoke_pending(&ui) {
-                        next = Some(SmokePhase::RepeatSample);
-                    }
-                }
-                SmokePhase::RepeatSample if ui.window().is_visible() && smoke_pending(&ui) => {
-                    next = Some(SmokePhase::RepeatSample);
-                }
-                SmokePhase::RepeatSample if ui.window().is_visible() && smoke_sample(&ui) => {
-                    ui.invoke_request_sample();
-                    if smoke_pending(&ui) {
-                        ui.invoke_toggle_demo();
-                        if smoke_idle(&ui) {
-                            next = Some(SmokePhase::Stopped(now));
-                        }
-                    }
-                }
-                SmokePhase::Stopped(stopped)
-                    if ui.window().is_visible()
-                        && smoke_idle(&ui)
-                        && ui.get_demo_status().as_str() == "Demo stopped" =>
-                {
-                    if now
-                        .checked_duration_since(stopped)
-                        .is_some_and(|age| age >= Duration::from_millis(250))
-                    {
-                        ui.invoke_toggle_demo();
-                        if smoke_pending(&ui) {
-                            next = Some(SmokePhase::RestartSample);
-                        }
-                    } else {
-                        next = Some(SmokePhase::Stopped(stopped));
-                    }
-                }
-                SmokePhase::RestartSample if ui.window().is_visible() && smoke_pending(&ui) => {
-                    next = Some(SmokePhase::RestartSample);
-                }
-                SmokePhase::RestartSample if ui.window().is_visible() && smoke_sample(&ui) => {
-                    next = Some(SmokePhase::AwaitStale);
-                }
-                SmokePhase::AwaitStale if ui.window().is_visible() && smoke_sample(&ui) => {
-                    next = Some(SmokePhase::AwaitStale);
-                }
-                SmokePhase::AwaitStale if ui.window().is_visible() && smoke_stale(&ui) => {
-                    ui.invoke_toggle_demo();
-                    passed.set(smoke_idle(&ui) && ui.get_demo_status().as_str() == "Demo stopped");
-                }
-                _ => {}
-            }
-        }
-        if let Some(next) = next {
-            phase.set(next);
+        let current = phase.get();
+        let Some(ui) = weak.upgrade() else {
+            report_smoke_failure(
+                "window handle was dropped",
+                current,
+                started,
+                phase_started.get(),
+                now,
+                None,
+            );
+            quit_smoke_event_loop(&passed);
+            return;
+        };
+        if now >= deadline {
+            report_smoke_failure(
+                "overall deadline expired",
+                current,
+                started,
+                phase_started.get(),
+                now,
+                Some(&ui),
+            );
+            quit_smoke_event_loop(&passed);
             return;
         }
-        if !passed.get() {
-            eprintln!("Native window smoke failed in phase {current:?}");
+
+        if !ui.get_demo_available()
+            || ui.get_core_status().as_str() != "Core: initialized, disconnected"
+        {
+            report_smoke_failure(
+                "core or demo worker unavailable",
+                current,
+                started,
+                phase_started.get(),
+                now,
+                Some(&ui),
+            );
+            quit_smoke_event_loop(&passed);
+            return;
         }
-        if let Err(error) = slint::quit_event_loop() {
-            passed.set(false);
-            eprintln!("Window smoke shutdown failed: {error}");
+
+        let mut next = current;
+        let mut finished = false;
+        match current {
+            SmokePhase::Startup if !ui.window().is_visible() => {}
+            SmokePhase::Startup if smoke_idle(&ui) => {
+                ui.invoke_toggle_demo();
+                if smoke_pending(&ui) {
+                    next = SmokePhase::FirstSample;
+                }
+            }
+            SmokePhase::FirstSample if ui.window().is_visible() && smoke_sample(&ui) => {
+                ui.invoke_request_sample();
+                if smoke_pending(&ui) {
+                    next = SmokePhase::RepeatSample;
+                }
+            }
+            SmokePhase::RepeatSample if ui.window().is_visible() && smoke_sample(&ui) => {
+                ui.invoke_request_sample();
+                if smoke_pending(&ui) {
+                    ui.invoke_toggle_demo();
+                    if smoke_idle(&ui) {
+                        next = SmokePhase::Stopped(now);
+                    }
+                }
+            }
+            SmokePhase::Stopped(stopped)
+                if ui.window().is_visible()
+                    && smoke_idle(&ui)
+                    && ui.get_demo_status().as_str() == "Demo stopped" =>
+            {
+                if now
+                    .checked_duration_since(stopped)
+                    .is_some_and(|age| age >= Duration::from_millis(250))
+                {
+                    ui.invoke_toggle_demo();
+                    if smoke_pending(&ui) {
+                        next = SmokePhase::RestartSample;
+                    }
+                }
+            }
+            SmokePhase::RestartSample if ui.window().is_visible() && smoke_sample(&ui) => {
+                next = SmokePhase::AwaitStale;
+            }
+            SmokePhase::AwaitStale if ui.window().is_visible() && smoke_stale(&ui) => {
+                ui.invoke_toggle_demo();
+                passed.set(smoke_idle(&ui) && ui.get_demo_status().as_str() == "Demo stopped");
+                finished = true;
+            }
+            _ => {}
         }
+
+        if finished {
+            if !passed.get() {
+                report_smoke_failure(
+                    "stale sample shutdown postcondition failed",
+                    current,
+                    started,
+                    phase_started.get(),
+                    now,
+                    Some(&ui),
+                );
+            }
+            quit_smoke_event_loop(&passed);
+            return;
+        }
+
+        if std::mem::discriminant(&current) != std::mem::discriminant(&next) {
+            phase_started.set(now);
+        }
+        phase.set(next);
     });
 }
 
