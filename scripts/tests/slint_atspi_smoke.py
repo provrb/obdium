@@ -184,6 +184,19 @@ def send_space_key() -> None:
         raise RuntimeError("could not send Space to the focused Slint preview") from error
 
 
+def send_tab_key() -> None:
+    try:
+        subprocess.run(
+            ["xdotool", "key", "--clearmodifiers", "Tab"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RuntimeError("could not send Tab to the focused Slint preview") from error
+
+
 def stop_process(process: subprocess.Popen[bytes]) -> None:
     if process.poll() is not None:
         return
@@ -304,8 +317,7 @@ def run(executable: Path) -> int:
         require_combo_labels(application, REQUIRED_INITIAL_COMBO_NAMES)
         require_keyboard_focusable(start[0], START_DEMO_NAME)
         focus_window(window_id)
-        if not start[0].get_component_iface().grab_focus():
-            raise AssertionError("Could not focus the synthetic demo button")
+        send_tab_key()
         send_space_key()
         wait_for_name(application, ACTIVE_DEMO_NAME, deadline)
         end_demo = wait_for_button(
