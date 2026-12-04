@@ -32,7 +32,12 @@ impl VIN {
 
             let mut matched_schema_ids = Vec::new();
 
-            while let Ok(State::Row) = statement.next() {
+            loop {
+                match statement.next() {
+                    Ok(State::Done) => break,
+                    Ok(State::Row) => {}
+                    Err(_) => return -1,
+                }
                 // this is where you would check the pattern from Pattern matches the key.
                 let pattern = match statement.read::<String, _>("Keys") {
                     Ok(p) => p,

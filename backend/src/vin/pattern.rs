@@ -99,7 +99,7 @@ impl VIN {
 
     pub fn get_organization_id(&self) -> Result<i64, Error> {
         let con = self.vpic_connection()?;
-        let query = "SELECT * FROM Wmi_VinSchema WHERE WmiId = ? and VinSchemaId = ?";
+        let query = "SELECT OrgId FROM Wmi_VinSchema WHERE WmiId = ? AND VinSchemaId = ? AND ? BETWEEN YearFrom AND IFNULL(YearTo, 2999)";
         let wmi_id = self.get_wmi_id()?;
         let vin_schema_id = self.get_vin_schema_id()?;
         let mut statement = con
@@ -114,13 +114,21 @@ impl VIN {
             .bind((2, vin_schema_id))
             .map_err(|_| Error::VPICQueryError(query))?;
 
-        if let Ok(State::Row) = statement.next() {
-            statement
+        statement
+            .bind((3, i64::from(self.get_model_year()?)))
+            .map_err(|_| Error::VPICQueryError(query))?;
+
+        let mut resolved = None;
+        while statement.next().map_err(|_| Error::VPICQueryError(query))? == State::Row {
+            let id = statement
                 .read::<i64, _>("OrgId")
-                .map_err(|_| Error::VPICQueryError(query))
-        } else {
-            Err(Error::NoResultsFound(query))
+                .map_err(|_| Error::VPICQueryError(query))?;
+            if resolved.is_some_and(|previous| previous != id) {
+                return Err(Error::AmbiguousVehicleDefinition);
+            }
+            resolved = Some(id);
         }
+        resolved.ok_or(Error::NoResultsFound(query))
     }
 
     /// Returns a row from Pattern table
@@ -231,24 +239,32 @@ impl VIN {
             .bind((2, element_id.as_i64()))
             .map_err(|_| Error::VPICQueryError(query))?;
 
-        if let Ok(State::Row) = statement.next() {
+        let mut matched: Option<(i64, i64, i64, String)> = None;
+        while statement.next().map_err(|_| Error::VPICQueryError(query))? == State::Row {
             let pattern_id = statement
                 .read::<i64, _>("Id")
                 .map_err(|_| Error::VPICQueryError(query))?;
-
             let attribute_id = statement
                 .read::<String, _>("AttributeId")
                 .map_err(|_| Error::VPICQueryError(query))?;
-
-            return Ok((
+            let candidate = (
                 pattern_id,
                 vspec_pattern_id,
                 element_id.as_i64(),
                 attribute_id,
-            ));
+            );
+            if let Some(previous) = &matched {
+                if previous.3 != candidate.3 {
+                    return Err(Error::AmbiguousVehicleDefinition);
+                }
+                if candidate.0 < previous.0 {
+                    matched = Some(candidate);
+                }
+            } else {
+                matched = Some(candidate);
+            }
         }
-
-        Err(Error::NoResultsFound(query))
+        matched.ok_or(Error::NoResultsFound(query))
     }
 
     pub(crate) fn get_vehicle_spec(
@@ -444,6 +460,68 @@ mod vin_pattern_integrity_tests {
             );
         }
         assert!(!VIN::match_pattern("ABC", &"%".repeat(257)));
+    }
+
+    #[test]
+    fn organization_resolution_is_year_scoped_and_rejects_conflicts() {
+        for reversed in [false, true] {
+            let con = sqlite::Connection::open(":memory:").unwrap();
+            con.execute(
+                "CREATE TABLE Wmi (Id INTEGER, Wmi TEXT);
+                 INSERT INTO Wmi VALUES (1, 'ABC');
+                 CREATE TABLE Wmi_VinSchema (WmiId INTEGER, VinSchemaId INTEGER, OrgId INTEGER, YearFrom INTEGER, YearTo INTEGER);
+                 INSERT INTO Wmi_VinSchema VALUES (1, 10, 1, 1990, 2000), (1, 10, 2, 2001, 2005);
+                 CREATE TABLE Pattern (Id INTEGER, VinSchemaId INTEGER, ElementId INTEGER, Keys TEXT, AttributeId TEXT);
+                 INSERT INTO Pattern VALUES (1,10,28,'12345','100');",
+            )
+            .unwrap();
+            if reversed {
+                con.execute("PRAGMA reverse_unordered_selects=ON").unwrap();
+            }
+            let mut vin = VIN::default();
+            vin.vin.set("ABC123456W1234567".into()).unwrap();
+            vin.vpic_db_con = Some(con);
+            assert_eq!(vin.get_organization_id().unwrap(), 1);
+            let con = vin.vpic_connection().unwrap();
+            con.execute("INSERT INTO Wmi_VinSchema VALUES (1, 10, 1, 1990, 2000)")
+                .unwrap();
+            assert_eq!(vin.get_organization_id().unwrap(), 1);
+            con.execute("INSERT INTO Wmi_VinSchema VALUES (1, 10, 3, 1990, 2000)")
+                .unwrap();
+            assert!(matches!(
+                vin.get_organization_id(),
+                Err(Error::AmbiguousVehicleDefinition)
+            ));
+        }
+    }
+
+    #[test]
+    fn conflicting_spec_attributes_are_rejected_independent_of_row_order() {
+        for reversed in [false, true] {
+            let con = sqlite::Connection::open(":memory:").unwrap();
+            con.execute(
+                "CREATE TABLE VehicleSpecPattern (Id INTEGER, VSpecSchemaPatternId INTEGER, ElementId INTEGER, AttributeId TEXT);
+                 INSERT INTO VehicleSpecPattern VALUES (2,10,28,'100'), (1,10,28,'100');",
+            )
+            .unwrap();
+            if reversed {
+                con.execute("PRAGMA reverse_unordered_selects=ON").unwrap();
+            }
+            let mut vin = VIN::default();
+            vin.vspec_pattern_id.set(10).unwrap();
+            vin.vpic_db_con = Some(con);
+            let matched = vin.query_vspec_pattern(ElementId::VehicleModel).unwrap();
+            assert_eq!(matched.0, 1);
+            assert_eq!(matched.3, "100");
+            vin.vpic_connection()
+                .unwrap()
+                .execute("INSERT INTO VehicleSpecPattern VALUES (3,10,28,'200')")
+                .unwrap();
+            assert!(matches!(
+                vin.query_vspec_pattern(ElementId::VehicleModel),
+                Err(Error::AmbiguousVehicleDefinition)
+            ));
+        }
     }
 
     #[test]

@@ -18,3 +18,13 @@ not skipped. Pinned formatter/Rust/Docker unavailable locally; hosted
 preflight/CI required under rule 22, no local tests/hardware/merge.
 Coordinate native carry-forward with #82/#86/#113; no active head edits.
 Rollback: revert functional commit.
+
+Follow-up 04/12: organization lookup now filters the resolved model year,
+rejects conflicting organization IDs and accepts identical duplicates.
+VehicleSpecPattern attribute selection rejects conflicts and keeps the
+lowest row ID only for equal attributes. Model pattern scan fails closed
+on SQLite iteration error. Two synthetic SQLite regressions exercise
+both row orders, historical ranges and duplicate/conflicting values.
+No claim that all vPIC ambiguity paths are solved: WMI/make selection,
+VSpec schema/pattern selection and regional applicability remain open.
+No local Rust execution; exact-head hosted validation required.
