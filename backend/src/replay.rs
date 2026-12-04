@@ -13,6 +13,10 @@ const MAX_REPLAY_BYTES: u64 = 16 * 1024 * 1024;
 
 impl OBD {
     pub fn record_requests(&mut self, state: bool, path: String) {
+        if state && self.replay_requests {
+            self.record_requests = false;
+            return;
+        }
         if state {
             self.requests_path = path;
 
@@ -164,6 +168,50 @@ mod tests {
                 .as_deref(),
             Some("NO DATA")
         );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn replay_cannot_enable_recording_or_replace_the_source() {
+        let (root, mut obd) = fixture(json!([
+            {"request":"010C","response":"7E8 04 41 0C 1A F8\r"}
+        ]));
+        let original = root.join("requests.json");
+        let before = fs::read(&original).unwrap();
+        let other = root.join("other.json");
+        obd.replay_requests(true);
+        obd.record_requests(true, other.to_string_lossy().into_owned());
+
+        assert!(!obd.record_requests);
+        assert!(!other.exists());
+        assert_eq!(fs::read(&original).unwrap(), before);
+        assert_eq!(
+            obd.get_recorded_response(&Command::new_pid(b"010C"))
+                .checked_pid_data::<2>(&[0x41, 0x0C]),
+            Ok([0x1A, 0xF8])
+        );
+        obd.replay_requests(false);
+        obd.record_requests(true, other.to_string_lossy().into_owned());
+        assert!(obd.record_requests);
+        assert!(other.is_file());
+        obd.record_requests(false, String::new());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn invalid_recording_is_read_only_and_returns_no_data() {
+        let (root, mut obd) = fixture(json!([]));
+        let path = root.join("requests.json");
+        let invalid = b"[{\"request\":\"010C\"";
+        fs::write(&path, invalid).unwrap();
+        obd.replay_requests(true);
+        assert_eq!(
+            obd.get_recorded_response(&Command::new_pid(b"010C"))
+                .formatted_response
+                .as_deref(),
+            Some("NO DATA")
+        );
+        assert_eq!(fs::read(&path).unwrap(), invalid);
         fs::remove_dir_all(root).unwrap();
     }
 

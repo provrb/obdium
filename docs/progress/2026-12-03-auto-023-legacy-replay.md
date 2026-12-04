@@ -11,3 +11,10 @@ Native #133 chronological cursor/snapshot/virtual clock remain separate;
 recording writes and stronger typed replay errors remain open.
 Rule 22: no pinned local Rust/rustfmt/Docker; draft pending hosted checks
 and review, no local execution/hardware/merge. Rollback: revert commit.
+
+Follow-up 04/12: align legacy recording/replay exclusion with native #133.
+While replay is active, enabling recording must not change the source,
+create another file or permit recording. Add deterministic offline tests
+for that exclusion and malformed JSON returning NO DATA without writes.
+Normal recording outside replay remains available. No transport change,
+no native branch change, no new dependency; exact-head hosted tests pending.
