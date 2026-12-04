@@ -79,11 +79,11 @@ impl VIN {
 
         // WMI and descriptor extraction use fixed byte offsets.
         for (pos, ch) in vin_string.chars().enumerate() {
-            if !ch.is_ascii() {
+            if !ch.is_ascii_digit() && !(ch.is_ascii_uppercase() && !matches!(ch, 'I' | 'O' | 'Q')) {
                 return Err(Error::InvalidCharacter {
                     ch,
                     pos,
-                    msg: "VIN must contain only ASCII characters.",
+                    msg: "VIN must contain only permitted uppercase letters and digits.",
                 });
             }
         }
@@ -270,6 +270,17 @@ mod tests {
                 VIN::new(vin),
                 Err(Error::InvalidCharacter { ch, pos, .. })
                     if ch == expected_ch && pos == expected_pos
+            ));
+        }
+    }
+
+    #[test]
+    fn rejects_forbidden_ascii_before_catalogue_lookup() {
+        for ch in ['I', 'O', 'Q', 'a', ' ', '-', '\n'] {
+            let vin = format!("ABC{ch}23456W1234567");
+            assert!(matches!(
+                VIN::new(vin),
+                Err(Error::InvalidCharacter { ch: invalid, pos: 3, .. }) if invalid == ch
             ));
         }
     }

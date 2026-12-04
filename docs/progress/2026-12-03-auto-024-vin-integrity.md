@@ -28,3 +28,15 @@ both row orders, historical ranges and duplicate/conflicting values.
 No claim that all vPIC ambiguity paths are solved: WMI/make selection,
 VSpec schema/pattern selection and regional applicability remain open.
 No local Rust execution; exact-head hosted validation required.
+
+Follow-up 04/12: reject conflicting WMI fields, makes and VSpec schemas;
+compare every key of each VSpec pattern, reject unresolved or multiple
+candidates, preserve the single unkeyed candidate only when unique.
+Cache successful results for these paths; no failure cache added.
+VIN constructor rejects forbidden ASCII as well as non-ASCII. Sources:
+EU 2021/535 Annex II (consolidation 2024-04-11) and 49 CFR 565.13/.15.
+US position-7 cycle rule is category/market-specific, not a universal
+VIN year guarantee. Existing two-cycle catalogue heuristic remains
+limited; explicit market/category and independently verified year are
+needed for regional support. Three new synthetic regressions authored;
+no local Rust, hardware or regional conformance claim. Hosted CI pending.

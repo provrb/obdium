@@ -292,144 +292,56 @@ impl VIN {
     }
 
     pub fn get_vspec_pattern_id(&self) -> Result<i64, Error> {
-        /*
-            So apparently VSpecSchemaPatternIds have a row
-            with ElementId 38 (for 'Trim'). If one VSpecSchemaId
-            matches multiple VSpecSchemaPatternIds, you can differentiate
-            to find the one that matches the correct model by looking at
-            the ElementId 38 row's AttributeId. An example might be "Preferred".
-            This will always be the same as querying 'Pattern' with ElementId 'Trim'.
-
-            For example, querying ElementId::Trim with id '15103' will give:
-            Ok((2080567, 15103, "*J[AE]", 38, "Preferred"))
-            Notice the AttributeId, "Preferred".
-
-            Let's get the VSpecSchemaId using get_vehicle_spec_schema_id.
-            VSpecSchemaId will be 248 if WmiSchemaId is 15103.
-            Now we try and search for the VSpecSchemaPatternId with
-            VSpecSchemaId as 248. This query yields multiple VSpecSchemaPatternIds for 248.
-
-            Results:
-            VSpecSchemaPatternId - VSpecSchemaId
-                            461 - 248
-                            462 - 248
-                            463 - 248
-                            464 - 248
-                            465 - 248
-
-            This is an issue because we need the correct VSpecSchemaPatternId to get
-            the respective information about the correct vehicle model.
-
-            This is where querying the Trim element id will come in.
-            Find expected Trim attribute:
-            1. Query 'Pattern' with WmiSchemaId where ElementId = 38 (Trim)
-            2. Store this in 'expected_trim'
-
-            For every id (v_id) returned (VSpecSchemaPatternIds)
-                1. Query VSpecSchemaPattern for AttributeId
-                    where VSpecSchemaPatternId = v_id
-                    and ElementId = 38 (Trim)
-                2. If AttributeId == expected_trim
-                    - Then we found our correct VSpecSchemaPatternId for our vehicle.
-                3. Otherwise, continue
-
-            Worst case: If there are no VSpecSchemaPatternIds found, we assume there is no
-            VSpecSchemaPatternId for our VSpecSchemaId and return VinError::NoResultsFound.
-        */
-        let vspec_pattern_id = *self.vspec_pattern_id.get_or_init(|| {
-            let vspec_schema_id = match self.get_vspec_schema_id() {
-                Ok(id) => id,
-                Err(_) => return -1,
-            };
-            let con = match self.vpic_connection() {
-                Ok(c) => c,
-                Err(_) => return -1,
-            };
-            let vin_key = self.as_key();
-            let query = "SELECT Id FROM VSpecSchemaPattern WHERE SchemaId = ?";
-            let mut statement = match con.prepare(query) {
-                Ok(stmt) => stmt,
-                Err(_) => return -1
-            };
-
-            if statement.bind((1, vspec_schema_id)).is_err() {
-                return -1;
-            }
-
-            // Check if vspec_schema_id yields only one row.
-            // If so, this is the only option, return it.
-            let mut rows = 0;
-            let mut last_pattern_id = 0;
-            while let Ok(State::Row) = statement.next() {
-                rows+=1;
-                if rows > 1 {
-                    break;
-                } else {
-                    last_pattern_id = match statement.read::<i64, _>("Id") {
-                        Ok(id) => id,
-                        Err(_) => continue,
-                    };
-                }
-            }
-
-            if rows == 1 {
-                return last_pattern_id;
-            } else {
-                statement.reset().ok();
-            }
-
-            while let Ok(State::Row) = statement.next() {
-                let pattern_id = match statement.read::<i64, _>("Id") {
-                    Ok(id) => id,
-                    Err(_) => continue,
-                };
-
-                // Check the key element id and find its attribute
-                let mut pattern_query = match con.prepare(
-                    "SELECT ElementId, AttributeId FROM VehicleSpecPattern WHERE IsKey = 1 AND VSpecSchemaPatternId = ?"
-                ) {
-                    Ok(stmt) => stmt,
-                    Err(_) => continue,
-                };
-
-                if pattern_query.bind((1, pattern_id)).is_err() {
-                    continue;
-                }
-
-                if let Ok(State::Row) = pattern_query.next() {
-                    let key_element_id = match pattern_query.read::<i64, _>("ElementId") {
-                        Ok(id) => id,
-                        Err(_) => continue,
-                    };
-
-                    let key_attribute = match pattern_query.read::<String, _>("AttributeId") {
-                        Ok(attr) => attr,
-                        Err(_) => continue,
-                    };
-
-                    //println!("Key - pattern_id: {pattern_id} element_id: {key_element_id} key_attribute: {key_attribute}");
-
-                    // query pattern with schema id and key_element_id
-                    // compare key_attribute to the attribute from schema_id
-                    if let Ok(element_id) = ElementId::try_from(key_element_id as u16) {
-                        if let Ok(data) = self.query_pattern(element_id, vin_key) {
-                            //println!("   -> query returned: {data:?}\n");
-                            if data.4 == key_attribute {
-                                return pattern_id;
-                            }
-                        }
-                    }
-                }
-            }
-
-            -1
-        });
-
-        if vspec_pattern_id == -1 {
-            Err(Error::InvalidVSpecPatternId)
-        } else {
-            Ok(vspec_pattern_id)
+        if let Some(id) = self.vspec_pattern_id.get() {
+            return Ok(*id);
         }
+        let schema_id = self.get_vspec_schema_id()?;
+        let con = self.vpic_connection()?;
+        let query = "SELECT DISTINCT Id FROM VSpecSchemaPattern WHERE SchemaId = ?";
+        let mut statement = con
+            .prepare(query)
+            .map_err(|_| Error::VPICQueryError(query))?;
+        statement
+            .bind((1, schema_id))
+            .map_err(|_| Error::VPICQueryError(query))?;
+        let mut ids = Vec::new();
+        while statement.next().map_err(|_| Error::VPICQueryError(query))? == State::Row {
+            ids.push(statement.read::<i64, _>("Id").map_err(|_| Error::VPICQueryError(query))?);
+        }
+        let mut resolved = None;
+        for id in &ids {
+            let query = "SELECT ElementId, AttributeId FROM VehicleSpecPattern WHERE IsKey = 1 AND VSpecSchemaPatternId = ?";
+            let mut keys = con
+                .prepare(query)
+                .map_err(|_| Error::VPICQueryError(query))?;
+            keys.bind((1, *id)).map_err(|_| Error::VPICQueryError(query))?;
+            let mut has_key = false;
+            let mut all_match = true;
+            while keys.next().map_err(|_| Error::VPICQueryError(query))? == State::Row {
+                has_key = true;
+                let raw_id = keys.read::<i64, _>("ElementId").map_err(|_| Error::VPICQueryError(query))?;
+                let element_id = u16::try_from(raw_id)
+                    .ok()
+                    .and_then(|value| ElementId::try_from(value).ok())
+                    .ok_or(Error::InvalidVSpecPatternId)?;
+                let expected = keys.read::<String, _>("AttributeId").map_err(|_| Error::VPICQueryError(query))?;
+                // Missing or conflicting evidence must not select another candidate.
+                let actual = self.query_pattern(element_id, self.as_key())?;
+                all_match &= actual.4 == expected;
+            }
+            if !has_key && ids.len() > 1 {
+                return Err(Error::AmbiguousVehicleDefinition);
+            }
+            if all_match {
+                if resolved.is_some() {
+                    return Err(Error::AmbiguousVehicleDefinition);
+                }
+                resolved = Some(*id);
+            }
+        }
+        let id = resolved.ok_or(Error::InvalidVSpecPatternId)?;
+        let _ = self.vspec_pattern_id.set(id);
+        Ok(id)
     }
 }
 
@@ -521,6 +433,37 @@ mod vin_pattern_integrity_tests {
                 vin.query_vspec_pattern(ElementId::VehicleModel),
                 Err(Error::AmbiguousVehicleDefinition)
             ));
+        }
+    }
+
+    #[test]
+    fn specification_candidates_require_every_key_and_unique_match() {
+        for reversed in [false, true] {
+            let con = sqlite::Connection::open(":memory:").unwrap();
+            con.execute(
+                "CREATE TABLE Wmi (Id INTEGER, Wmi TEXT);
+                 INSERT INTO Wmi VALUES (1,'ABC');
+                 CREATE TABLE Wmi_VinSchema (WmiId INTEGER, VinSchemaId INTEGER, OrgId INTEGER, YearFrom INTEGER, YearTo INTEGER);
+                 INSERT INTO Wmi_VinSchema VALUES (1,10,1,1990,2000);
+                 CREATE TABLE Pattern (Id INTEGER, VinSchemaId INTEGER, ElementId INTEGER, Keys TEXT, AttributeId TEXT);
+                 INSERT INTO Pattern VALUES (1,10,28,'12345','100'), (2,10,38,'12345','A');
+                 CREATE TABLE VSpecSchemaPattern (Id INTEGER, SchemaId INTEGER);
+                 INSERT INTO VSpecSchemaPattern VALUES (1,50), (2,50);
+                 CREATE TABLE VehicleSpecPattern (VSpecSchemaPatternId INTEGER, IsKey INTEGER, ElementId INTEGER, AttributeId TEXT);
+                 INSERT INTO VehicleSpecPattern VALUES (1,1,28,'100'), (1,1,38,'B'), (2,1,28,'100'), (2,1,38,'A');",
+            )
+            .unwrap();
+            if reversed {
+                con.execute("PRAGMA reverse_unordered_selects=ON").unwrap();
+            }
+            let mut vin = VIN::default();
+            vin.vin.set("ABC123456W1234567".into()).unwrap();
+            vin.vspec_schema_id.set(50).unwrap();
+            vin.vpic_db_con = Some(con);
+            assert_eq!(vin.get_vspec_pattern_id().unwrap(), 2);
+            vin.vspec_pattern_id.take();
+            vin.vpic_connection().unwrap().execute("UPDATE VehicleSpecPattern SET AttributeId = 'A' WHERE VSpecSchemaPatternId = 1 AND ElementId = 38").unwrap();
+            assert!(matches!(vin.get_vspec_pattern_id(), Err(Error::AmbiguousVehicleDefinition)));
         }
     }
 

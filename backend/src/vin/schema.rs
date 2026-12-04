@@ -140,67 +140,32 @@ impl VIN {
     }
 
     pub fn get_vspec_schema_id(&self) -> Result<i64, Error> {
-        // query VehicleSpecSchema with MakeId
-        // save all rows 'Id'
-        // iterate through all rows 'Id' that matched with 'MakeId'
-        // query VehicleSpecSchema_Model with 'Id' comparing ModelId to 'ModelId'
-        //      if match return Id
-        //      No match: Error no result found
-
+        if let Some(id) = self.vspec_schema_id.get() {
+            return Ok(*id);
+        }
         let con = self.vpic_connection()?;
         let make_id = self.get_make_id()?;
         let model_id = self.get_model_id()?;
-        println!("model id: {}", model_id);
-        let mut matched_spec_schema_ids = Vec::new();
-
-        let vspec_schema_id = *self.vspec_schema_id.get_or_init(|| {
-            let query1 = "SELECT Id FROM VehicleSpecSchema WHERE MakeId = ?";
-            let mut statement1 = match con.prepare(query1) {
-                Ok(stmt) => stmt,
-                Err(_) => return -1,
-            };
-            if statement1.bind((1, make_id)).is_err() {
-                return -1;
-            }
-
-            while let Ok(State::Row) = statement1.next() {
-                let id = match statement1.read::<i64, _>("Id") {
-                    Ok(id) => id,
-                    Err(_) => return -1,
-                };
-                matched_spec_schema_ids.push(id);
-            }
-            matched_spec_schema_ids.sort();
-
-            let query2 =
-                "SELECT VehicleSpecSchemaId FROM VehicleSpecSchema_Model WHERE ModelId = ?";
-            let mut statement2 = match con.prepare(query2) {
-                Ok(stmt) => stmt,
-                Err(_) => return -1,
-            };
-            if statement2.bind((1, model_id)).is_err() {
-                return -1;
-            }
-
-            while let Ok(State::Row) = statement2.next() {
-                let spec_schema_id = match statement2.read::<i64, _>("VehicleSpecSchemaId") {
-                    Ok(id) => id,
-                    Err(_) => return -1,
-                };
-
-                match matched_spec_schema_ids.binary_search(&spec_schema_id) {
-                    Ok(_) => return spec_schema_id,
-                    Err(_) => continue,
-                }
-            }
-
-            -1
-        });
-
-        if vspec_schema_id == -1 {
-            Err(Error::InvalidVSpecSchemaId)
-        } else {
-            Ok(vspec_schema_id)
+        let query = "SELECT DISTINCT s.Id FROM VehicleSpecSchema s JOIN VehicleSpecSchema_Model m ON s.Id = m.VehicleSpecSchemaId WHERE s.MakeId = ? AND m.ModelId = ?";
+        let mut statement = con
+            .prepare(query)
+            .map_err(|_| Error::VPICQueryError(query))?;
+        statement
+            .bind((1, make_id))
+            .map_err(|_| Error::VPICQueryError(query))?;
+        statement
+            .bind((2, model_id))
+            .map_err(|_| Error::VPICQueryError(query))?;
+        if statement.next().map_err(|_| Error::VPICQueryError(query))? != State::Row {
+            return Err(Error::InvalidVSpecSchemaId);
         }
+        let id = statement
+            .read::<i64, _>("Id")
+            .map_err(|_| Error::VPICQueryError(query))?;
+        if statement.next().map_err(|_| Error::VPICQueryError(query))? == State::Row {
+            return Err(Error::AmbiguousVehicleDefinition);
+        }
+        let _ = self.vspec_schema_id.set(id);
+        Ok(id)
     }
 }
