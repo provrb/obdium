@@ -131,7 +131,13 @@ def run_xdotool(*arguments: str) -> None:
         raise RuntimeError("synthetic keyboard input failed") from error
 
 
-def wait_for_button_focus(application: object, name: str, deadline: float) -> object:
+def wait_for_button_state(
+    application: object,
+    name: str,
+    expected_state: Atspi.StateType,
+    state_description: str,
+    deadline: float,
+) -> object:
     while time.monotonic() < deadline:
         matches = [
             node
@@ -142,10 +148,10 @@ def wait_for_button_focus(application: object, name: str, deadline: float) -> ob
             raise AssertionError(
                 f"AT-SPI tree must expose one {name!r} button; found {len(matches)}"
             )
-        if matches[0].get_state_set().contains(Atspi.StateType.FOCUSED):
+        if matches[0].get_state_set().contains(expected_state):
             return matches[0]
         time.sleep(0.05)
-    raise TimeoutError(f"keyboard focus did not reach {name!r}")
+    raise TimeoutError(f"{state_description} did not reach {name!r}")
 
 
 def wait_for_accessible_name(application: object, name: str, deadline: float) -> None:
@@ -246,9 +252,20 @@ def run(executable: Path) -> int:
         run_xdotool("key", "--clearmodifiers", "Return")
         wait_for_accessible_name(application, "End synthetic demo", interaction_deadline)
 
+        wait_for_button_state(
+            application,
+            READ_SAMPLE_NAME,
+            Atspi.StateType.ENABLED,
+            "enabled",
+            interaction_deadline,
+        )
         run_xdotool("key", "--clearmodifiers", "Tab")
-        focused_sample = wait_for_button_focus(
-            application, READ_SAMPLE_NAME, interaction_deadline
+        focused_sample = wait_for_button_state(
+            application,
+            READ_SAMPLE_NAME,
+            Atspi.StateType.FOCUSED,
+            "keyboard focus",
+            interaction_deadline,
         )
         if not focused_sample.get_state_set().contains(Atspi.StateType.ENABLED):
             raise AssertionError("focused synthetic sample button is not enabled")
