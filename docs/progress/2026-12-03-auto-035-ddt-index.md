@@ -87,3 +87,17 @@ shift, arbitrary-width text and XML/ZIP loading remain separate gates.
 
 Eight synthetic test functions in this candidate; no local Rust toolchain.
 Exact-head hosted formatter and CI still required before ready.
+
+## 2026-12-04 — hostile index robustness
+
+Invalid member names now produce a constant typed error instead of cloning
+and displaying untrusted keys. The two per-target lists use a Serde visitor
+that retains at most 256 typed items and rejects an additional item before
+allocating it as a typed element. The existing 16 MiB input cap remains.
+Regression functions: invalid_member_errors_do_not_echo_untrusted_names
+(oversize and ESC/LF), target_lists_enforce_limit_during_deserialization
+(both lists, exact limit and limit + 1). Existing tests are retained.
+No I/O, dispatch, dependencies or OEM data added. Main 08c80ed2 export
+mode09 preserved alongside ddt_catalog. Rule 22: local Rust/rustfmt
+unavailable; official hosted format and exact-head CI pending; no local
+RED/GREEN or independent approval. Keep draft until evidence is complete.
