@@ -485,7 +485,10 @@ mod vin_pattern_integrity_tests {
                 vpic_db_con: Some(con),
                 ..VIN::default()
             };
-            assert_eq!(vin.get_lookup_table(ElementId::VehicleModel).unwrap(), "Model");
+            assert_eq!(
+                vin.get_lookup_table(ElementId::VehicleModel).unwrap(),
+                "Model"
+            );
             assert_eq!(vin.get_vehicle_spec("Model", 1).unwrap(), "A");
             assert_eq!(vin.get_vehicle_spec("Model With Spaces", 1).unwrap(), "B");
             assert!(vin.get_vehicle_spec("Model WHERE 1=1 --", 1).is_err());
