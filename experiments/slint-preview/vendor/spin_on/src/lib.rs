@@ -45,7 +45,7 @@
 
 use core::future::Future;
 use core::pin::pin;
-use core::sync::atomic::spin_loop_hint;
+use core::hint::spin_loop;
 use core::task::{Context, Poll, Waker};
 
 /// Continuously poll a future until it returns `Poll::Ready`. This is not normally how an
@@ -57,7 +57,7 @@ pub fn spin_on<F: Future>(future: F) -> F::Output {
         if let Poll::Ready(output) = future.as_mut().poll(&mut cx) {
             return output;
         }
-        spin_loop_hint();
+        spin_loop();
     }
 }
 
