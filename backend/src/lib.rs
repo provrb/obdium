@@ -1,4 +1,5 @@
 mod cmd;
+pub mod ddt_catalog;
 pub mod dicts;
 pub mod dtc_transaction;
 pub mod isotp;
