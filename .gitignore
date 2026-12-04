@@ -1,6 +1,4 @@
-_site
-.sass-cache
-.jekyll-cache
-.jekyll-metadata
-vendor
-Gemfile.lock
+# Left behind when switching here from main; not part of the manual
+/backend/
+/mockups/
+/.claude/

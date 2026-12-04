@@ -1,25 +1,32 @@
----
-permalink: /404.html
-layout: page
----
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Page not found - OBDium User Manual</title>
+    <!-- Served for any missing address, so paths are absolute. -->
+    <link rel="icon" href="/obdium/assets/icon.png" />
+    <link rel="stylesheet" href="/obdium/docs.css" />
+    <script defer src="/obdium/site.js"></script>
+  </head>
 
-<style type="text/css" media="screen">
-  .container {
-    margin: 10px auto;
-    max-width: 600px;
-    text-align: center;
-  }
-  h1 {
-    margin: 30px 0;
-    font-size: 4em;
-    line-height: 1;
-    letter-spacing: -1px;
-  }
-</style>
+  <body>
+    <header class="bar" id="bar"></header>
 
-<div class="container">
-  <h1>404</h1>
+    <div class="frame">
+      <nav class="nav" id="nav" aria-label="All pages"></nav>
 
-  <p><strong>Page not found :(</strong></p>
-  <p>The requested page could not be found.</p>
-</div>
+      <main class="article" id="article">
+        <h1>Page not found</h1>
+        <p class="lead">There is no page at this address. It may have been moved or renamed.</p>
+        <ul>
+          <li>Pick a page from the list on the left.</li>
+          <li>Press <kbd>Ctrl K</kbd> to search the manual.</li>
+          <li>Go back to the <a href="/obdium/">start of the manual</a>.</li>
+        </ul>
+      </main>
+
+      <aside class="outline" id="outline" aria-label="On this page"></aside>
+    </div>
+  </body>
+</html>
