@@ -12,3 +12,6 @@ slint = { version = "=1.19.1", default-features = false, features = ["std", "bac
 
 [build-dependencies]
 slint-build = "=1.19.1"
+
+[patch.crates-io]
+spin_on = { path = "vendor/spin_on" }
