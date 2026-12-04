@@ -1,7 +1,9 @@
 //! Offline registry that matches verified vehicle and ECU identity to one
 //! read definition file. A match is never permission to contact an ECU.
 
-use crate::obdb_import::{select_reads, CanId, EcuAddress, ObdbError, ObdbSelection, YearFilter};
+use crate::obdb_import::{
+    select_reads, CanId, EcuAddress, ObdbError, ObdbSelection, YearFilter, MAX_SIGNALSET_BYTES,
+};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -17,6 +19,8 @@ pub enum RegistryError {
     TooLarge,
     #[error("Invalid registry JSON")]
     InvalidJson,
+    #[error("Invalid registry profile identifier")]
+    InvalidProfileId,
     #[error("Invalid registry profile: {0}")]
     InvalidProfile(String),
     #[error("No profile matches this vehicle and ECU")]
@@ -211,13 +215,21 @@ impl OemProfile {
     }
 
     /// Verify the registered file content, then select this ECU's reads.
+    /// Callers must first use the registry's unique match for the same evidence.
+    /// A matching hash proves equality to registered bytes, not source authenticity.
     pub fn select_reads(
         &self,
         signalset: &[u8],
         evidence: &VehicleEvidence<'_>,
     ) -> Result<ObdbSelection, RegistryError> {
+        if evidence.vin.len() != 17 || !evidence.vin.bytes().all(is_vin_byte) {
+            return Err(RegistryError::IncompleteEvidence);
+        }
         if self.matches(evidence) != Some(true) {
             return Err(RegistryError::NotFound);
+        }
+        if signalset.len() > MAX_SIGNALSET_BYTES {
+            return Err(RegistryError::Definition(ObdbError::TooLarge));
         }
         let digest: String = Sha256::digest(signalset)
             .iter()
@@ -246,6 +258,9 @@ impl OemRegistry {
         let mut ids = BTreeSet::new();
         let mut profiles = Vec::with_capacity(raw.profiles.len());
         for profile in raw.profiles {
+            if !valid_text(&profile.id) {
+                return Err(RegistryError::InvalidProfileId);
+            }
             let id = profile.id.clone();
             if !ids.insert(id.clone()) {
                 return Err(RegistryError::InvalidProfile(id));
@@ -343,6 +358,40 @@ mod tests {
             profile.select_reads(&changed, &evidence()).unwrap_err(),
             RegistryError::IntegrityMismatch
         );
+    }
+
+    #[test]
+    fn invalid_profile_ids_are_not_echoed() {
+        for id in ["x".repeat(MAX_TEXT_BYTES + 1), "bad\n\u{001b}[31m".to_owned()] {
+            let error = registry(vec![profile(&id)]).unwrap_err();
+            assert_eq!(error, RegistryError::InvalidProfileId);
+            assert_eq!(error.to_string(), "Invalid registry profile identifier");
+        }
+    }
+
+    #[test]
+    fn oversized_definition_is_rejected_before_hashing() {
+        let registry = registry(vec![profile("a")]).unwrap();
+        let profile = registry.find(&evidence()).unwrap();
+        let bytes = vec![b' '; MAX_SIGNALSET_BYTES + 1];
+        assert_eq!(
+            profile.select_reads(&bytes, &evidence()).unwrap_err(),
+            RegistryError::Definition(ObdbError::TooLarge)
+        );
+    }
+
+    #[test]
+    fn profile_selection_revalidates_complete_vin() {
+        let registry = registry(vec![profile("a")]).unwrap();
+        let profile = registry.find(&evidence()).unwrap();
+        for vin in ["TST", "", "TSTZZZAB1CD00000Q"] {
+            let mut invalid = evidence();
+            invalid.vin = vin;
+            assert_eq!(
+                profile.select_reads(&signalset(), &invalid).unwrap_err(),
+                RegistryError::IncompleteEvidence
+            );
+        }
     }
 
     #[test]
