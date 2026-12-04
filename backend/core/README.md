@@ -1,6 +1,6 @@
 # Diagnostic core extraction candidate — F22.03
 
-Canonical source location for the diagnostic library. This stage relocates the existing Rust modules without editing their contents. The legacy desktop library target points to these same sources, and the native Slint preview consumes this separate package without Tauri. The temporary package name `obdium-core-probe` is retained to preserve the previously generated lockfiles; changing the package identity or making the legacy binary a direct package consumer requires real Cargo resolution and a separately reviewed step. Legacy and core dependency declarations remain checked for parity during transition.
+Canonical source location for the diagnostic library. The legacy desktop package compiles `core/src/lib.rs` as its library target, and the native Slint preview depends on this package by path. Both consumers compile the same Rust sources; this crate has no Tauri or Slint dependency. Its package name `obdium-core-probe` remains in use by the preview manifest and lockfile. Changing that package identity is a separate Cargo migration. The dependency guard requires the core's declarations to exist in the desktop manifest while permitting desktop-only dependencies.
 
 Run `cargo test --locked` from this directory. Actual platform CI, resource lookup, production session ownership and installation acceptance remain required. No hardware or release validation is claimed. Historical feasibility evidence follows (paths refer to the old layout).
 
