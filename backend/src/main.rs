@@ -26,12 +26,20 @@ use std::{
     time::Duration,
 };
 use tauri::{
-    async_runtime::{spawn, spawn_blocking},
+    async_runtime::{spawn, RuntimeHandle},
     Emitter, Listener, Manager, WebviewWindow,
 };
 use tokio::time::sleep;
 
 use crate::bridge::{events::listen_track_custom_pid, FrontendNotification};
+
+async fn run_on_blocking_executor<T, F>(runtime: RuntimeHandle, work: F) -> tauri::Result<T>
+where
+    F: FnOnce() -> T + Send + 'static,
+    T: Send + 'static,
+{
+    runtime.spawn_blocking(work).await
+}
 
 /// Loads the `vpic.sqlite` file by decoding the
 /// `vpic.sqlite.xz` file.
@@ -143,8 +151,10 @@ fn main() {
                 sleep(Duration::from_secs(1)).await;
 
                 // load vpic database
-                match spawn_blocking(move || try_load_vpic_database(&window_arc, db_path, xz_path))
-                    .await
+                match run_on_blocking_executor(tauri::async_runtime::handle(), move || {
+                    try_load_vpic_database(&window_arc, db_path, xz_path)
+                })
+                .await
                 {
                     Ok(Ok(())) => {}
                     Ok(Err(error)) => eprintln!("[LOAD_VPIC_DATABASE] {error}"),
@@ -158,4 +168,64 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{run_on_blocking_executor, RuntimeHandle};
+    use std::{sync::mpsc, thread, time::Duration};
+    use tokio::{runtime::Builder, sync::oneshot};
+
+    #[test]
+    fn blocking_vpic_work_does_not_block_single_thread_async_executor() {
+        let runtime = Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("test runtime should build");
+        let runtime_handle = RuntimeHandle::Tokio(runtime.handle().clone());
+        let (started_tx, started_rx) = oneshot::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let (observer_tx, observer_rx) = mpsc::channel();
+
+        let watchdog_release = release_tx.clone();
+        let watchdog = thread::spawn(move || {
+            let observer_ran_while_work_was_blocked =
+                observer_rx.recv_timeout(Duration::from_secs(5)).is_ok();
+            let _ = watchdog_release.send(());
+            !observer_ran_while_work_was_blocked
+        });
+
+        let result = runtime.block_on(async move {
+            let worker = tokio::spawn(async move {
+                run_on_blocking_executor(runtime_handle, move || {
+                    let _ = started_tx.send(());
+                    let _ = release_rx.recv();
+                })
+                .await
+            });
+
+            started_rx
+                .await
+                .expect("blocking work should start on its executor");
+
+            let observer = tokio::spawn(async move {
+                observer_tx
+                    .send(())
+                    .expect("watchdog should still be waiting");
+            });
+            observer
+                .await
+                .expect("async executor should run the observer");
+
+            worker
+                .await
+                .expect("blocking work should finish without panicking")
+        });
+
+        assert!(
+            !watchdog.join().expect("watchdog should finish"),
+            "blocking work prevented the async executor from progressing"
+        );
+        assert!(result.is_ok(), "blocking task should join successfully");
+    }
 }
