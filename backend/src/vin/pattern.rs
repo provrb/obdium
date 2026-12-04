@@ -306,7 +306,11 @@ impl VIN {
             .map_err(|_| Error::VPICQueryError(query))?;
         let mut ids = Vec::new();
         while statement.next().map_err(|_| Error::VPICQueryError(query))? == State::Row {
-            ids.push(statement.read::<i64, _>("Id").map_err(|_| Error::VPICQueryError(query))?);
+            ids.push(
+                statement
+                    .read::<i64, _>("Id")
+                    .map_err(|_| Error::VPICQueryError(query))?,
+            );
         }
         let mut resolved = None;
         for id in &ids {
@@ -314,17 +318,22 @@ impl VIN {
             let mut keys = con
                 .prepare(query)
                 .map_err(|_| Error::VPICQueryError(query))?;
-            keys.bind((1, *id)).map_err(|_| Error::VPICQueryError(query))?;
+            keys.bind((1, *id))
+                .map_err(|_| Error::VPICQueryError(query))?;
             let mut has_key = false;
             let mut all_match = true;
             while keys.next().map_err(|_| Error::VPICQueryError(query))? == State::Row {
                 has_key = true;
-                let raw_id = keys.read::<i64, _>("ElementId").map_err(|_| Error::VPICQueryError(query))?;
+                let raw_id = keys
+                    .read::<i64, _>("ElementId")
+                    .map_err(|_| Error::VPICQueryError(query))?;
                 let element_id = u16::try_from(raw_id)
                     .ok()
                     .and_then(|value| ElementId::try_from(value).ok())
                     .ok_or(Error::InvalidVSpecPatternId)?;
-                let expected = keys.read::<String, _>("AttributeId").map_err(|_| Error::VPICQueryError(query))?;
+                let expected = keys
+                    .read::<String, _>("AttributeId")
+                    .map_err(|_| Error::VPICQueryError(query))?;
                 // Missing or conflicting evidence must not select another candidate.
                 let actual = self.query_pattern(element_id, self.as_key())?;
                 all_match &= actual.4 == expected;
@@ -461,9 +470,12 @@ mod vin_pattern_integrity_tests {
             vin.vspec_schema_id.set(50).unwrap();
             vin.vpic_db_con = Some(con);
             assert_eq!(vin.get_vspec_pattern_id().unwrap(), 2);
-            vin.vspec_pattern_id.take();
+            let _ = vin.vspec_pattern_id.take();
             vin.vpic_connection().unwrap().execute("UPDATE VehicleSpecPattern SET AttributeId = 'A' WHERE VSpecSchemaPatternId = 1 AND ElementId = 38").unwrap();
-            assert!(matches!(vin.get_vspec_pattern_id(), Err(Error::AmbiguousVehicleDefinition)));
+            assert!(matches!(
+                vin.get_vspec_pattern_id(),
+                Err(Error::AmbiguousVehicleDefinition)
+            ));
         }
     }
 

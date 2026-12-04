@@ -134,9 +134,18 @@ mod tests {
             let con = vin.vpic_connection().unwrap();
             con.execute("INSERT INTO Wmi_Make VALUES (1,8); INSERT INTO Wmi VALUES (2,'ABC',6);")
                 .unwrap();
-            assert!(matches!(vin.get_make_id(), Err(Error::AmbiguousVehicleDefinition)));
-            assert!(matches!(vin.get_manufacturer_id(), Err(Error::AmbiguousVehicleDefinition)));
-            assert!(matches!(vin.query_wmi::<i64>("Id"), Err(Error::AmbiguousVehicleDefinition)));
+            assert!(matches!(
+                vin.get_make_id(),
+                Err(Error::AmbiguousVehicleDefinition)
+            ));
+            assert!(matches!(
+                vin.get_manufacturer_id(),
+                Err(Error::AmbiguousVehicleDefinition)
+            ));
+            assert!(matches!(
+                vin.query_wmi::<i64>("Id"),
+                Err(Error::AmbiguousVehicleDefinition)
+            ));
         }
     }
 }

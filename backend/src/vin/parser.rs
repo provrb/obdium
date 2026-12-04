@@ -79,7 +79,7 @@ impl VIN {
 
         // WMI and descriptor extraction use fixed byte offsets.
         for (pos, ch) in vin_string.chars().enumerate() {
-            if !ch.is_ascii_digit() && !(ch.is_ascii_uppercase() && !matches!(ch, 'I' | 'O' | 'Q')) {
+            if !"ABCDEFGHJKLMNPRSTUVWXYZ0123456789".contains(ch) {
                 return Err(Error::InvalidCharacter {
                     ch,
                     pos,
