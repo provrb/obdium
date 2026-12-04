@@ -248,7 +248,13 @@ def run(executable: Path) -> int:
         interaction_deadline = time.monotonic() + INTERACTION_TIMEOUT_SECONDS
         run_xdotool("windowfocus", "--sync", window_id)
         run_xdotool("key", "--clearmodifiers", "Tab")
-        wait_for_button_focus(application, START_DEMO_NAME, interaction_deadline)
+        wait_for_button_state(
+            application,
+            START_DEMO_NAME,
+            Atspi.StateType.FOCUSED,
+            "keyboard focus",
+            interaction_deadline,
+        )
         run_xdotool("key", "--clearmodifiers", "Return")
         wait_for_accessible_name(application, "End synthetic demo", interaction_deadline)
 
