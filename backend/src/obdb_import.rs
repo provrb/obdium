@@ -1193,7 +1193,10 @@ mod tests {
     #[test]
     fn observed_length_accepts_longer_but_never_truncated_responses() {
         let catalog = serde_json::to_vec(&signalset(vec![command()])).unwrap();
-        let read = select_reads(&catalog, REQUEST, None).unwrap().reads.remove(0);
+        let read = select_reads(&catalog, REQUEST, None)
+            .unwrap()
+            .reads
+            .remove(0);
         let decode = |response: &[u8]| {
             let p = read.clone().bind_observed(response)?;
             let value = p.decode(REPLY, response)?[0].value;
