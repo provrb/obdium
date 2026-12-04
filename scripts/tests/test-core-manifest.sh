@@ -28,7 +28,7 @@ for mutation in     '.packages[0].dependencies[0].req = "^2.0"'     '.packages[0
     jq "$mutation" "$core" > "$root/bad.json"
     expect_failure "$root/bad.json"
 done
-jq --slurpfile desktop "$desktop" '.packages[0].dependencies += [$desktop[0].packages[0].dependencies[1]]' "$core" > "$root/bad.json"
+jq --slurpfile desktop "$desktop" '.packages[0].dependencies += [$desktop[0].dependencies[] | select(.name == "tauri")]' "$core" > "$root/bad.json"
 expect_failure "$root/bad.json"
 printf 'not JSON' > "$root/bad.json"
 expect_failure "$root/bad.json"
