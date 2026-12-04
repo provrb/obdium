@@ -11,22 +11,23 @@ jq -n -e --slurpfile desktop "$1" --slurpfile core "$2" --slurpfile native "$3" 
             and ($docs[0].packages | length) == 1
             and $docs[0].packages[0].name == $name
         then $docs[0].packages[0] else error("Unexpected metadata: " + $name) end;
+    def portable_path: split("\\") | join("/");
     def lib_source:
-        [.targets[] | select(.kind == ["lib"] and .name == "obdium") | .src_path | gsub("\\\\"; "/")]
+        [.targets[] | select(.kind == ["lib"] and .name == "obdium") | .src_path | portable_path]
         | if length == 1 and (.[0] | type) == "string" then .[0]
           else error("Missing unique diagnostic library") end;
     package($desktop; "obdium") as $d
     | package($core; "obdium-core-probe") as $c
     | package($native; "obdium-slint-preview") as $n
-    | ($d.manifest_path | gsub("\\\\"; "/") | sub("/Cargo.toml$"; "")) as $backend
+    | ($d.manifest_path | portable_path | sub("/Cargo.toml$"; "")) as $backend
     | ($backend + "/core") as $root
     | ($root + "/src/lib.rs") as $source
-    | if ($c.manifest_path | gsub("\\\\"; "/")) == ($root + "/Cargo.toml")
+    | if ($c.manifest_path | portable_path) == ($root + "/Cargo.toml")
         and ($d | lib_source) == $source and ($c | lib_source) == $source
         and ([$n.dependencies[] | select(.name == "obdium-core-probe")] | length) == 1
         and ([$n.dependencies[] | select(.name == "obdium-core-probe" and .rename == "obdium"
               and .kind == null and has("target") and .target == null
-              and .optional == false and (.path | gsub("\\\\"; "/")) == $root)] | length) == 1
+              and .optional == false and (.path | portable_path) == $root)] | length) == 1
       then true else error("Desktop consumers do not share the canonical diagnostic source") end
 ' >/dev/null
 echo 'Canonical diagnostic source and native dependency verified'
