@@ -5,6 +5,7 @@ pub mod dicts;
 pub mod dtc_transaction;
 pub mod isotp;
 pub mod mid;
+pub mod mode09;
 pub mod obd;
 pub mod obdb_import;
 pub mod oem_registry;
