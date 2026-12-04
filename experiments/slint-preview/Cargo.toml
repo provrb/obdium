@@ -15,3 +15,5 @@ slint-build = "=1.19.1"
 
 [patch.crates-io]
 spin_on = { path = "vendor/spin_on" }
+i-slint-backend-winit = { path = "vendor/i-slint-backend-winit" }
+sctk-adwaita = { path = "vendor/sctk-adwaita" }
