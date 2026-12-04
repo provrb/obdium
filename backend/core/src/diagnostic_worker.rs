@@ -354,10 +354,17 @@ mod tests {
 
     fn wait_for_shutdown(worker: &mut DiagnosticWorker) {
         let deadline = Instant::now() + Duration::from_secs(5);
-        while !worker.poll_shutdown().unwrap() {
+        while !worker
+            .thread
+            .as_ref()
+            .is_some_and(|worker_thread| worker_thread.is_finished())
+        {
             assert!(Instant::now() < deadline, "worker did not stop");
-            thread::sleep(Duration::from_millis(1));
+            thread::yield_now();
         }
+        let worker_thread = worker.thread.take().expect("worker thread");
+        assert!(worker_thread.join().is_ok(), "worker panicked");
+        assert!(worker.poll_shutdown().unwrap());
     }
 
     #[test]
@@ -553,16 +560,8 @@ mod tests {
             })
             .unwrap();
         release.send(()).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !worker.stopping.load(Ordering::Acquire) {
-            assert!(
-                Instant::now() < deadline,
-                "worker did not reject expired request"
-            );
-            thread::sleep(Duration::from_millis(1));
-        }
-        worker.begin_shutdown();
         wait_for_shutdown(&mut worker);
+        assert!(worker.stopping.load(Ordering::Acquire));
         assert!(matches!(
             observed.try_recv(),
             Err(TryRecvError::Disconnected)
@@ -637,14 +636,20 @@ mod tests {
         worker.begin_shutdown();
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            match worker.poll_shutdown() {
-                Err(_) => break,
-                Ok(false) => {
-                    assert!(Instant::now() < deadline, "worker did not stop");
-                    thread::sleep(Duration::from_millis(1));
-                }
-                Ok(true) => panic!("panic must not be reported as success"),
+            if worker
+                .thread
+                .as_ref()
+                .is_some_and(|thread| thread.is_finished())
+            {
+                break;
             }
+            assert!(Instant::now() < deadline, "worker did not stop");
+            thread::yield_now();
+        }
+        match worker.poll_shutdown() {
+            Err(_) => {}
+            Ok(false) => panic!("finished worker was reported as running"),
+            Ok(true) => panic!("panic must not be reported as success"),
         }
         assert!(worker.poll_shutdown().is_err());
     }
@@ -676,7 +681,7 @@ mod tests {
                 break;
             }
             assert!(Instant::now() < deadline, "worker did not complete");
-            thread::sleep(Duration::from_millis(1));
+            thread::yield_now();
         }
         assert_eq!(worker.submit(DiagnosticRequest::Disconnect), Ok(first + 1));
     }
@@ -696,7 +701,7 @@ mod tests {
                 break;
             }
             assert!(Instant::now() < deadline, "worker did not complete");
-            thread::sleep(Duration::from_millis(1));
+            thread::yield_now();
         }
     }
 
