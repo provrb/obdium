@@ -2653,6 +2653,60 @@ mod serial_prompt_tests {
     }
 
     #[test]
+    fn unverified_oem_oil_methods_do_not_dispatch_or_consume_replies() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            scripted_replies: VecDeque::from([b"7E8 03 41 5C 8C\r>".to_vec()]),
+            ..Default::default()
+        });
+
+        assert_eq!(
+            obd.engine_oil_temp(crate::Service::Mode22).unit,
+            Unit::NoData
+        );
+        assert_eq!(obd.engine_oil_pressure().unit, Unit::NoData);
+        assert_eq!(obd.engine_oil_life().unit, Unit::NoData);
+        {
+            let state = state.lock().unwrap();
+            assert!(state.events.is_empty());
+            assert!(state.written.is_empty());
+            assert_eq!(state.scripted_replies.len(), 1);
+        }
+
+        let oil = obd.engine_oil_temp(crate::Service::Mode01);
+        assert_eq!(oil.unit, Unit::Celsius);
+        assert_eq!(oil.value, 100.0);
+        assert_eq!(state.lock().unwrap().written, b"015C\r");
+    }
+
+    #[test]
+    fn standard_oil_temperature_requires_exact_positive_payload() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            scripted_replies: VecDeque::from([
+                b"7E8 03 41 5C 28\r>".to_vec(),
+                b"7E8 03 41 05 8C\r>".to_vec(),
+                b"7E8 02 41 5C\r>".to_vec(),
+                b"7E8 04 41 5C 8C 00\r>".to_vec(),
+                b"NO DATA\r>".to_vec(),
+            ]),
+            ..Default::default()
+        });
+
+        let zero = obd.engine_oil_temp(crate::Service::Mode01);
+        assert_eq!(zero.unit, Unit::Celsius);
+        assert_eq!(zero.value, 0.0);
+        for _ in 0..4 {
+            assert_eq!(
+                obd.engine_oil_temp(crate::Service::Mode01).unit,
+                Unit::NoData
+            );
+        }
+        assert_eq!(
+            state.lock().unwrap().written,
+            b"015C\r015C\r015C\r015C\r015C\r"
+        );
+    }
+
+    #[test]
     fn complete_no_data_reply_keeps_transport_synchronized() {
         let (mut obd, state) = fixture_obd(FixtureState::default());
         obd.send_command(&mut Command::new_pid(b"010C")).unwrap();
