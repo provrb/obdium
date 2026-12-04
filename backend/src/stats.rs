@@ -1,4 +1,7 @@
-use obdium::{scalar::Scalar, BankNumber};
+use obdium::{
+    scalar::{Scalar, Unit},
+    BankNumber,
+};
 use obdium::{Command, SensorNumber, Service, OBD, PAUSE_OBD_COUNT};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::Ordering;
@@ -27,17 +30,30 @@ struct Card {
     value: f32,
 }
 
+impl Card {
+    fn from_scalar(name: impl Into<String>, scalar: Scalar) -> Self {
+        // Preserve the measured precision for charts and other consumers.
+        // Display formatting belongs at the presentation boundary.
+        let scalar = if scalar.value.is_finite() && scalar.unit != Unit::NoData {
+            scalar
+        } else {
+            Scalar::no_data()
+        };
+        Self {
+            name: name.into(),
+            unit: scalar.unit.as_str().to_string().to_uppercase(),
+            value: scalar.value,
+        }
+    }
+}
+
 fn update_card<T>(window: &WebviewWindow, name: T, scalar: Scalar)
 where
     T: Into<String> + std::fmt::Debug,
 {
-    let card = Card {
-        name: name.into(),
-        unit: scalar.unit.as_str().to_string().to_uppercase(),
-        value: scalar.value.round(),
-    };
-
-    window.emit("update-card", card).unwrap();
+    window
+        .emit("update-card", Card::from_scalar(name, scalar))
+        .unwrap();
 }
 
 pub fn critical_frequency_calls(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
@@ -599,4 +615,47 @@ pub fn once_calls(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
                 "Engine Oil Life" => engine_oil_life,
         );
     });
+}
+
+#[cfg(test)]
+mod card_publication_tests {
+    use super::*;
+
+    #[test]
+    fn published_measurements_preserve_fractional_values_and_sign() {
+        for (value, unit, expected_unit) in [
+            (0.1, Unit::Volts, "V"),
+            (0.9, Unit::Volts, "V"),
+            (0.95, Unit::Ratio, ""),
+            (1.05, Unit::Ratio, ""),
+            (0.02, Unit::GramsPerSecond, "G/S"),
+            (-0.125, Unit::Milliampere, "MA"),
+            (1726.25, Unit::RPM, "RPM"),
+        ] {
+            let card = Card::from_scalar("synthetic", Scalar::new(value, unit, None));
+            let event = serde_json::to_value(card).unwrap();
+            assert_eq!(event["name"], "synthetic");
+            assert_eq!(event["unit"], expected_unit);
+            assert!((event["value"].as_f64().unwrap() - f64::from(value)).abs() < 0.000001);
+        }
+    }
+
+    #[test]
+    fn genuine_zero_is_distinct_from_unavailable_or_nonfinite() {
+        let zero = Card::from_scalar("synthetic", Scalar::new(0.0, Unit::Volts, None));
+        let event = serde_json::to_value(zero).unwrap();
+        assert_eq!(event["unit"], "V");
+        assert_eq!(event["value"].as_f64(), Some(0.0));
+
+        for invalid in [
+            Scalar::no_data(),
+            Scalar::new(f32::NAN, Unit::Volts, None),
+            Scalar::new(f32::INFINITY, Unit::Volts, None),
+            Scalar::new(f32::NEG_INFINITY, Unit::Volts, None),
+        ] {
+            let event = serde_json::to_value(Card::from_scalar("synthetic", invalid)).unwrap();
+            assert_eq!(event["unit"], "NO DATA");
+            assert_eq!(event["value"].as_f64(), Some(0.0));
+        }
+    }
 }

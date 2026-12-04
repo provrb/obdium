@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that the Linux Slint preview exposes its initial AT-SPI tree."""
+"""Check the Linux Slint preview's AT-SPI tree and keyboard flow."""
 
 from __future__ import annotations
 
@@ -24,10 +24,8 @@ END_DEMO_NAME = "End synthetic demo"
 READ_SAMPLE_NAME = "Read synthetic sample again"
 ACTIVE_DEMO_NAME = "SYNTHETIC DEMO — no vehicle connected"
 PRIVATE_ATSPI_BUS_ENV = "OBDIUM_PRIVATE_ATSPI_BUS"
-WINDOW_ID_PATTERN = re.compile(
-    r'^\s+(0x[0-9a-fA-F]+) "OBDium \| Slint preview":',
-    re.MULTILINE,
-)
+WINDOW_TITLE = "OBDium | Slint preview"
+INTERACTION_TIMEOUT_SECONDS = 8
 REQUIRED_TEXT_NAMES = {
     "OBDium",
     "Engine speed",
@@ -118,6 +116,7 @@ def wait_for_button(
     enabled: bool | None = None,
 ) -> object:
     while time.monotonic() < deadline:
+        application.clear_cache()
         matches = [
             node
             for current, node in named_nodes(application)
@@ -226,11 +225,71 @@ def wait_for_window(process: subprocess.Popen[bytes], deadline: float) -> str:
             raise RuntimeError("X11 window query timed out") from error
         if result.returncode != 0:
             raise RuntimeError(f"X11 window query failed: {result.stderr.strip()}")
-        match = WINDOW_ID_PATTERN.search(result.stdout)
-        if match is not None:
-            return match.group(1)
+        application.clear_cache()
+        matches = []
+        for line in result.stdout.splitlines():
+            if WINDOW_TITLE not in line:
+                continue
+            match = re.match(r"^\s*(0x[0-9a-fA-F]+)\s+\"", line)
+            if match is not None:
+                matches.append(match.group(1))
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            raise RuntimeError("multiple Slint preview windows matched the title")
         time.sleep(0.1)
     raise TimeoutError("Slint preview window did not appear")
+
+
+def run_xdotool(*arguments: str) -> None:
+    try:
+        subprocess.run(
+            ["xdotool", *arguments],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=3,
+        )
+    except (
+        FileNotFoundError,
+        subprocess.CalledProcessError,
+        subprocess.TimeoutExpired,
+    ) as error:
+        raise RuntimeError("synthetic keyboard input failed") from error
+
+
+def wait_for_button_state(
+    application: object,
+    name: str,
+    expected_state: Atspi.StateType,
+    state_description: str,
+    deadline: float,
+) -> object:
+    while time.monotonic() < deadline:
+        application.clear_cache()
+        matches = [
+            node
+            for node in accessible_tree(application)
+            if node.get_role() == Atspi.Role.PUSH_BUTTON and node.get_name() == name
+        ]
+        if len(matches) != 1:
+            raise AssertionError(
+                f"AT-SPI tree must expose one {name!r} button; found {len(matches)}"
+            )
+        if matches[0].get_state_set().contains(expected_state):
+            return matches[0]
+        time.sleep(0.05)
+    raise TimeoutError(f"{state_description} did not reach {name!r}")
+
+
+def wait_for_accessible_name(application: object, name: str, deadline: float) -> None:
+    while time.monotonic() < deadline:
+        application.clear_cache()
+        names = {node.get_name() or "" for node in accessible_tree(application)}
+        if name in names:
+            return
+        time.sleep(0.05)
+    raise TimeoutError(f"AT-SPI tree did not expose {name!r}")
 
 
 def enable_atspi_for_smoke() -> None:
@@ -314,16 +373,24 @@ def run(executable: Path) -> int:
         if sample[0].get_state_set().contains(Atspi.StateType.ENABLED):
             raise AssertionError("Read synthetic sample again must start disabled")
 
+        interaction_deadline = time.monotonic() + INTERACTION_TIMEOUT_SECONDS
         require_combo_labels(application, REQUIRED_INITIAL_COMBO_NAMES)
         require_keyboard_focusable(start[0], START_DEMO_NAME)
         focus_window(window_id)
         send_tab_key()
+        wait_for_button_state(
+            application,
+            START_DEMO_NAME,
+            Atspi.StateType.FOCUSED,
+            "keyboard focus",
+            interaction_deadline,
+        )
         send_space_key()
-        wait_for_name(application, ACTIVE_DEMO_NAME, deadline)
+        wait_for_accessible_name(application, ACTIVE_DEMO_NAME, interaction_deadline)
         end_demo = wait_for_button(
             application,
             END_DEMO_NAME,
-            deadline,
+            interaction_deadline,
             enabled=True,
         )
         require_keyboard_focusable(end_demo, END_DEMO_NAME)
@@ -331,14 +398,31 @@ def run(executable: Path) -> int:
         sample_button = wait_for_button(
             application,
             READ_SAMPLE_NAME,
-            deadline,
+            interaction_deadline,
             enabled=True,
         )
         require_keyboard_focusable(sample_button, READ_SAMPLE_NAME)
+        send_tab_key()
+        focused_sample = wait_for_button_state(
+            application,
+            READ_SAMPLE_NAME,
+            Atspi.StateType.FOCUSED,
+            "keyboard focus",
+            interaction_deadline,
+        )
+        if not focused_sample.get_state_set().contains(Atspi.StateType.ENABLED):
+            raise AssertionError("focused synthetic sample button is not enabled")
+        run_xdotool("key", "--clearmodifiers", "Return")
+        wait_for_accessible_name(
+            application,
+            "1726 rpm (synthetic)",
+            interaction_deadline,
+        )
 
         print(
-            "AT-SPI smoke passed: labelled controls, keyboard-focusable buttons, "
-            "and synthetic Space activation"
+            "AT-SPI smoke passed: labelled controls, keyboard focus, "
+            "and Space/Enter activation "
+            f"({len(named)} accessible nodes)"
         )
         return 0
     finally:
