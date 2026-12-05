@@ -38,7 +38,9 @@ fn render_session(ui: &PreviewWindow, state: &PreviewSession) {
     ui.set_rpm_text(state.rpm_text().into());
     let identity = state
         .observed_rpm_sequence()
-        .map_or_else(String::new, |sequence| format!("Synthetic sample #{sequence}"));
+        .map_or_else(String::new, |sequence| {
+            format!("Synthetic sample #{sequence}")
+        });
     ui.set_sample_identity(identity.into());
     let preview = if state.is_active() {
         diagnostic_view::synthetic_diagnostic_preview()
