@@ -288,7 +288,9 @@ def prepare(cache):
         and target["dependencies"]["zbus"].get("version") == "=6.6.0"
         for target in portal.get("target", {}).values()
     ), "Consolidated XDG zbus patch is absent")
-    with tempfile.TemporaryDirectory(prefix="obdium-f22-") as directory:
+    # Stage on the destination filesystem so publication never falls back to
+    # copying a partially written package across volumes.
+    with tempfile.TemporaryDirectory(prefix=".obdium-f22-", dir=vendor) as directory:
         stage = Path(directory)
         for name, (version, checksum) in PACKAGES.items():
             extract_package(cache, stage, name, version, checksum)
@@ -316,7 +318,8 @@ def prepare(cache):
         require(not temp.exists(), "Temporary manifest already exists")
         try:
             for name in PACKAGES:
-                shutil.move(str(stage / name), str(vendor / name))
+                require(not (vendor / name).exists(), f"Vendor destination appeared: {name}")
+                os.rename(stage / name, vendor / name)
                 created.append(vendor / name)
             with temp.open("x", encoding="utf-8", newline="\n") as stream:
                 stream.write(updated)
@@ -344,10 +347,40 @@ def verify_lock():
         require(len(entries) == 1 and entries[0]["version"] == version
                 and "source" not in entries[0],
                 f"Vendor override not uniquely resolved: {name}")
-    require("accessibility" in read_toml(PREVIEW / "Cargo.toml")["dependencies"]["slint"]["features"],
+    manifest = read_toml(PREVIEW / "Cargo.toml")
+    require("accessibility" in manifest["dependencies"]["slint"]["features"],
             "Accessibility disabled")
-    require("accesskit_unix" in index and "atspi-proxies" in index,
-            "Linux accessibility graph missing")
+    overrides = manifest.get("patch", {}).get("crates-io", {})
+    for name in PACKAGES:
+        require(overrides.get(name, {}).get("path") == f"vendor/{name}",
+                f"Missing vendor override: {name}")
+    # A list of correctly named packages is not enough: verify the actual
+    # dependency edges from Slint to its calendar and Linux accessibility.
+    edges = {
+        "obdium-slint-preview": {"slint"},
+        "slint": {"i-slint-core", "i-slint-backend-selector"},
+        "i-slint-core": {"jiff"},
+        "i-slint-backend-selector": {"i-slint-backend-winit"},
+        "i-slint-backend-winit": {"zbus", "accesskit_winit"},
+        "accesskit_winit": {"accesskit_unix"},
+        "accesskit_unix": {"accesskit_atspi_common", "atspi", "zbus"},
+        "accesskit_atspi_common": {"atspi-common", "zbus"},
+        "atspi": {"atspi-common", "atspi-proxies"},
+        "atspi-common": {"zbus", "zbus-lockstep", "zbus-lockstep-macros"},
+        "atspi-proxies": {"atspi-common", "zbus"},
+        "zbus-lockstep": {"zbus", "zbus_xml"},
+        "zbus-lockstep-macros": {"zbus", "zbus_xml"},
+        "zbus_xml": {"zbus"},
+    }
+    for parent, required in edges.items():
+        entries = index.get(parent, [])
+        require(len(entries) == 1, f"Missing or ambiguous graph package: {parent}")
+        actual = {entry.split()[0] for entry in entries[0].get("dependencies", [])}
+        require(required <= actual,
+                f"Missing graph edges from {parent}: {sorted(required - actual)}")
+        for child in required:
+            require(len(index.get(child, [])) == 1,
+                    f"Missing or ambiguous graph dependency: {child}")
     print("Target lock graph verified; this is NOT a RustSec audit or build.")
 
 
