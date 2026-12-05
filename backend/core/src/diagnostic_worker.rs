@@ -50,6 +50,7 @@ struct RequestEnvelope {
 #[derive(Clone, Copy)]
 struct Pending {
     sequence: u64,
+    submitted: Instant,
     deadline: Instant,
 }
 
@@ -172,7 +173,8 @@ impl DiagnosticWorker {
         let Some(commands) = self.commands.as_ref() else {
             return Err(SubmitError::Unavailable);
         };
-        let deadline = Instant::now()
+        let submitted = Instant::now();
+        let deadline = submitted
             .checked_add(request.budget())
             .ok_or(SubmitError::Exhausted)?;
         match commands.try_send(RequestEnvelope {
@@ -182,7 +184,11 @@ impl DiagnosticWorker {
         }) {
             Ok(()) => {
                 self.sequence = sequence;
-                self.pending = Some(Pending { sequence, deadline });
+                self.pending = Some(Pending {
+                    sequence,
+                    submitted,
+                    deadline,
+                });
                 Ok(sequence)
             }
             Err(TrySendError::Full(_)) => Err(SubmitError::Busy),
@@ -231,6 +237,7 @@ impl DiagnosticWorker {
             Ok(completion)
                 if self.pending.is_some_and(|pending| {
                     pending.sequence == completion.sequence
+                        && pending.submitted <= completion.started
                         && completion.started <= completion.finished
                         && completion.finished <= received
                 }) =>
@@ -442,6 +449,7 @@ mod tests {
             sequence: 1,
             pending: Some(Pending {
                 sequence: 1,
+                submitted: started,
                 deadline,
             }),
             unavailable: false,
@@ -488,6 +496,7 @@ mod tests {
                 sequence: 1,
                 pending: Some(Pending {
                     sequence: 1,
+                    submitted: started,
                     deadline,
                 }),
                 unavailable: false,
@@ -518,6 +527,55 @@ mod tests {
                         Err(SubmitError::Unavailable)
                     );
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn completion_cannot_predate_submission_even_with_matching_sequence() {
+        let submitted = Instant::now();
+        let earlier = submitted.checked_sub(Duration::from_millis(1)).unwrap();
+        let received = submitted + Duration::from_millis(2);
+        let deadline = submitted + Duration::from_secs(5);
+
+        for (started, accepted) in [(earlier, false), (submitted, true)] {
+            let (commands, _requests) = mpsc::sync_channel(1);
+            let (replies, completions) = mpsc::sync_channel(1);
+            let mut worker = DiagnosticWorker {
+                commands: Some(commands),
+                stopping: Arc::new(AtomicBool::new(false)),
+                thread: None,
+                shutdown_panicked: false,
+                completions,
+                sequence: 1,
+                pending: Some(Pending {
+                    sequence: 1,
+                    submitted,
+                    deadline,
+                }),
+                unavailable: false,
+            };
+            replies
+                .send(DiagnosticCompletion {
+                    sequence: 1,
+                    started,
+                    finished: submitted,
+                    result: DiagnosticResult::Disconnected,
+                })
+                .unwrap();
+
+            let result = worker.poll_with_clock(|| received);
+            if accepted {
+                assert!(result.unwrap().is_some());
+                assert!(worker.pending.is_none());
+                assert!(!worker.stopping.load(Ordering::Acquire));
+            } else {
+                assert!(matches!(result, Err(SubmitError::Unavailable)));
+                assert!(worker.stopping.load(Ordering::Acquire));
+                assert_eq!(
+                    worker.submit(DiagnosticRequest::Probe),
+                    Err(SubmitError::Unavailable)
+                );
             }
         }
     }
@@ -741,6 +799,7 @@ mod tests {
             sequence: 1,
             pending: Some(Pending {
                 sequence: 1,
+                submitted: Instant::now(),
                 deadline: Instant::now() + Duration::from_secs(5),
             }),
             unavailable: false,
