@@ -1,0 +1,14 @@
+# AccessKit Linux migration — consolidated source patch (05/12)
+Supersedes earlier AccessKit candidate 36d85ce8 (not the AT-SPI or XDG candidates). Uncompiled patch against exact upstream AccessKit/accesskit tag accesskit_unix-v0.24.1. Includes accesskit_atspi_common 0.21.1; preserve original Apache-2.0 OR MIT notices, verified registry archive and provenance. Apply git apply --check against exact upstream source. Original blobs:
+- adapters/unix/Cargo.toml a599a9f5bd37aa9d87ee7710a2378dfe198c2675
+- adapters/atspi-common/Cargo.toml 30ca5550ac69642735b95df2c6a68157cdcbca3b
+- adapters/unix/src/atspi/bus.rs 2181ee6e6c7949fd515b3b5f472297ac54dbc235
+- adapters/unix/src/context.rs 470d3ec97785b4c0e40b73c196c84596b6f5200f
+- adapters/unix/src/atspi/object_address.rs 8acd0ec5db1ba4f27584bb69bd3e3ff587c9b933
+- adapters/atspi-common/src/rect.rs 7705dec924dbe9f7a5121c5224febb128cef4daa
+- adapters/unix/src/lib.rs d7c558c57c600346d78cc5d09171ef84d8268a8c
+- adapters/unix/src/atspi/object_id.rs e65ceda74536ce5e653e9dc30a29dff1e2590c07
+- adapters/atspi-common/src/action.rs bbdfdf70c9119be40685f22f172748ad66f38a71
+Consolidates previous bus/connection runtime, Option return from ObjectServer::at, Variant/OwnedVariant and Rect byte test. Adds manifest changes for zbus 6.6.0 service+proxy+object-manager; public async-io/tokio names retained; removed old private executor dependencies after module removed (executor.rs is no longer compiled; delete unused file only in final vendor diff with provenance). Adds object ID and Action signature tests. Ensures all adapters deactivated when the event loop returns an error as well as a normal stream closure. Does not implement reconnection after the global OnceLock sender closes. No claim that all runtime combinations compile. zbus 6 runtime API supports default-rt and tokio; must verify when both enabled via dependency unification and real Linux app. Current active OBDium Linux configuration uses async-io. Keep non-AT-SPI platform dependencies unchanged.
+Inspected accessible, action, application, cache, component, document, editable_text, hyperlink, image, selection, text, value for old type paths and builder/executor API; no additional direct zvariant imports found there. ObjectId and atspi-common Action imports fixed. This is source-level coverage only, not a compilation proof; verify macro-generated service ABI/property signatures, error handling, correct root registration on duplicate, closed connection and restart, screen reader and focus.
+Normalized registry manifests must be adapted separately (workspace fields/path deps differ); verify atspi-common/proxies migrated concurrently, upstream Lockstep 0.8.0 and XML 6.1.0 from c07fa552. Avoid dual-major zbus or obsolete zvariant. Exact zbus 6.6.0 API source verified. No local compiler, lock resolution, audit or archive byte verification. No active branch advance. Three regression tests in consolidated patch (two additional relative to 36d85ce8).

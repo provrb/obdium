@@ -309,8 +309,8 @@ version = "0.7"
 optional = true
 
 [target.'cfg(not(any(target_family = "windows", target_vendor = "apple", target_arch = "wasm32", target_os = "android")))'.dependencies.zbus]
-version = "5.14.0"
-features = ["async-io"]
+version = "=6.6.0"
+features = ["default-rt", "proxy"]
 default-features = false
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies.accesskit]

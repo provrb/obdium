@@ -1,0 +1,515 @@
+diff --git a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -12,13 +12,13 @@
+   "Tait Hoyem <tait@tait.tech>",
+ ]
+ description = "AT-SPI2 protocol implementation in Rust"
+-rust-version = "1.77.2"
++rust-version = "1.89.0"
+ 
+ [workspace.dependencies]
+ enumflags2 = "0.7.9"
+ tracing    = "0.1.40"
+ # we don't want the default features, because this will generate the blocking proxiesc which doubles compile time for both `zbus` and `atspi-proxies`.
+-zbus = { version = "5.5", default-features = false, features = ["async-io"] }
++zbus = { version = "=6.6.0", default-features = false }
+ 
+ [profile.bench]
+ codegen-units = 1
+diff --git a/atspi-common/Cargo.toml b/atspi-common/Cargo.toml
+--- a/atspi-common/Cargo.toml
++++ b/atspi-common/Cargo.toml
+@@ -14,7 +14,7 @@
+ # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+ 
+ [features]
+-zbus     = ["dep:zbus"]
++zbus     = ["zbus/core"]
+ default  = ["wrappers", "zbus"]
+ wrappers = []
+ 
+@@ -22,11 +22,9 @@
+ enumflags2           = "0.7.9"
+ serde                = "1.0.200"
+ static_assertions    = "1.1.0"
+-zbus                 = { workspace = true, optional = true }
+-zbus-lockstep        = { version = "0.5.1" }
+-zbus-lockstep-macros = { version = "0.5.1" }
+-zbus_names           = "4.1.1"
+-zvariant             = { version = "5.2", default-features = false }
++zbus                 = { workspace = true }
++zbus-lockstep        = "=0.8.0"
++zbus-lockstep-macros = "=0.8.0"
+ 
+ [dev-dependencies]
+ assert_matches    = "1.5.0"
+@@ -40,5 +38,5 @@
+ ] }
+ tokio-stream   = { version = "0.1.1", default-features = false, features = ["time"] }
+ tokio-test        = "0.4.2"
+-zbus_xml          = "5.0.2"
+-zbus              = { workspace = true }
++zbus_xml          = "=6.1.0"
++zbus              = { workspace = true, features = ["core", "proxy", "default-rt"] }
+diff --git a/atspi-proxies/Cargo.toml b/atspi-proxies/Cargo.toml
+--- a/atspi-proxies/Cargo.toml
++++ b/atspi-proxies/Cargo.toml
+@@ -23,7 +23,7 @@
+ [dependencies]
+ atspi-common = { path = "../atspi-common", version = "0.13.0" }
+ serde        = { version = "^1.0.200", default-features = false, features = ["derive"] }
+-zbus         = { workspace = true }
++zbus         = { workspace = true, features = ["proxy", "default-rt"] }
+ 
+ [dev-dependencies]
+ atspi-common = { path = "../atspi-common", version = "0.13.0" }
+diff --git a/atspi-common/src/lib.rs b/atspi-common/src/lib.rs
+--- a/atspi-common/src/lib.rs
++++ b/atspi-common/src/lib.rs
+@@ -43,7 +43,7 @@
+ pub use relation_type::RelationType;
+ 
+ use serde::{Deserialize, Serialize};
+-use zvariant::Type;
++use zbus::Type;
+ 
+ pub type Result<T> = std::result::Result<T, AtspiError>;
+ 
+@@ -207,7 +207,7 @@
+ 	use zbus_lockstep::{
+ 		method_args_signature, method_return_signature, signal_body_type_signature,
+ 	};
+-	use zvariant::Signature;
++	use zbus::Signature;
+ 
+ 	#[test]
+ 	fn convert_i32_to_live() {
+@@ -276,3 +276,37 @@
+ 		assert_eq!(*<TextSelection as Type>::SIGNATURE, selection_signature);
+ 	}
+ }
++
++#[cfg(test)]
++mod zbus6_migration_tests {
++    use zbus::{Signature, Type};
++
++    #[test]
++    fn lockstep_xml_checks_valid_wrong_and_missing_signatures() {
++        let xml = br#"<node><interface name="org.example.Atspi"><signal name="Changed"><arg type="u"/></signal></interface></node>"#;
++        let signature = zbus_lockstep::get_signal_body_type(
++            &xml[..], "org.example.Atspi", "Changed", None,
++        ).unwrap();
++        assert_eq!(&signature, <u32 as Type>::SIGNATURE);
++        assert_ne!(&signature, <String as Type>::SIGNATURE);
++        assert_eq!(signature, Signature::U32);
++        assert!(zbus_lockstep::get_signal_body_type(
++            &xml[..], "org.example.Atspi", "Missing", None,
++        ).is_err());
++        assert!(zbus_lockstep::get_signal_body_type(
++            &b"<node><interface"[..], "org.example.Atspi", "Changed", None,
++        ).is_err());
++    }
++
++    #[cfg(feature = "zbus")]
++    #[test]
++    fn builder_rejects_malformed_names_at_build() {
++        assert!(zbus::Message::signal("not-an-object-path", "org.example.Atspi", "Changed")
++            .build(&0_u32).is_err());
++        assert!(zbus::Message::signal("/", "org.example.Atspi", "Changed")
++            .sender("not-a-unique-name").build(&0_u32).is_err());
++        let message = zbus::Message::signal("/", "org.example.Atspi", "Changed")
++            .sender(":1.23").build(&0_u32).unwrap();
++        assert_eq!(message.body().signature(), <u32 as Type>::SIGNATURE);
++    }
++}
+diff --git a/atspi-common/src/events/cache.rs b/atspi-common/src/events/cache.rs
+--- a/atspi-common/src/events/cache.rs
++++ b/atspi-common/src/events/cache.rs
+@@ -46,7 +46,7 @@
+ 	type Body<'msg> = LegacyCacheItem;
+ 
+ 	fn from_message_unchecked_parts(item: ObjectRef, body: DbusBody) -> Result<Self, AtspiError> {
+-		Ok(Self { item: item.into(), node_added: body.deserialize_unchecked::<Self::Body<'_>>()? })
++		Ok(Self { item: item.into(), node_added: body.deserialize_ignore_signature::<Self::Body<'_>>()? })
+ 	}
+ 
+ 	fn from_message_unchecked(msg: &zbus::Message, header: &Header) -> Result<Self, AtspiError> {
+@@ -87,7 +87,7 @@
+ 	type Body<'msg> = CacheItem;
+ 
+ 	fn from_message_unchecked_parts(item: ObjectRef, body: DbusBody) -> Result<Self, AtspiError> {
+-		Ok(Self { item: item.into(), node_added: body.deserialize_unchecked::<Self::Body<'_>>()? })
++		Ok(Self { item: item.into(), node_added: body.deserialize_ignore_signature::<Self::Body<'_>>()? })
+ 	}
+ 
+ 	fn from_message_unchecked(msg: &zbus::Message, header: &Header) -> Result<Self, AtspiError> {
+@@ -135,7 +135,7 @@
+ 	fn from_message_unchecked_parts(item: ObjectRef, body: DbusBody) -> Result<Self, AtspiError> {
+ 		Ok(Self {
+ 			item: item.into(),
+-			node_removed: body.deserialize_unchecked::<Self::Body<'_>>()?,
++			node_removed: body.deserialize_ignore_signature::<Self::Body<'_>>()?,
+ 		})
+ 	}
+ 
+diff --git a/atspi-common/src/events/event_wrappers.rs b/atspi-common/src/events/event_wrappers.rs
+--- a/atspi-common/src/events/event_wrappers.rs
++++ b/atspi-common/src/events/event_wrappers.rs
+@@ -45,10 +45,10 @@
+ use serde::{Deserialize, Serialize};
+ #[cfg(feature = "zbus")]
+ use zbus::message::Header;
+-use zbus_names::UniqueName;
+-use zvariant::ObjectPath;
++use zbus::names::UniqueName;
++use zbus::ObjectPath;
+ #[cfg(feature = "zbus")]
+-use zvariant::Type;
++use zbus::Type;
+ 
+ impl_from_user_facing_event_for_interface_event_enum!(
+ 	EventListenerRegisteredEvent,
+diff --git a/atspi-common/src/events/keyboard.rs b/atspi-common/src/events/keyboard.rs
+--- a/atspi-common/src/events/keyboard.rs
++++ b/atspi-common/src/events/keyboard.rs
+@@ -35,7 +35,7 @@
+ 	type Body<'msg> = EventBody<'msg>;
+ 
+ 	fn from_message_unchecked_parts(item: ObjectRef, body: DbusBody) -> Result<Self, AtspiError> {
+-		let body = body.deserialize_unchecked::<Self::Body<'_>>()?;
++		let body = body.deserialize_ignore_signature::<Self::Body<'_>>()?;
+ 		Ok(Self {
+ 			item: item.into(),
+ 			previous_modifiers: body.detail1(),
+diff --git a/atspi-common/src/events/mouse.rs b/atspi-common/src/events/mouse.rs
+--- a/atspi-common/src/events/mouse.rs
++++ b/atspi-common/src/events/mouse.rs
+@@ -71,7 +71,7 @@
+ 	type Body<'a> = EventBody<'a>;
+ 
+ 	fn from_message_unchecked_parts(item: ObjectRef, body: DbusBody) -> Result<Self, AtspiError> {
+-		let body = body.deserialize_unchecked::<Self::Body<'_>>()?;
++		let body = body.deserialize_ignore_signature::<Self::Body<'_>>()?;
+ 		Ok(Self { item: item.into(), x: body.detail1(), y: body.detail2() })
+ 	}
+ 	fn from_message_unchecked(msg: &zbus::Message, header: &Header) -> Result<Self, AtspiError> {
+@@ -89,7 +89,7 @@
+ 	type Body<'a> = EventBody<'a>;
+ 
+ 	fn from_message_unchecked_parts(item: ObjectRef, body: DbusBody) -> Result<Self, AtspiError> {
+-		let body = body.deserialize_unchecked::<Self::Body<'_>>()?;
++		let body = body.deserialize_ignore_signature::<Self::Body<'_>>()?;
+ 		Ok(Self { item: item.into(), x: body.detail1(), y: body.detail2() })
+ 	}
+ 
+@@ -109,7 +109,7 @@
+ 	type Body<'a> = EventBody<'a>;
+ 
+ 	fn from_message_unchecked_parts(item: ObjectRef, body: DbusBody) -> Result<Self, AtspiError> {
+-		let mut body = body.deserialize_unchecked::<Self::Body<'_>>()?;
++		let mut body = body.deserialize_ignore_signature::<Self::Body<'_>>()?;
+ 		Ok(Self {
+ 			item: item.into(),
+ 			detail: body.take_kind(),
+diff --git a/atspi-common/src/events/object.rs b/atspi-common/src/events/object.rs
+--- a/atspi-common/src/events/object.rs
++++ b/atspi-common/src/events/object.rs
+@@ -19,7 +19,7 @@
+ use std::hash::Hash;
+ #[cfg(feature = "zbus")]
+ use zbus::message::{Body as DbusBody, Header};
+-use zvariant::{OwnedValue, Value};
++use zbus::{OwnedVariant, Variant};
+ 
+ const ACCESSIBLE_NAME_PROPERTY_NAME: &str = "accessible-name";
+ const ACCESSIBLE_DESCRIPTION_PROPERTY_NAME: &str = "accessible-description";
+@@ -104,7 +104,7 @@
+ 	/// The attached help text of the item.
+ 	HelpText(String),
+ 	/// Any other attribute not explicitly laid out above.
+-	Other((String, OwnedValue)),
++	Other((String, OwnedVariant)),
+ }
+ 
+ impl Clone for Property {
+@@ -216,27 +216,27 @@
+ 	}
+ }
+ 
+-impl From<Property> for OwnedValue {
++impl From<Property> for OwnedVariant {
+ 	fn from(property: Property) -> Self {
+ 		let value = match property {
+-			Property::Name(name) => Value::from(name),
+-			Property::Description(description) => Value::from(description),
+-			Property::Role(role) => Value::from(role as u32),
+-			Property::Parent(parent) => Value::from(parent),
+-			Property::TableCaption(table_caption) => Value::from(table_caption),
++			Property::Name(name) => Variant::from(name),
++			Property::Description(description) => Variant::from(description),
++			Property::Role(role) => Variant::from(role as u32),
++			Property::Parent(parent) => Variant::from(parent),
++			Property::TableCaption(table_caption) => Variant::from(table_caption),
+ 			Property::TableColumnDescription(table_column_description) => {
+-				Value::from(table_column_description)
++				Variant::from(table_column_description)
+ 			}
+-			Property::TableColumnHeader(table_column_header) => Value::from(table_column_header),
++			Property::TableColumnHeader(table_column_header) => Variant::from(table_column_header),
+ 			Property::TableRowDescription(table_row_description) => {
+-				Value::from(table_row_description)
++				Variant::from(table_row_description)
+ 			}
+-			Property::TableRowHeader(table_row_header) => Value::from(table_row_header),
+-			Property::TableSummary(table_summary) => Value::from(table_summary),
+-			Property::HelpText(help_text) => Value::from(help_text),
++			Property::TableRowHeader(table_row_header) => Variant::from(table_row_header),
++			Property::TableSummary(table_summary) => Variant::from(table_summary),
++			Property::HelpText(help_text) => Variant::from(help_text),
+ 			Property::Other((_, value)) => value.into(),
+ 		};
+-		value.try_into().expect("Should succeed as there are no borrowed file descriptors involved that could, potentially, exceed the open file limit when converted to OwnedValue")
++		value.try_into().expect("Should succeed as there are no borrowed file descriptors involved that could, potentially, exceed the open file limit when converted to OwnedVariant")
+ 	}
+ }
+ 
+@@ -608,7 +608,7 @@
+ 	type Body<'b> = EventBody<'b>;
+ 
+ 	fn from_message_unchecked_parts(item: ObjectRef, body: DbusBody) -> Result<Self, AtspiError> {
+-		let mut body = body.deserialize_unchecked::<Self::Body<'_>>()?;
++		let mut body = body.deserialize_ignore_signature::<Self::Body<'_>>()?;
+ 		let property: String = body.take_kind();
+ 		let value: Property = body.try_into()?;
+ 		Ok(Self { item: item.into(), property, value })
+@@ -655,7 +655,7 @@
+ 	type Body<'a> = EventBody<'a>;
+ 
+ 	fn from_message_unchecked_parts(item: ObjectRef, body: DbusBody) -> Result<Self, AtspiError> {
+-		let body: Self::Body<'_> = body.deserialize_unchecked()?;
++		let body: Self::Body<'_> = body.deserialize_ignore_signature()?;
+ 		Ok(Self { item: item.into(), state: body.kind().into(), enabled: body.detail1() > 0 })
+ 	}
+ 
+@@ -684,7 +684,7 @@
+ 	type Body<'a> = EventBody<'a>;
+ 
+ 	fn from_message_unchecked_parts(item: ObjectRef, body: DbusBody) -> Result<Self, AtspiError> {
+-		let mut body = body.deserialize_unchecked::<Self::Body<'_>>()?;
++		let mut body = body.deserialize_ignore_signature::<Self::Body<'_>>()?;
+ 		Ok(Self {
+ 			item: item.into(),
+ 			operation: body.kind().parse()?,
+@@ -741,7 +741,7 @@
+ 	type Body<'a> = EventBody<'a>;
+ 
+ 	fn from_message_unchecked_parts(item: ObjectRef, body: DbusBody) -> Result<Self, AtspiError> {
+-		let mut body = body.deserialize_unchecked::<Self::Body<'_>>()?;
++		let mut body = body.deserialize_ignore_signature::<Self::Body<'_>>()?;
+ 		Ok(Self { item: item.into(), descendant: body.take_any_data().try_into()? })
+ 	}
+ 
+@@ -769,7 +769,7 @@
+ 	type Body<'a> = EventBody<'a>;
+ 
+ 	fn from_message_unchecked_parts(item: ObjectRef, body: DbusBody) -> Result<Self, AtspiError> {
+-		let mut body = body.deserialize_unchecked::<Self::Body<'_>>()?;
++		let mut body = body.deserialize_ignore_signature::<Self::Body<'_>>()?;
+ 		Ok(Self {
+ 			item: item.into(),
+ 			text: body
+@@ -876,7 +876,7 @@
+ 	type Body<'a> = EventBody<'a>;
+ 
+ 	fn from_message_unchecked_parts(item: ObjectRef, body: DbusBody) -> Result<Self, AtspiError> {
+-		let mut body = body.deserialize_unchecked::<Self::Body<'_>>()?;
++		let mut body = body.deserialize_ignore_signature::<Self::Body<'_>>()?;
+ 		Ok(Self {
+ 			item: item.into(),
+ 			operation: body.kind().parse()?,
+@@ -918,7 +918,7 @@
+ 	type Body<'a> = EventBody<'a>;
+ 
+ 	fn from_message_unchecked_parts(item: ObjectRef, body: DbusBody) -> Result<Self, AtspiError> {
+-		let body = body.deserialize_unchecked::<Self::Body<'_>>()?;
++		let body = body.deserialize_ignore_signature::<Self::Body<'_>>()?;
+ 		Ok(Self { item: item.into(), position: body.detail1() })
+ 	}
+ 
+@@ -1014,12 +1014,12 @@
+ 			kind: event.operation.to_string(),
+ 			detail1: event.index_in_parent,
+ 
+-			// `OwnedValue` is constructed from the `crate::ObjectRef`
+-			// Only way to fail is to convert a `Fd` into an `OwnedValue`.
++			// `OwnedVariant` is constructed from the `crate::ObjectRef`
++			// Only way to fail is to convert a `Fd` into an `OwnedVariant`.
+ 			// Therefore, this is safe.
+-			any_data: Value::from(event.child)
++			any_data: Variant::from(event.child)
+ 				.try_into()
+-				.expect("Failed to convert child to OwnedValue"),
++				.expect("Failed to convert child to OwnedVariant"),
+ 			..Default::default()
+ 		}
+ 	}
+@@ -1031,12 +1031,12 @@
+ 			kind: event.operation.to_string(),
+ 			detail1: event.index_in_parent,
+ 			detail2: i32::default(),
+-			// `OwnedValue` is constructed from the `crate::ObjectRef`
+-			// Only path to fail is to convert a `Fd` into an `OwnedValue`.
++			// `OwnedVariant` is constructed from the `crate::ObjectRef`
++			// Only path to fail is to convert a `Fd` into an `OwnedVariant`.
+ 			// Therefore, this is safe.
+-			any_data: Value::from(event.child.clone())
++			any_data: Variant::from(event.child.clone())
+ 				.try_into()
+-				.expect("ObjectRef should convert to OwnedValue without error"),
++				.expect("ObjectRef should convert to OwnedVariant without error"),
+ 			properties: super::event_body::Properties,
+ 		}
+ 	}
+@@ -1073,12 +1073,12 @@
+ impl From<ActiveDescendantChangedEvent> for EventBodyOwned {
+ 	fn from(event: ActiveDescendantChangedEvent) -> Self {
+ 		EventBodyOwned {
+-			// `OwnedValue` is constructed from the `crate::ObjectRef`
+-			// Only way to fail is to convert a Fd into an `OwnedValue`.
++			// `OwnedVariant` is constructed from the `crate::ObjectRef`
++			// Only way to fail is to convert a Fd into an `OwnedVariant`.
+ 			// Therefore, this is safe.
+-			any_data: Value::from(event.descendant)
++			any_data: Variant::from(event.descendant)
+ 				.try_to_owned()
+-				.expect("Failed to convert descendant to OwnedValue"),
++				.expect("Failed to convert descendant to OwnedVariant"),
+ 			..Default::default()
+ 		}
+ 	}
+@@ -1092,11 +1092,11 @@
+ 	fn from(event: AnnouncementEvent) -> Self {
+ 		EventBodyOwned {
+ 			detail1: event.live as i32,
+-			// `OwnedValue` is constructed from `String`
++			// `OwnedVariant` is constructed from `String`
+ 			// Therefore, this is safe.
+-			any_data: Value::from(event.text)
++			any_data: Variant::from(event.text)
+ 				.try_to_owned()
+-				.expect("Failed to convert text to OwnedValue"),
++				.expect("Failed to convert text to OwnedVariant"),
+ 			..Default::default()
+ 		}
+ 	}
+@@ -1171,11 +1171,11 @@
+ 			kind: event.operation.to_string(),
+ 			detail1: event.start_pos,
+ 			detail2: event.length,
+-			// `OwnedValue` is constructed from a `String`
++			// `OwnedVariant` is constructed from a `String`
+ 			// Therefore, this is safe.
+-			any_data: Value::from(event.text)
++			any_data: Variant::from(event.text)
+ 				.try_to_owned()
+-				.expect("Failed to convert child to OwnedValue"),
++				.expect("Failed to convert child to OwnedVariant"),
+ 			..Default::default()
+ 		}
+ 	}
+diff --git a/atspi-common/src/events/registry.rs b/atspi-common/src/events/registry.rs
+--- a/atspi-common/src/events/registry.rs
++++ b/atspi-common/src/events/registry.rs
+@@ -9,8 +9,8 @@
+ #[cfg(feature = "zbus")]
+ use zbus::message::{Body as DbusBody, Header};
+ use zbus_lockstep_macros::validate;
+-use zbus_names::{OwnedUniqueName, UniqueName};
+-use zvariant::Type;
++use zbus::names::{OwnedUniqueName, UniqueName};
++use zbus::Type;
+ 
+ use crate::{
+ 	events::{DBusInterface, DBusMatchRule, DBusMember, RegistryEventString},
+@@ -47,7 +47,7 @@
+ 	type Body<'a> = EventListeners;
+ 
+ 	fn from_message_unchecked_parts(item: ObjectRef, body: DbusBody) -> Result<Self, AtspiError> {
+-		let deregistered_event = body.deserialize_unchecked::<Self::Body<'_>>()?;
++		let deregistered_event = body.deserialize_ignore_signature::<Self::Body<'_>>()?;
+ 		Ok(Self { item: item.into(), deregistered_event })
+ 	}
+ 
+@@ -87,7 +87,7 @@
+ 		item: ObjectRef,
+ 		registered_event: DbusBody,
+ 	) -> Result<Self, AtspiError> {
+-		let registered_event = registered_event.deserialize_unchecked()?;
++		let registered_event = registered_event.deserialize_ignore_signature()?;
+ 		Ok(Self { item: item.into(), registered_event })
+ 	}
+ 
+@@ -124,7 +124,7 @@
+ #[derive(Debug, Clone, Serialize, Deserialize, Type, PartialEq, Eq, Hash)]
+ pub struct EventListeners {
+ 	pub bus_name: OwnedUniqueName,
+-	// TODO: `path` should be a `zvariant::ObjectPath` but that requires changing the signature with an attribute
++	// TODO: `path` should be a `zbus::ObjectPath` but that requires changing the signature with an attribute
+ 	// and `Serialize`/`Deserialize` impls.
+ 	pub path: String,
+ }
+@@ -206,7 +206,7 @@
+ 			item: ObjectRef<'_>,
+ 			body: DbusBody,
+ 		) -> Result<Self, AtspiError> {
+-			let socket = body.deserialize_unchecked::<Self::Body<'_>>()?;
++			let socket = body.deserialize_ignore_signature::<Self::Body<'_>>()?;
+ 			Ok(Self { item: item.into(), socket: socket.into() })
+ 		}
+ 
+diff --git a/atspi-common/src/events/window.rs b/atspi-common/src/events/window.rs
+--- a/atspi-common/src/events/window.rs
++++ b/atspi-common/src/events/window.rs
+@@ -187,7 +187,7 @@
+ 	type Body<'a> = EventBody<'a>;
+ 
+ 	fn from_message_unchecked_parts(item: ObjectRef, body: DbusBody) -> Result<Self, AtspiError> {
+-		let mut body = body.deserialize_unchecked::<Self::Body<'_>>()?;
++		let mut body = body.deserialize_ignore_signature::<Self::Body<'_>>()?;
+ 		Ok(Self { item: item.into(), property: body.take_kind() })
+ 	}
+ 
+diff --git a/atspi-common/tests/tests.rs b/atspi-common/tests/tests.rs
+--- a/atspi-common/tests/tests.rs
++++ b/atspi-common/tests/tests.rs
+@@ -25,9 +25,7 @@
+ 		let member = "RemoveAccessible";
+ 
+ 		zbus::Message::signal(path, iface, member)
+-			.expect("Could not create signal")
+ 			.sender(&unique_bus_name.clone())
+-			.expect("Could not set sender")
+ 			.build(&remove_body)
+ 			.unwrap()
+ 	};
+@@ -83,9 +81,7 @@
+ 		let add_body = CacheItem::default();
+ 
+ 		zbus::Message::signal(path, iface, member)
+-			.expect("could not create signal")
+ 			.sender(&unique_bus_name.clone())
+-			.expect("could not set sender")
+ 			.build(&add_body)
+ 			.unwrap()
+ 	};
+@@ -145,9 +141,7 @@
+ 		let add_body = CacheItem::default();
+ 
+ 		Message::signal(path, iface, member)
+-			.expect("Could not create Builder for signal")
+ 			.sender(&unique_bus_name.clone())
+-			.expect("Could not set sender")
+ 			.build(&(add_body)) // <--- Note the unmarshalled body
+ 			.unwrap()
+ 	};

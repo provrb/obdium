@@ -68,7 +68,7 @@ struct SettingsContext<'a> {
 struct SettingDescriptor {
     namespace: &'static str,
     key: &'static str,
-    apply: fn(zbus::zvariant::OwnedValue, &SettingsContext),
+    apply: fn(zbus::OwnedVariant, &SettingsContext),
 }
 
 /// Every desktop setting Slint reacts to. Add a row here (and a small `apply_*`
@@ -106,7 +106,7 @@ fn parse_font_points(font_name: &str) -> Option<f32> {
     last.parse::<f32>().ok().filter(|p| p.is_finite() && *p > 0.0)
 }
 
-fn xdg_color_scheme_to_slint(value: zbus::zvariant::OwnedValue) -> ColorScheme {
+fn xdg_color_scheme_to_slint(value: zbus::OwnedVariant) -> ColorScheme {
     match value.downcast_ref::<u32>() {
         Ok(1) => ColorScheme::Dark,
         Ok(2) => ColorScheme::Light,
@@ -114,7 +114,7 @@ fn xdg_color_scheme_to_slint(value: zbus::zvariant::OwnedValue) -> ColorScheme {
     }
 }
 
-fn xdg_accent_color_to_slint(value: zbus::zvariant::OwnedValue) -> Option<Color> {
+fn xdg_accent_color_to_slint(value: zbus::OwnedVariant) -> Option<Color> {
     // The accent-color setting returns a (ddd) tuple of RGB doubles in [0.0, 1.0]
     let (r, g, b) = value.downcast_ref::<(f64, f64, f64)>().ok()?;
     Some(Color::from_argb_f32(1.0, r as f32, g as f32, b as f32))
@@ -122,7 +122,7 @@ fn xdg_accent_color_to_slint(value: zbus::zvariant::OwnedValue) -> Option<Color>
 
 /// Sets the color scheme on the context and pushes the matching winit theme to
 /// every mapped window so client-side decorations stay in sync.
-fn apply_color_scheme_value(value: zbus::zvariant::OwnedValue, cx: &SettingsContext) {
+fn apply_color_scheme_value(value: zbus::OwnedVariant, cx: &SettingsContext) {
     let scheme = xdg_color_scheme_to_slint(value);
     if let Some(ctx) = cx.ctx.upgrade() {
         ctx.set_color_scheme(scheme);
@@ -143,7 +143,7 @@ fn apply_color_scheme_value(value: zbus::zvariant::OwnedValue, cx: &SettingsCont
     }
 }
 
-fn apply_accent_value(value: zbus::zvariant::OwnedValue, cx: &SettingsContext) {
+fn apply_accent_value(value: zbus::OwnedVariant, cx: &SettingsContext) {
     if let Some(color) = xdg_accent_color_to_slint(value)
         && let Some(ctx) = cx.ctx.upgrade()
     {
@@ -151,7 +151,7 @@ fn apply_accent_value(value: zbus::zvariant::OwnedValue, cx: &SettingsContext) {
     }
 }
 
-fn apply_font_value(value: zbus::zvariant::OwnedValue, cx: &SettingsContext) {
+fn apply_font_value(value: zbus::OwnedVariant, cx: &SettingsContext) {
     if let Ok(name) = value.downcast_ref::<&str>()
         && let Some(points) = parse_font_points(name)
         && let Some(ctx) = cx.ctx.upgrade()
@@ -160,7 +160,7 @@ fn apply_font_value(value: zbus::zvariant::OwnedValue, cx: &SettingsContext) {
     }
 }
 
-fn apply_cursor_blink_value(value: zbus::zvariant::OwnedValue, cx: &SettingsContext) {
+fn apply_cursor_blink_value(value: zbus::OwnedVariant, cx: &SettingsContext) {
     if let Ok(enabled) = value.downcast_ref::<bool>()
         && let Some(shared) = cx.shared.upgrade()
     {
@@ -170,7 +170,7 @@ fn apply_cursor_blink_value(value: zbus::zvariant::OwnedValue, cx: &SettingsCont
 
 /// Accepts both GNOME's `i32` and KDE's string,
 /// since xdg-desktop-portal-kde returns every `kdeglobals` entry as a string.
-fn positive_millis(value: &zbus::zvariant::OwnedValue) -> Option<Duration> {
+fn positive_millis(value: &zbus::OwnedVariant) -> Option<Duration> {
     let ms = value
         .downcast_ref::<i32>()
         .ok()
@@ -178,7 +178,7 @@ fn positive_millis(value: &zbus::zvariant::OwnedValue) -> Option<Duration> {
     (ms > 0).then(|| Duration::from_millis(ms as u64))
 }
 
-fn apply_cursor_blink_time_value(value: zbus::zvariant::OwnedValue, cx: &SettingsContext) {
+fn apply_cursor_blink_time_value(value: zbus::OwnedVariant, cx: &SettingsContext) {
     if let Some(time) = positive_millis(&value)
         && let Some(shared) = cx.shared.upgrade()
     {
@@ -186,7 +186,7 @@ fn apply_cursor_blink_time_value(value: zbus::zvariant::OwnedValue, cx: &Setting
     }
 }
 
-fn apply_click_interval(value: zbus::zvariant::OwnedValue, cx: &SettingsContext) {
+fn apply_click_interval(value: zbus::OwnedVariant, cx: &SettingsContext) {
     if let Some(interval) = positive_millis(&value)
         && let Some(shared) = cx.shared.upgrade()
     {
@@ -211,16 +211,24 @@ async fn read_all_settings(settings_proxy: &zbus::Proxy<'_>, cx: &SettingsContex
 async fn read_setting(
     settings_proxy: &zbus::Proxy<'_>,
     setting: &SettingDescriptor,
-) -> zbus::Result<zbus::zvariant::OwnedValue> {
+) -> zbus::Result<zbus::OwnedVariant> {
     let args = (setting.namespace, setting.key);
-    #[cfg_attr(slint_nightly_test, allow(non_exhaustive_omitted_patterns))]
     match settings_proxy.call("ReadOne", &args).await {
-        Err(zbus::Error::MethodError(name, ..))
-            if name.as_str() == "org.freedesktop.DBus.Error.UnknownMethod" =>
-        {
-            settings_proxy.call("Read", &args).await
-        }
+        Err(error) if read_one_unavailable(&error) => settings_proxy.call("Read", &args).await,
         result => result,
+    }
+}
+
+// zbus 6 maps standard D-Bus errors to typed FDO errors. Keep the
+// method-name check for generic replies, but never retry other failures.
+fn read_one_unavailable(error: &zbus::Error) -> bool {
+    #[cfg_attr(slint_nightly_test, allow(non_exhaustive_omitted_patterns))]
+    match error {
+        zbus::Error::FDO(error) => matches!(**error, zbus::fdo::Error::UnknownMethod(_)),
+        zbus::Error::MethodError(name, ..) => {
+            name.as_str() == "org.freedesktop.DBus.Error.UnknownMethod"
+        }
+        _ => false,
     }
 }
 
@@ -246,12 +254,13 @@ async fn watch(
     }
 
     let connection = zbus::Connection::session().await?;
-    let settings_proxy: zbus::Proxy = zbus::proxy::Builder::new(&connection)
-        .interface("org.freedesktop.portal.Settings")?
-        .path("/org/freedesktop/portal/desktop")?
-        .destination("org.freedesktop.portal.Desktop")?
-        .build()
-        .await?;
+    let settings_proxy = zbus::Proxy::new(
+        &connection,
+        "org.freedesktop.portal.Desktop",
+        "/org/freedesktop/portal/desktop",
+        "org.freedesktop.portal.Settings",
+    )
+    .await?;
 
     let cx = SettingsContext { ctx: &ctx_weak, shared: shared_data_weak };
 
@@ -266,7 +275,7 @@ async fn watch(
 
     while let Some(message) = settings_stream.next().await {
         let Ok((namespace, key, value)) =
-            message.body().deserialize::<(String, String, zbus::zvariant::OwnedValue)>()
+            message.body().deserialize::<(String, String, zbus::OwnedVariant)>()
         else {
             continue;
         };
@@ -321,4 +330,22 @@ pub(crate) fn spawn(
             }
         })
         .ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fallback_only_for_unknown_method() {
+        let missing = zbus::Error::FDO(Box::new(zbus::fdo::Error::UnknownMethod(
+            "ReadOne".into(),
+        )));
+        let missing_service = zbus::Error::FDO(Box::new(zbus::fdo::Error::ServiceUnknown(
+            "portal".into(),
+        )));
+        assert!(read_one_unavailable(&missing));
+        assert!(!read_one_unavailable(&missing_service));
+        assert!(!read_one_unavailable(&zbus::Error::Address("missing bus".into())));
+    }
 }
