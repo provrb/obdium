@@ -36,6 +36,10 @@ fn render_session(ui: &PreviewWindow, state: &PreviewSession) {
     }
     ui.set_sample_available(state.can_request());
     ui.set_rpm_text(state.rpm_text().into());
+    let identity = state
+        .observed_rpm_sequence()
+        .map_or_else(String::new, |sequence| format!("Synthetic sample #{sequence}"));
+    ui.set_sample_identity(identity.into());
     let preview = if state.is_active() {
         diagnostic_view::synthetic_diagnostic_preview()
     } else {
@@ -180,6 +184,7 @@ fn smoke_idle(ui: &PreviewWindow) -> bool {
     !ui.get_demo_active()
         && !ui.get_sample_available()
         && ui.get_rpm_text().as_str() == "Unavailable"
+        && ui.get_sample_identity().is_empty()
         && ui.get_diagnostic_preview().is_empty()
         && ui.get_sensor_index() == -1
         && ui.get_sensor_detail().is_empty()
@@ -190,12 +195,14 @@ fn smoke_pending(ui: &PreviewWindow) -> bool {
     ui.get_demo_active()
         && !ui.get_sample_available()
         && ui.get_rpm_text().as_str() == "Waiting for sample"
+        && ui.get_sample_identity().is_empty()
 }
 
-fn smoke_sample(ui: &PreviewWindow) -> bool {
+fn smoke_sample(ui: &PreviewWindow, sequence: u64) -> bool {
     ui.get_demo_active()
         && ui.get_sample_available()
         && ui.get_rpm_text().as_str() == "1726 rpm (synthetic)"
+        && ui.get_sample_identity().as_str() == format!("Synthetic sample #{sequence}").as_str()
         && ui.get_diagnostic_preview().contains("CAN 7E8: 0 km/h")
         && ui
             .get_diagnostic_preview()
@@ -209,6 +216,7 @@ fn smoke_stale(ui: &PreviewWindow) -> bool {
     ui.get_demo_active()
         && ui.get_sample_available()
         && ui.get_rpm_text().as_str() == "Stale sample — request again"
+        && ui.get_sample_identity().is_empty()
 }
 
 fn report_smoke_failure(
@@ -532,7 +540,7 @@ fn start_window_smoke(
                 }
             }
             SmokePhase::FirstSample if !ui.window().is_visible() || smoke_pending(&ui) => {}
-            SmokePhase::FirstSample if smoke_sample(&ui) => {
+            SmokePhase::FirstSample if smoke_sample(&ui, 1) => {
                 if !smoke_diagnostic_details(&ui) {
                     fail_window_smoke(
                         "synthetic sensor or DTC details did not match the fixture",
@@ -568,7 +576,7 @@ fn start_window_smoke(
                 }
             }
             SmokePhase::RepeatSample if !ui.window().is_visible() || smoke_pending(&ui) => {}
-            SmokePhase::RepeatSample if smoke_sample(&ui) => {
+            SmokePhase::RepeatSample if smoke_sample(&ui, 2) => {
                 ui.invoke_request_sample();
                 if !smoke_pending(&ui) {
                     fail_window_smoke(
@@ -654,10 +662,10 @@ fn start_window_smoke(
                 }
             }
             SmokePhase::RestartSample if !ui.window().is_visible() || smoke_pending(&ui) => {}
-            SmokePhase::RestartSample if smoke_sample(&ui) => {
+            SmokePhase::RestartSample if smoke_sample(&ui, 1) => {
                 next = SmokePhase::AwaitStale;
             }
-            SmokePhase::AwaitStale if !ui.window().is_visible() || smoke_sample(&ui) => {}
+            SmokePhase::AwaitStale if !ui.window().is_visible() || smoke_sample(&ui, 1) => {}
             SmokePhase::AwaitStale if smoke_stale(&ui) => {
                 ui.invoke_toggle_demo();
                 if smoke_idle(&ui) && ui.get_demo_status().as_str() == "Demo stopped" {

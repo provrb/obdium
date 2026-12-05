@@ -10,6 +10,7 @@ export component PreviewWindow inherits Window {
     in property <bool> demo-available: false;
     in property <bool> sample-available: false;
     in property <string> rpm-text: "Unavailable";
+    in property <string> sample-identity: "";
     in property <string> core-status: "Core: not initialized";
     in property <string> demo-status: "";
     in property <string> diagnostic-preview: "";
@@ -62,6 +63,9 @@ export component PreviewWindow inherits Window {
                 text: root.rpm-text;
                 font-size: 24px;
                 wrap: word-wrap;
+            }
+            if root.sample-identity != "" : Text {
+                text: root.sample-identity;
             }
             Text {
                 visible: root.demo-active;

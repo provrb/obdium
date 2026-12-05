@@ -291,6 +291,18 @@ def wait_for_accessible_name(application: object, name: str, deadline: float) ->
     raise TimeoutError(f"AT-SPI tree did not expose {name!r}")
 
 
+def wait_for_accepted_sample(
+    application: object, sequence: int, deadline: float
+) -> None:
+    identity = f"Synthetic sample #{sequence}"
+    while time.monotonic() < deadline:
+        names = {name for name, _ in named_nodes(application)}
+        if identity in names and "1726 rpm (synthetic)" in names:
+            return
+        time.sleep(0.05)
+    raise TimeoutError(f"AT-SPI did not expose a new accepted sample: {identity}")
+
+
 def enable_atspi_for_smoke() -> None:
     if os.environ.get(PRIVATE_ATSPI_BUS_ENV) != "1":
         raise RuntimeError(
@@ -401,6 +413,9 @@ def run(executable: Path) -> int:
             enabled=True,
         )
         require_keyboard_focusable(sample_button, READ_SAMPLE_NAME)
+        wait_for_accepted_sample(application, 1, interaction_deadline)
+        if any(name == "Synthetic sample #2" for name, _ in named_nodes(application)):
+            raise AssertionError("Second sample appeared before keyboard activation")
         send_tab_key()
         focused_sample = wait_for_button_state(
             application,
@@ -412,11 +427,8 @@ def run(executable: Path) -> int:
         if not focused_sample.get_state_set().contains(Atspi.StateType.ENABLED):
             raise AssertionError("focused synthetic sample button is not enabled")
         run_xdotool("key", "--clearmodifiers", "Return")
-        wait_for_accessible_name(
-            application,
-            "1726 rpm (synthetic)",
-            interaction_deadline,
-        )
+        # The identical RPM from sample #1 is not evidence of a second read.
+        wait_for_accepted_sample(application, 2, interaction_deadline)
 
         print(
             "AT-SPI smoke passed: labelled controls, keyboard focus, "
