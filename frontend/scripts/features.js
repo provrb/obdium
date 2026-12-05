@@ -129,6 +129,20 @@ const graphSelections = new Map();
 
 export function stopGraphTracking() {
   activeTrackers.stopAll();
+  for (const graphId of graphSelections.keys()) {
+    try {
+      const graph = Chart.getChart(graphId);
+      if (!graph) continue;
+      graph.data.labels = [];
+      graph.data.datasets.forEach((dataset) => {
+        dataset.data = [];
+      });
+      graph.update();
+    } catch (error) {
+      // A broken chart must not prevent the remaining disconnect cleanup.
+      console.error("Graph cleanup failed", error);
+    }
+  }
 }
 
 export function resumeGraphTracking() {
