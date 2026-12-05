@@ -3,6 +3,7 @@ import importlib.util
 import io
 from pathlib import Path
 import tarfile
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -87,6 +88,9 @@ class MigrationTest(unittest.TestCase):
     def test_full_fixture_assembly_preserves_lock_and_original_manifests(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            # Reproduce the actual nested stage inside a Git worktree. A git
+            # apply invoked from the stage must not silently skip its paths.
+            subprocess.run(["git", "init", "--quiet", "--template=", str(root)], check=True)
             preview = root / "preview"
             vendor = preview / "vendor"
             portal = vendor / "i-slint-backend-winit"
@@ -138,6 +142,7 @@ class MigrationTest(unittest.TestCase):
                     patch.object(f22.subprocess, "check_output", side_effect=fixture_hash):
                 f22.prepare(cache)
                 self.assertEqual((preview / "Cargo.lock").read_text(), original_lock)
+                self.assertFalse(list(vendor.glob(".obdium-f22-*")))
                 for name in package_specs:
                     self.assertTrue((vendor / name / "Cargo.toml.registry").is_file())
                     self.assertTrue((vendor / name / "LICENSE").is_file())
