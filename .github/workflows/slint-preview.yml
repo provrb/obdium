@@ -104,7 +104,7 @@ jobs:
         run: |
           cargo tree --locked --prefix none --edges normal,build --format '{p}' > "$RUNNER_TEMP/slint-tree.txt"
           bash ../../scripts/tests/test-native-deps.sh
-          bash ../../scripts/check-native-deps.sh native "$RUNNER_TEMP/slint-tree.txt"
+          bash ../../scripts/check-native-deps.sh native "$RUNNER_TEMP/slint-tree.txt" Cargo.lock
           if grep -qE '^pin-utils v' "$RUNNER_TEMP/slint-tree.txt"; then
             echo 'Unmaintained pin-utils reintroduced into the Slint preview dependency graph' >&2
             exit 1
