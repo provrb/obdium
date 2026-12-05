@@ -225,7 +225,6 @@ def wait_for_window(process: subprocess.Popen[bytes], deadline: float) -> str:
             raise RuntimeError("X11 window query timed out") from error
         if result.returncode != 0:
             raise RuntimeError(f"X11 window query failed: {result.stderr.strip()}")
-        application.clear_cache()
         matches = []
         for line in result.stdout.splitlines():
             if WINDOW_TITLE not in line:
