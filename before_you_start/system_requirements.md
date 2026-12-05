@@ -21,7 +21,7 @@ OBDium is currently supported on the following operating systems. Note that OBDi
 | Windows 11 (64-bit) | <span class="tag good">Supported, tested</span> |
 | Windows 10 (64-bit) | <span class="tag good">Supported, tested</span> |
 | Linux | <span class="tag good">Supported, tested</span> <small>May be experimental on some distributions</small> |
-| macOS | <span class="tag warn">Supported, experimental</span> |
+| macOS | <span class="tag good">Supported, tested</span> |
 
 ## Storage
 
