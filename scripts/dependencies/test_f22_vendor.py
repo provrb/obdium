@@ -28,7 +28,7 @@ def test_plan(platform):
         "calendar_month_lengths_and_invalid_dates",
         "date_picker_formats_round_trip_and_invalid_input",
         "calendar_uses_local_date_at_utc_day_boundaries",
-        "unknown_timezone_does_not_claim_utc_is_local",
+        "unknown_timezone_preserves_valid_utc_calendar_fallback",
     ))
     if platform == "win32":
         return [calendar]
@@ -39,7 +39,11 @@ def test_plan(platform):
             ("accesskit_atspi_common", (), "", ("rectangle_preserves_wire_layout",)),
             ("accesskit_unix", ("async-io",), "", ("root_and_cache_paths_preserve_atspi_identity",)),
             ("i-slint-backend-winit", ("x11", "wayland", "renderer-software", "accessibility"),
-             "xdg_desktop_settings::tests", ("fallback_only_for_unknown_method",))]
+             "xdg_desktop_settings::tests", (
+                 "fallback_only_for_unknown_method",
+                 "direct_and_legacy_portal_variants_preserve_color_scheme",
+                 "portal_millisecond_values_preserve_gnome_and_kde_formats",
+             ))]
 
 
 def stage_workspace(preview, destination, plan):
