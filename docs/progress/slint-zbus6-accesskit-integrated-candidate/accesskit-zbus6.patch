@@ -121,6 +121,13 @@ diff --git a/adapters/unix/src/atspi/bus.rs b/adapters/unix/src/atspi/bus.rs
                  self.emit_event(target, interface, signal, body).await
              }
              ObjectEvent::CaretMoved(offset) => {
+@@ -351,4 +337,4 @@
+                     }
+-                    Property::Role(value) => Value::U32(value as u32),
+-                    Property::Value(value) => Value::F64(value),
++                    Property::Role(value) => Variant::U32(value as u32),
++                    Property::Value(value) => Variant::F64(value),
+                 };
 @@ -462,7 +447,7 @@
  
      async fn emit_cache_signal<B>(&self, signal_name: &str, body: &B) -> Result<()>

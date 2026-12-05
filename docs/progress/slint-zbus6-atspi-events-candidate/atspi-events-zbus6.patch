@@ -870,7 +870,8 @@ diff --git a/atspi-common/src/macros.rs b/atspi-common/src/macros.rs
 -        .unwrap()
          .sender(":0.0")
 -        .unwrap()
-         .build(&(qt,))
+-        .build(&(qt,))
++        .build(&qt)
          .unwrap();
            <$type>::try_from(&msg).expect("Should be able to use an EventBodyQtOwned for any type whose BusProperties::Body = EventBodyOwned");
 @@ -464,9 +460,7 @@
@@ -880,7 +881,8 @@ diff --git a/atspi-common/src/macros.rs b/atspi-common/src/macros.rs
 -        .unwrap()
          .sender(":0.0")
 -        .unwrap()
-         .build(&(qt,))
+-        .build(&(qt,))
++        .build(&qt)
          .unwrap();
          assert_matches!(Event::try_from(&msg), Ok(_));
 @@ -518,9 +512,7 @@

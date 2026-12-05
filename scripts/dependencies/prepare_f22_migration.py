@@ -28,6 +28,38 @@ PACKAGES = {
     "atspi-common": ("0.13.0", "20c5617155740c98003016429ad13fe43ce7a77b007479350a9f8bf95a29f63d"),
     "atspi-proxies": ("0.13.0", "2230e48787ed3eb4088996eab66a32ca20c0b67bbd4fd6cdfe79f04f1f04c9fc"),
 }
+LICENSE_FALLBACKS = {
+    "accesskit_unix": {
+        "license": "MIT OR Apache-2.0",
+        "files": {
+            "LICENSE-APACHE": (
+                "docs/progress/f22-accesskit-license-files/LICENSE-APACHE",
+                "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+            ),
+            "LICENSE-MIT": (
+                "docs/progress/f22-accesskit-license-files/LICENSE-MIT",
+                "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+            ),
+        },
+    },
+    "accesskit_atspi_common": {
+        "license": "MIT OR Apache-2.0",
+        "files": {
+            "LICENSE-APACHE": (
+                "docs/progress/f22-accesskit-license-files/LICENSE-APACHE",
+                "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+            ),
+            "LICENSE-MIT": (
+                "docs/progress/f22-accesskit-license-files/LICENSE-MIT",
+                "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+            ),
+            "LICENSE.chromium": (
+                "docs/progress/f22-accesskit-license-files/LICENSE.chromium",
+                "845022e0c1db1abb41a6ba4cd3c4b674ec290f3359d9d3c78ae558d4c0ed9308",
+            ),
+        },
+    },
+}
 PATCHES = (
     "slint-zbus6-accesskit-integrated-candidate/accesskit-zbus6.patch",
     "slint-zbus6-atspi-candidate/atspi-common-zbus6.patch",
@@ -35,6 +67,9 @@ PATCHES = (
     "slint-zbus6-atspi-proxies-candidate/atspi-proxies-zbus6.patch",
     "slint-zbus6-lockstep-events-candidate/atspi-lockstep-events-zbus6.patch",
 )
+ZERO_CONTEXT_PATCHES = {
+    "slint-zbus6-lockstep-events-candidate/atspi-lockstep-events-zbus6.patch",
+}
 PATH_MAP = {
     "adapters/unix/": "accesskit_unix/",
     "adapters/atspi-common/": "accesskit_atspi_common/",
@@ -114,6 +149,17 @@ def extract_package(cache, stage, name, version, checksum):
     require(manifest["package"]["name"] == name
             and manifest["package"]["version"] == version,
             f"Archive manifest mismatch: {name}")
+    if not any(source.glob("LICENSE*")):
+        fallback = LICENSE_FALLBACKS.get(name)
+        require(fallback is not None, f"Missing license material: {name}")
+        require(manifest["package"].get("license") == fallback["license"],
+                f"Unexpected license declaration for fallback: {name}")
+        for filename, (relative_path, expected_checksum) in fallback["files"].items():
+            license_path = ROOT / relative_path
+            require(license_path.is_file(), f"Missing verified license source: {filename}")
+            require(sha256(license_path) == expected_checksum,
+                    f"License checksum mismatch: {filename}")
+            shutil.copyfile(license_path, source / filename)
     require(any(source.glob("LICENSE*")), f"Missing license material: {name}")
     source.rename(stage / name)
 
@@ -205,8 +251,12 @@ def modify_manifest(name, manifest):
             dev["zbus"] = dependency("=6.6.0", ["core", "proxy", "default-rt"])
     else:
         raise RuntimeError(f"Unexpected package {name}")
+    package = manifest["package"]
     if name.startswith("atspi"):
-        manifest["package"]["rust-version"] = "1.89.0"
+        package["rust-version"] = "1.89.0"
+    homepage = package.get("homepage")
+    if homepage is not None and homepage == package.get("repository"):
+        package.pop("homepage")
     for values in features.values():
         require(not any(item.split("/")[0].removeprefix("dep:") in OBSOLETE
                         for item in values), f"Obsolete feature in {name}")
@@ -265,7 +315,13 @@ def apply_patches(stage):
         for skip in skipped:
             print(f"Deferred upstream-only integration test: {skip}")
         for check in (True, False):
-            args = git + ["apply"] + (["--check"] if check else []) + ["-"]
+            args = git + ["apply"]
+            if path in ZERO_CONTEXT_PATCHES:
+                # The exact archive checksum above pins this one-line test correction.
+                args.append("--unidiff-zero")
+            if check:
+                args.append("--check")
+            args.append("-")
             subprocess.run(args, cwd=stage, input=patch.encode("utf-8"), check=True)
     date_file = stage / "i-slint-core" / "date_time.rs"
     original = subprocess.check_output(["git", "hash-object", str(date_file)], text=True).strip()
@@ -306,13 +362,18 @@ def prepare(cache):
             path = package / "Cargo.toml"
             # Retain registry .orig and original normalized manifest separately.
             shutil.copyfile(path, package / "Cargo.toml.registry")
-            path.write_text(render_manifest(modify_manifest(name, read_toml(path))),
-                            encoding="utf-8")
-            (package / "OBDIUM-PATCH.md").write_text(
+            normalized = render_manifest(modify_manifest(name, read_toml(path)))
+            with path.open("w", encoding="utf-8", newline="\n") as stream:
+                stream.write(normalized)
+            patch_note = (
                 f"Registry package {name} {version}\n\nSHA-256: {checksum}\n\n"
                 f"Baseline {BASE}. See docs/progress/2026-12-05-f22-integrated-migration.md.\n"
-                "Original licensing retained. Candidate not yet compiled or audited.\n",
-                encoding="utf-8")
+                "Original licensing retained. See the progress record for current validation.\n"
+            )
+            with (package / "OBDIUM-PATCH.md").open(
+                "w", encoding="utf-8", newline="\n"
+            ) as stream:
+                stream.write(patch_note)
         additions = "".join(f'{name} = {{ path = "vendor/{name}" }}\n' for name in PACKAGES)
         updated = original.decode("utf-8").rstrip() + "\n" + additions
         check = tomllib.loads(updated)

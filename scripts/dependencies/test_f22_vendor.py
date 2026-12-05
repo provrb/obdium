@@ -5,22 +5,85 @@ This is additional evidence, not the application's locked CI or RustSec audit.
 Requires a successfully assembled and resolved preview and Cargo/Rust.
 """
 import argparse
+import hashlib
+import io
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import tomllib
 
 
 ROOT = Path(__file__).resolve().parents[2]
 PREVIEW = ROOT / "experiments" / "slint-preview"
+SLINT_COMMON_VERSION = "1.19.1"
+CALENDAR_FIXTURE_HASHES = {
+    "sharedfontique/Inter-VariableFont.ttf":
+        "c333e1de6d6241530a473f480cd1f59a2578cd509825828b89a751c09fb9b61c",
+    "sharedfontique/Inter-VariableFont.ttf.license":
+        "ca9503edfbd471111ee0beffef07104aa45c5ded6764ba3e8c1f381bcaa641c1",
+}
 
 
 def require(condition, message):
     if not condition:
         raise RuntimeError(message)
+
+
+def sha256(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def test_patch_names(plan):
+    names = {package for package, _, _, _ in plan}
+    if "atspi-common" in names:
+        names.add("atspi")
+    if "i-slint-backend-winit" in names:
+        names.update(("sctk-adwaita", "spin_on"))
+    return names
+
+
+def stage_calendar_fixture(preview, destination, registry_cache, fixture_hashes=None):
+    """Restore the locked Slint font fixture omitted from the i-slint-core archive."""
+    lock = tomllib.loads((preview / "Cargo.lock").read_text(encoding="utf-8"))
+    packages = [item for item in lock["package"] if item["name"] == "i-slint-common"]
+    require(len(packages) == 1 and packages[0]["version"] == SLINT_COMMON_VERSION
+            and packages[0]["source"] == "registry+https://github.com/rust-lang/crates.io-index",
+            "Missing or unexpected locked Slint common package")
+    checksum = packages[0].get("checksum")
+    require(isinstance(checksum, str) and len(checksum) == 64,
+            "Missing locked Slint common checksum")
+
+    filename = f"i-slint-common-{SLINT_COMMON_VERSION}.crate"
+    archives = sorted(registry_cache.glob(f"*/{filename}"))
+    verified = [archive_path for archive_path in archives if sha256(archive_path) == checksum]
+    require(verified, f"Missing checksum-verified archive {filename}")
+    archive_path = verified[0]
+    expected_files = CALENDAR_FIXTURE_HASHES if fixture_hashes is None else fixture_hashes
+    target_root = destination / "vendor" / "common"
+    require(not target_root.exists(), "Calendar fixture destination already exists")
+    for relative_path, expected_hash in expected_files.items():
+        member_name = f"i-slint-common-{SLINT_COMMON_VERSION}/{relative_path}"
+        with tarfile.open(archive_path, "r:gz") as archive:
+            try:
+                member = archive.getmember(member_name)
+            except KeyError as error:
+                raise RuntimeError(f"Missing locked calendar fixture: {relative_path}") from error
+            require(member.isfile() and member.size <= 1024 * 1024,
+                    f"Invalid calendar fixture entry: {relative_path}")
+            stream = archive.extractfile(member)
+            require(stream is not None, f"Unable to read calendar fixture: {relative_path}")
+            content = stream.read(member.size + 1)
+        require(hashlib.sha256(content).hexdigest() == expected_hash,
+                f"Calendar fixture checksum mismatch: {relative_path}")
+        target = target_root / relative_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
 
 
 def test_plan(platform):
@@ -51,9 +114,11 @@ def stage_workspace(preview, destination, plan):
     require("accessibility" in doc["dependencies"]["slint"]["features"], "Accessibility disabled")
     overrides = doc["patch"]["crates-io"]
     members = {item[0] for item in plan}
-    require(members <= set(overrides), "Missing migrated package overrides")
+    selected = test_patch_names(plan)
+    require(selected <= set(overrides), "Missing migrated package overrides")
     paths = {}
-    for name, value in sorted(overrides.items()):
+    for name in sorted(selected):
+        value = overrides[name]
         require(value == {"path": f"vendor/{name}"}, f"Unexpected patch override: {name}")
         source = preview / "vendor" / name
         require(source.is_dir() and not source.is_symlink(), f"Missing or linked package: {name}")
@@ -61,6 +126,19 @@ def stage_workspace(preview, destination, plan):
                 f"Linked files in vendor package: {name}")
         target = destination / "vendor" / name
         shutil.copytree(source, target, ignore=shutil.ignore_patterns("target", ".git", "Cargo.lock"))
+        if name == "i-slint-backend-winit":
+            manifest_path = target / "Cargo.toml"
+            manifest_text = manifest_path.read_text(encoding="utf-8")
+            marker = "[dev-dependencies]\n"
+            require(manifest_text.count(marker) == 1,
+                    "Expected one published i-slint-backend-winit dev-dependencies table")
+            test_dependency = (
+                'slint = { version = "=1.19.1", default-features = false, '
+                'features = ["std", "compat-1-2", "backend-winit", "renderer-software", '
+                '"raw-window-handle-06", "unstable-winit-030"] }\n'
+            )
+            with manifest_path.open("w", encoding="utf-8", newline="\n") as stream:
+                stream.write(manifest_text.replace(marker, marker + test_dependency, 1))
         pkg = tomllib.loads((target / "Cargo.toml").read_text(encoding="utf-8"))["package"]
         require(pkg["name"] == name, f"Package identity mismatch: {name}")
         paths[name] = target / "Cargo.toml"
@@ -93,6 +171,10 @@ def verify_metadata(metadata, paths, plan):
         require((not matches and not mandatory) or
                 (len(matches) == 1 and matches[0]["version"] == version),
                 f"Wrong test dependency version: {name}")
+    if "i-slint-backend-winit" in required:
+        matches = [p for p in packages if p["name"] == "slint"]
+        require(len(matches) == 1 and matches[0]["version"] == SLINT_COMMON_VERSION,
+                "Missing or unexpected Slint test dependency")
     old = {"chrono", "zvariant", "zvariant_derive", "zbus_names"}
     require(not (old & {p["name"] for p in packages}), "Old migration dependencies in test graph")
 
@@ -112,6 +194,9 @@ def run_tests(workspace, paths, plan):
     metadata = json.loads(cargo(*metadata_args, capture=True).stdout)
     verify_metadata(metadata, paths, plan)
     for package, features, pattern, expected in plan:
+        if package == "atspi-common":
+            # zbus-lockstep embeds absolute XML paths in generated tests.
+            cargo("clean", "-p", package)
         args = ["test", "--locked", "-p", package, "--lib"]
         if features:
             args += ["--features", ",".join(features)]
@@ -135,16 +220,48 @@ def self_test():
         dest = root / "workspace"
         dest.mkdir()
         plan = test_plan("linux")
-        names = sorted({item[0] for item in plan} | {"atspi", "spin_on"})
-        manifest = '[dependencies.slint]\nfeatures = ["accessibility"]\n[patch.crates-io]\n'
+        names = sorted(test_patch_names(plan))
+        workspace_manifest = '[dependencies.slint]\nfeatures = ["accessibility"]\n[patch.crates-io]\n'
         for name in names:
             path = preview / "vendor" / name
             path.mkdir(parents=True)
-            (path / "Cargo.toml").write_text(f'[package]\nname = "{name}"\nversion = "1.0.0"\n')
-            manifest += f'{name} = {{ path = "vendor/{name}" }}\n'
-        (preview / "Cargo.toml").write_text(manifest)
-        (preview / "Cargo.lock").write_text("fixture lock\n")
+            package_manifest = f'[package]\nname = "{name}"\nversion = "1.0.0"\n'
+            if name == "i-slint-backend-winit":
+                package_manifest += "\n[dev-dependencies]\n"
+            (path / "Cargo.toml").write_text(package_manifest)
+            workspace_manifest += f'{name} = {{ path = "vendor/{name}" }}\n'
+        (preview / "Cargo.toml").write_text(workspace_manifest)
+        registry_cache = root / "registry-cache"
+        registry = registry_cache / "fixture"
+        registry.mkdir(parents=True)
+        archive_path = registry / f"i-slint-common-{SLINT_COMMON_VERSION}.crate"
+        fixture_data = {
+            "sharedfontique/Inter-VariableFont.ttf": b"fixture font bytes",
+            "sharedfontique/Inter-VariableFont.ttf.license": b"fixture OFL notice",
+        }
+        prefix = f"i-slint-common-{SLINT_COMMON_VERSION}"
+        with tarfile.open(archive_path, "w:gz") as archive:
+            for relative_path, content in fixture_data.items():
+                item = tarfile.TarInfo(f"{prefix}/{relative_path}")
+                item.size = len(content)
+                archive.addfile(item, io.BytesIO(content))
+        package_checksum = sha256(archive_path)
+        lock = ("version = 4\n\n[[package]]\n"
+                'name = "i-slint-common"\n'
+                f'version = "{SLINT_COMMON_VERSION}"\n'
+                'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
+                f'checksum = "{package_checksum}"\n')
+        (preview / "Cargo.lock").write_text(lock, encoding="utf-8")
         paths = stage_workspace(preview, dest, plan)
+        winit_manifest = tomllib.loads(paths["i-slint-backend-winit"].read_text(encoding="utf-8"))
+        require(winit_manifest["dev-dependencies"]["slint"]["version"] == "=1.19.1",
+                "Missing restored Slint workspace test dependency")
+        fixture_hashes = {path: hashlib.sha256(content).hexdigest()
+                          for path, content in fixture_data.items()}
+        stage_calendar_fixture(preview, dest, registry_cache, fixture_hashes)
+        for relative_path, content in fixture_data.items():
+            require((dest / "vendor" / "common" / relative_path).read_bytes() == content,
+                    f"Calendar fixture was not staged: {relative_path}")
         staged = tomllib.loads((dest / "Cargo.toml").read_text())
         require(len(staged["workspace"]["members"]) == len(plan), "Workspace membership mismatch")
         require("vendor/atspi" in staged["workspace"]["exclude"], "Optional wrapper became a test root")
@@ -153,6 +270,7 @@ def self_test():
         packages += [{"name": name, "version": version} for name, version in {
             "jiff": "1.1.0", "zbus": "6.6.0", "zbus-lockstep": "0.8.0",
             "zbus-lockstep-macros": "0.8.0", "zbus_xml": "6.1.0"}.items()]
+        packages.append({"name": "slint", "version": SLINT_COMMON_VERSION})
         verify_metadata({"packages": packages}, paths, plan)
         victim = next(item for item in packages if item["name"] == "atspi-common")
         victim["source"] = "registry+fixture"
@@ -189,6 +307,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="obdium-f22-tests-") as temp:
         workspace = Path(temp)
         paths = stage_workspace(PREVIEW, workspace, plan)
+        cargo_home = Path(os.environ.get("CARGO_HOME", str(Path.home() / ".cargo")))
+        stage_calendar_fixture(PREVIEW, workspace, cargo_home / "registry" / "cache")
         run_tests(workspace, paths, plan)
 
 

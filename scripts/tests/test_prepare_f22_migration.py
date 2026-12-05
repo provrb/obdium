@@ -62,8 +62,16 @@ class MigrationTest(unittest.TestCase):
     def test_all_normalized_manifest_ports(self):
         for name, (version, _) in f22.PACKAGES.items():
             with self.subTest(name=name):
-                updated = f22.modify_manifest(name, manifest(name, version))
-                self.assertEqual(f22.tomllib.loads(f22.render_manifest(updated)), updated)
+                original = manifest(name, version)
+                if name == "atspi-proxies":
+                    original["package"].update({
+                        "homepage": "https://github.com/odilia-app/atspi",
+                        "repository": "https://github.com/odilia-app/atspi",
+                    })
+                updated = f22.modify_manifest(name, original)
+                rendered = f22.render_manifest(updated)
+                self.assertNotIn("\r", rendered)
+                self.assertEqual(f22.tomllib.loads(rendered), updated)
                 self.assertEqual(updated["dependencies"]["keep"], {"version": "1"})
                 self.assertFalse(set(updated["dependencies"]) & f22.OBSOLETE)
                 if name == "i-slint-core":
@@ -71,6 +79,8 @@ class MigrationTest(unittest.TestCase):
                     self.assertIn("keep/std", updated["features"]["std"])
                 else:
                     self.assertEqual(updated["dependencies"]["zbus"]["version"], "=6.6.0")
+                if name == "atspi-proxies":
+                    self.assertNotIn("homepage", updated["package"])
 
     def test_archive_rejects_bad_checksum_and_traversal(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -84,6 +94,55 @@ class MigrationTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Unexpected archive entry"):
                 f22.extract_package(root, stage, "fixture", "1.0.0", f22.sha256(archive))
             self.assertEqual(list(stage.iterdir()), [])
+
+    def test_missing_accesskit_licenses_use_verified_upstream_material(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cache = root / "cache"
+            cache.mkdir()
+            stage = root / "stage"
+            stage.mkdir()
+            license_root = root / "licenses"
+            license_root.mkdir()
+            license_files = {
+                "LICENSE-APACHE": b"Apache license fixture\n",
+                "LICENSE-MIT": b"MIT license fixture\n",
+                "LICENSE.chromium": b"Chromium BSD license fixture\n",
+            }
+            fallbacks = {}
+            for name, content in license_files.items():
+                path = license_root / name
+                path.write_bytes(content)
+                fallbacks[name] = (f"licenses/{name}", f22.sha256(path))
+
+            version = "0.21.1"
+            package_manifest = manifest("accesskit_atspi_common", version)
+            package_manifest["package"]["license"] = "MIT OR Apache-2.0"
+            archive = cache / f"accesskit_atspi_common-{version}.crate"
+            write_archive(archive, f"accesskit_atspi_common-{version}", {
+                "Cargo.toml": f22.render_manifest(package_manifest),
+                "src/lib.rs": "// fixture\n",
+            })
+            fallback = {"license": "MIT OR Apache-2.0", "files": fallbacks}
+            with patch.object(f22, "ROOT", root), \
+                    patch.object(f22, "LICENSE_FALLBACKS", {"accesskit_atspi_common": fallback}):
+                f22.extract_package(cache, stage, "accesskit_atspi_common", version,
+                                    f22.sha256(archive))
+                staged = stage / "accesskit_atspi_common"
+                for name, content in license_files.items():
+                    self.assertEqual((staged / name).read_bytes(), content)
+
+                bad_stage = root / "bad-stage"
+                bad_stage.mkdir()
+                broken_fallback = {"license": "MIT OR Apache-2.0", "files": {
+                    **fallbacks,
+                    "LICENSE-MIT": (fallbacks["LICENSE-MIT"][0], "0" * 64),
+                }}
+                with patch.object(f22, "LICENSE_FALLBACKS",
+                                  {"accesskit_atspi_common": broken_fallback}):
+                    with self.assertRaisesRegex(RuntimeError, "License checksum mismatch"):
+                        f22.extract_package(cache, bad_stage, "accesskit_atspi_common", version,
+                                            f22.sha256(archive))
 
     def test_full_fixture_assembly_preserves_lock_and_original_manifests(self):
         with tempfile.TemporaryDirectory() as directory:

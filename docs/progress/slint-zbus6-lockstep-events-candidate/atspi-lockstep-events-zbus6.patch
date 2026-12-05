@@ -85,6 +85,9 @@ diff --git a/atspi-common/src/lib.rs b/atspi-common/src/lib.rs
  
  	#[test]
  	fn convert_i32_to_live() {
+@@ -271,1 +271,1 @@
+-		let selection_signature = method_args_signature!(member: "GetTextSelections", interface: "org.a11y.atspi.Document", argument: "selections");
++		let selection_signature = method_return_signature!("GetTextSelections");
 @@ -276,3 +276,37 @@
  		assert_eq!(*<TextSelection as Type>::SIGNATURE, selection_signature);
  	}
