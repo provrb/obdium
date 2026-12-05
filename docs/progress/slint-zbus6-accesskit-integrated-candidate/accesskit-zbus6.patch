@@ -1,0 +1,383 @@
+diff --git a/adapters/unix/Cargo.toml b/adapters/unix/Cargo.toml
+--- a/adapters/unix/Cargo.toml
++++ b/adapters/unix/Cargo.toml
+@@ -13,8 +13,8 @@
+ 
+ [features]
+ default = ["async-io"]
+-async-io = ["dep:async-channel", "dep:async-executor", "dep:async-task", "dep:futures-util"]
+-tokio = ["dep:tokio", "dep:tokio-stream"]
++async-io = ["dep:async-channel", "dep:futures-util", "zbus/default-rt"]
++tokio = ["dep:tokio", "dep:tokio-stream", "zbus/tokio"]
+ 
+ [dependencies]
+ accesskit = { version = "0.25.2", path = "../../accesskit" }
+@@ -22,12 +22,10 @@
+ atspi = { version = "0.29", default-features = false, features = ["proxies"] }
+ futures-lite = "2.3"
+ serde = "1.0"
+-zbus = { version = "5.19", default-features = false, features = ["async-io"] }
++zbus = { version = "=6.6.0", default-features = false, features = ["proxy", "service", "object-manager"] }
+ 
+ # async-io support
+ async-channel = { version = "2.1.1", optional = true }
+-async-executor = { version = "1.5.0", optional = true }
+-async-task = { version = "4.3.0", optional = true }
+ futures-util = { version = "0.3.27", optional = true }
+ 
+ # tokio support
+diff --git a/adapters/atspi-common/Cargo.toml b/adapters/atspi-common/Cargo.toml
+--- a/adapters/atspi-common/Cargo.toml
++++ b/adapters/atspi-common/Cargo.toml
+@@ -20,4 +20,4 @@
+ atspi-common = { version = "0.13", default-features = false }
+ phf = { version = "0.14.0", features = ["macros"] }
+ serde = "1.0"
+-zvariant = { version = "5.15", default-features = false }
++zbus = { version = "=6.6.0", default-features = false }
+diff --git a/adapters/unix/src/atspi/bus.rs b/adapters/unix/src/atspi/bus.rs
+--- a/adapters/unix/src/atspi/bus.rs
++++ b/adapters/unix/src/atspi/bus.rs
+@@ -6,7 +6,6 @@
+ use crate::{
+     atspi::{ObjectId, cache_path, interfaces::*},
+     context::get_or_init_app_context,
+-    executor::{Executor, Task},
+ };
+ use accesskit_atspi_common::{
+     DocumentEvent, FullNodeId, NodeIdOrRoot, ObjectEvent, PlatformNode, PlatformRoot, Property,
+@@ -25,43 +24,28 @@
+     Address, Connection, Result,
+     connection::Builder,
+     names::{BusName, InterfaceName, MemberName, OwnedUniqueName},
+-    zvariant::{Str, Value},
++    Str, Variant,
+ };
+ 
+ pub(crate) struct Bus {
+     conn: Connection,
+-    _task: Task<()>,
+     socket_proxy: SocketProxy<'static>,
+     desktop: Arc<OnceLock<ObjectRefOwned>>,
+ }
+ 
+ impl Bus {
+-    pub(crate) async fn new(
+-        session_bus: &Connection,
+-        executor: &Executor<'_>,
+-    ) -> zbus::Result<Self> {
++    pub(crate) async fn new(session_bus: &Connection) -> zbus::Result<Self> {
+         let address = match var("AT_SPI_BUS_ADDRESS") {
+             Ok(address) if !address.is_empty() => address,
+             _ => BusProxy::new(session_bus).await?.get_address().await?,
+         };
+         let address: Address = address.as_str().try_into()?;
+-        let conn = Builder::address(address)?
+-            .internal_executor(false)
+-            .build()
+-            .await?;
+-        let conn_copy = conn.clone();
+-        let _task = executor.spawn(
+-            async move {
+-                loop {
+-                    conn_copy.executor().tick().await;
+-                }
+-            },
+-            "accesskit_atspi_bus_task",
+-        );
++        // zbus 6 owns its I/O runtime. Do not retain a second executor
++        // or a cloned connection in a never-ending tick task.
++        let conn = Builder::address(address).build().await?;
+         let socket_proxy = SocketProxy::new(&conn).await?;
+         let mut bus = Bus {
+             conn,
+-            _task,
+             socket_proxy,
+             desktop: Arc::new(OnceLock::new()),
+         };
+@@ -82,6 +66,7 @@
+             .object_server()
+             .at(path.clone(), ApplicationInterface(node.clone()))
+             .await?
++            .is_none()
+         {
+             let desktop = self
+                 .socket_proxy
+@@ -187,7 +172,7 @@
+         map_or_ignoring_recoverable_error(
+             self.conn.object_server().at(path, interface).await,
+             false,
+-            |result| result,
++            |duplicate| duplicate.is_none(),
+         )
+     }
+ 
+@@ -297,7 +282,7 @@
+             }
+             ObjectEvent::BoundsChanged(bounds) => {
+                 let mut body = EventBodyBorrowed::default();
+-                body.any_data = Value::from(bounds);
++                body.any_data = Variant::from(bounds);
+                 self.emit_event(target, interface, signal, body).await
+             }
+             ObjectEvent::CaretMoved(offset) => {
+@@ -351,4 +337,4 @@
+                     }
+-                    Property::Role(value) => Value::U32(value as u32),
+-                    Property::Value(value) => Value::F64(value),
++                    Property::Role(value) => Variant::U32(value as u32),
++                    Property::Value(value) => Variant::F64(value),
+                 };
+@@ -462,7 +447,7 @@
+ 
+     async fn emit_cache_signal<B>(&self, signal_name: &str, body: &B) -> Result<()>
+     where
+-        B: serde::Serialize + zbus::zvariant::Type,
++        B: serde::Serialize + zbus::Type,
+     {
+         map_or_ignoring_recoverable_error(
+             self.conn
+diff --git a/adapters/unix/src/context.rs b/adapters/unix/src/context.rs
+--- a/adapters/unix/src/context.rs
++++ b/adapters/unix/src/context.rs
+@@ -21,12 +21,11 @@
+ };
+ #[cfg(feature = "tokio")]
+ use tokio_stream::{StreamExt, wrappers::UnboundedReceiverStream};
+-use zbus::{Connection, connection::Builder, proxy::PropertyChanged};
++use zbus::{Connection, proxy::PropertyChanged};
+ 
+ use crate::{
+     adapter::{AdapterState, Callback, Message},
+     atspi::{Bus, map_or_ignoring_recoverable_error, zbus_error_is_unrecoverable},
+-    executor::Executor,
+     util::block_on,
+ };
+ 
+@@ -53,19 +52,15 @@
+             let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+ 
+             thread::spawn(|| {
+-                let executor = Executor::new();
+-                block_on(executor.run(async {
+-                    if let Ok(session_bus) = Builder::session() {
+-                        if let Ok(session_bus) = session_bus.internal_executor(false).build().await
+-                        {
+-                            if let Err(error) = run_event_loop(&executor, session_bus, rx).await {
+-                                if zbus_error_is_unrecoverable(&error) {
+-                                    panic!("Accessibility event loop failed: {error}");
+-                                }
++                block_on(async {
++                    if let Ok(session_bus) = Connection::session().await {
++                        if let Err(error) = run_event_loop(session_bus, rx).await {
++                            if zbus_error_is_unrecoverable(&error) {
++                                panic!("Accessibility event loop failed: {error}");
+                             }
+                         }
+                     }
+-                }))
++                })
+             });
+ 
+             tx
+@@ -142,14 +137,13 @@
+ async fn bus_after_status_change(
+     change: Option<PropertyChanged<'_, bool>>,
+     session_bus: &Connection,
+-    executor: &Executor<'_>,
+ ) -> zbus::Result<Option<Bus>> {
+     let enabled = match change {
+         Some(change) => change.get().await?,
+         None => false,
+     };
+     if enabled {
+-        map_or_ignoring_recoverable_error(Bus::new(session_bus, executor).await, None, Some)
++        map_or_ignoring_recoverable_error(Bus::new(session_bus).await, None, Some)
+     } else {
+         Ok(None)
+     }
+@@ -167,20 +161,9 @@
+ }
+ 
+ async fn run_event_loop(
+-    executor: &Executor<'_>,
+     session_bus: Connection,
+     rx: Receiver<Message>,
+ ) -> zbus::Result<()> {
+-    let session_bus_copy = session_bus.clone();
+-    let _session_bus_task = executor.spawn(
+-        async move {
+-            loop {
+-                session_bus_copy.executor().tick().await;
+-            }
+-        },
+-        "accesskit_session_bus_task",
+-    );
+-
+     let status = StatusProxy::new(&session_bus).await?;
+     let changes = status.receive_is_enabled_changed().await.fuse();
+     pin!(changes);
+@@ -194,20 +177,30 @@
+     let mut atspi_bus = None;
+     let mut adapters: Vec<AdapterEntry> = Vec::new();
+ 
+-    loop {
+-        select! {
+-            change = changes.next() => {
+-                atspi_bus = bus_after_status_change(change, &session_bus, executor).await?;
+-                sync_adapters(&mut adapters, &atspi_bus);
+-
+-            }
+-            message = messages.next() => {
+-                if let Some(message) = message {
+-                    process_adapter_message(&atspi_bus, &mut adapters, message).await?;
++    let result: zbus::Result<()> = async {
++        loop {
++            select! {
++                change = changes.next() => {
++                    if change.is_none() {
++                        break;
++                    }
++                    atspi_bus = bus_after_status_change(change, &session_bus).await?;
++                    sync_adapters(&mut adapters, &atspi_bus);
+                 }
++                message = messages.next() => {
++                    if let Some(message) = message {
++                        process_adapter_message(&atspi_bus, &mut adapters, message).await?;
++                    } else {
++                        break;
++                    }
++                }
+             }
+         }
++        Ok(())
+     }
++    .await;
++    sync_adapters(&mut adapters, &None);
++    result
+ }
+ 
+ async fn process_adapter_message(
+diff --git a/adapters/unix/src/atspi/object_address.rs b/adapters/unix/src/atspi/object_address.rs
+--- a/adapters/unix/src/atspi/object_address.rs
++++ b/adapters/unix/src/atspi/object_address.rs
+@@ -7,13 +7,13 @@
+ use serde::{Deserialize, Serialize};
+ use zbus::{
+     names::UniqueName,
+-    zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Type, Value},
++    ObjectPath, OwnedObjectPath, OwnedVariant, Type, Variant,
+ };
+ 
+ // https://gnome.pages.gitlab.gnome.org/at-spi2-core/libatspi/const.DBUS_PATH_NULL.html
+ const NULL_PATH: &str = "/org/a11y/atspi/null";
+ 
+-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, OwnedValue, Type, Value)]
++#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, OwnedVariant, Type, Variant)]
+ pub(crate) struct OwnedObjectAddress {
+     bus_name: String,
+     path: OwnedObjectPath,
+diff --git a/adapters/atspi-common/src/rect.rs b/adapters/atspi-common/src/rect.rs
+--- a/adapters/atspi-common/src/rect.rs
++++ b/adapters/atspi-common/src/rect.rs
+@@ -4,10 +4,10 @@
+ // the LICENSE-MIT file), at your option.
+ 
+ use serde::{Deserialize, Serialize};
+-use zvariant::{OwnedValue, Type, Value};
++use zbus::{OwnedVariant, Type, Variant};
+ 
+ #[derive(
+-    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, OwnedValue, Type, Value,
++    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, OwnedVariant, Type, Variant,
+ )]
+ pub struct Rect {
+     pub x: i32,
+@@ -35,3 +35,19 @@
+         }
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use zbus::wire::{serialized::Context, to_bytes, LE};
++
++    #[test]
++    fn rectangle_preserves_wire_layout() {
++        let rect = Rect { x: -1, y: 2, width: 30, height: 40 };
++        assert_eq!(Rect::SIGNATURE.to_string(), "(iiii)");
++        let data = to_bytes(Context::new(LE, 0), &rect).unwrap();
++        assert_eq!(data.bytes(), &[255, 255, 255, 255, 2, 0, 0, 0, 30, 0, 0, 0, 40, 0, 0, 0]);
++        let (decoded, _) = data.deserialize::<Rect>().unwrap();
++        assert_eq!(decoded, rect);
++    }
++}
+diff --git a/adapters/unix/src/lib.rs b/adapters/unix/src/lib.rs
+--- a/adapters/unix/src/lib.rs
++++ b/adapters/unix/src/lib.rs
+@@ -21,7 +21,6 @@
+ mod adapter;
+ mod atspi;
+ mod context;
+-mod executor;
+ mod util;
+ 
+ pub use adapter::Adapter;
+diff --git a/adapters/unix/src/atspi/object_id.rs b/adapters/unix/src/atspi/object_id.rs
+--- a/adapters/unix/src/atspi/object_id.rs
++++ b/adapters/unix/src/atspi/object_id.rs
+@@ -8,7 +8,7 @@
+ use serde::{Serialize, Serializer};
+ use zbus::{
+     names::UniqueName,
+-    zvariant::{ObjectPath, OwnedObjectPath, Signature, Structure, Type},
++    ObjectPath, OwnedObjectPath, Signature, Structure, Type,
+ };
+ 
+ const ACCESSIBLE_PATH_PREFIX: &str = "/org/a11y/atspi/accessible/";
+@@ -77,3 +77,18 @@
+         }
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use zbus::wire::{serialized::Context, to_bytes, LE};
++
++    #[test]
++    fn root_and_cache_paths_preserve_atspi_identity() {
++        assert_eq!(ObjectId::Root.path().as_str(), ROOT_PATH);
++        assert_eq!(cache_path().as_str(), CACHE_PATH);
++        assert_eq!(ObjectId::SIGNATURE, <&str>::SIGNATURE);
++        let data = to_bytes(Context::new(LE, 0), &ObjectId::Root).unwrap();
++        assert_eq!(data.bytes(), &[4, 0, 0, 0, b'r', b'o', b'o', b't', 0]);
++    }
++}
+diff --git a/adapters/atspi-common/src/action.rs b/adapters/atspi-common/src/action.rs
+--- a/adapters/atspi-common/src/action.rs
++++ b/adapters/atspi-common/src/action.rs
+@@ -4,7 +4,7 @@
+ // the LICENSE-MIT file), at your option.
+ 
+ use serde::{Deserialize, Serialize};
+-use zvariant::Type;
++use zbus::Type;
+ 
+ #[derive(Deserialize, Serialize, Type)]
+ pub struct Action {
+@@ -12,3 +12,13 @@
+     pub description: String,
+     pub key_binding: String,
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn action_signature_matches_three_string_fields() {
++        assert_eq!(Action::SIGNATURE, <(String, String, String) as Type>::SIGNATURE);
++    }
++}
