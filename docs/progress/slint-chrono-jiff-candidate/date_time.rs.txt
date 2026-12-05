@@ -40,11 +40,9 @@ fn date_in_zone(timestamp: jiff::Timestamp, zone: &jiff::tz::TimeZone) -> [i32; 
     // Chrono's Unix implementation falls back to UTC when neither the
     // local timezone nor the IANA fallback can be loaded. Preserve a valid
     // calendar date instead of feeding the DatePicker an invalid month.
-    let zone = if zone.is_unknown() {
-        &jiff::tz::TimeZone::UTC
-    } else {
-        zone
-    };
+    if zone.is_unknown() {
+        return date_parts(jiff::tz::TimeZone::UTC.to_datetime(timestamp).date());
+    }
     date_parts(zone.to_datetime(timestamp).date())
 }
 
