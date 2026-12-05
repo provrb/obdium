@@ -1,3 +1,4 @@
+pub mod adapter_discovery;
 mod cmd;
 pub mod ddt_catalog;
 pub mod ddt_field;
