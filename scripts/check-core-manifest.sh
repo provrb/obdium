@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compare normal dependency declarations, not transitive resolution or licences.
+# Require identical declarations for each core dependency; desktop-only dependencies may be omitted.
 set -euo pipefail
 if [[ $# -ne 2 || ! -s "$1" || ! -s "$2" ]]; then
     echo 'Usage: check-core-manifest.sh DESKTOP_METADATA CORE_METADATA' >&2
@@ -41,11 +41,13 @@ jq -n -e --slurpfile desktop "$1" --slurpfile core "$2" '
             } end
         )
         | sort_by([.name, .rename, .target, .req, .source, .registry, .optional,
-                   .uses_default_features, .features]);
+                   .uses_default_features, .features])
+        | if length == (unique_by([.name, .rename, .target]) | length) then .
+          else fail("Duplicate dependency declaration") end;
     (root($desktop; "obdium") | normal | map(select(desktop_only | not)) | canonical) as $expected
     | (root($core; "obdium-core-probe") | normal | canonical) as $actual
-    | if $expected == $actual then true
-      else fail("Core dependency declarations differ from desktop; review and synchronize manifests")
+    | if all($actual[]; . as $dependency | any($expected[]; . == $dependency)) then true
+      else fail("Core dependencies must match desktop declarations; review and synchronize manifests")
       end
 ' >/dev/null
-echo 'Headless normal dependency declarations match desktop core'
+echo 'Headless core dependencies match desktop declarations'

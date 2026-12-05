@@ -2142,7 +2142,6 @@ dependencies = [
  "num_enum",
  "once_cell",
  "rand",
- "regex",
  "serde",
  "serde_json",
  "serialport",

@@ -4,11 +4,14 @@ on:
   pull_request:
     paths:
       - 'experiments/slint-preview/**'
-      - 'experiments/core-probe/**'
+      - 'backend/core/**'
       - 'backend/src/**'
       - '.github/workflows/slint-preview.yml'
       - 'scripts/check-native-deps.sh'
       - 'scripts/tests/test-native-deps.sh'
+      - 'backend/Cargo.*'
+      - 'scripts/check-core-source.sh'
+      - 'scripts/tests/test-core-source.sh'
   workflow_dispatch:
 
 permissions:
@@ -35,6 +38,15 @@ jobs:
       - name: Fast Rust formatting check
         id: fmt
         run: cargo fmt --all -- --check
+      - name: Verify shared diagnostic source
+        working-directory: .
+        shell: bash
+        run: |
+          bash scripts/tests/test-core-source.sh
+          cargo metadata --manifest-path backend/Cargo.toml --locked --format-version 1 --no-deps > "$RUNNER_TEMP/desktop-source.json"
+          cargo metadata --manifest-path backend/core/Cargo.toml --locked --format-version 1 --no-deps > "$RUNNER_TEMP/core-source.json"
+          cargo metadata --manifest-path experiments/slint-preview/Cargo.toml --locked --format-version 1 --no-deps > "$RUNNER_TEMP/native-source.json"
+          bash scripts/check-core-source.sh "$RUNNER_TEMP/desktop-source.json" "$RUNNER_TEMP/core-source.json" "$RUNNER_TEMP/native-source.json"
       - name: Capture formatting patch
         id: capture
         if: failure() && steps.fmt.outcome == 'failure'
@@ -42,8 +54,8 @@ jobs:
         shell: bash
         run: |
           cargo fmt --manifest-path experiments/slint-preview/Cargo.toml --all
-          git diff --binary -- backend/src experiments/core-probe experiments/slint-preview > "$RUNNER_TEMP/slint-rustfmt.patch"
-          git restore --worktree -- backend/src experiments/core-probe experiments/slint-preview
+          git diff --binary -- backend/src backend/core experiments/slint-preview > "$RUNNER_TEMP/slint-rustfmt.patch"
+          git restore --worktree -- backend/src backend/core experiments/slint-preview
           test -s "$RUNNER_TEMP/slint-rustfmt.patch"
           git apply --check "$RUNNER_TEMP/slint-rustfmt.patch"
       - name: Upload formatting patch
@@ -92,7 +104,7 @@ jobs:
         run: |
           cargo tree --locked --prefix none --edges normal,build --format '{p}' > "$RUNNER_TEMP/slint-tree.txt"
           bash ../../scripts/tests/test-native-deps.sh
-          bash ../../scripts/check-native-deps.sh native "$RUNNER_TEMP/slint-tree.txt"
+          bash ../../scripts/check-native-deps.sh native "$RUNNER_TEMP/slint-tree.txt" Cargo.lock
           if grep -qE '^pin-utils v' "$RUNNER_TEMP/slint-tree.txt"; then
             echo 'Unmaintained pin-utils reintroduced into the Slint preview dependency graph' >&2
             exit 1
@@ -142,4 +154,4 @@ jobs:
           xvfb-run -a timeout --kill-after=5s 25s env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET ./target/release/obdium-slint-preview --smoke-test
       - name: Verify tracked sources and manifests unchanged
         working-directory: .
-        run: git diff --exit-code -- experiments/slint-preview experiments/core-probe backend/src
+        run: git diff --exit-code -- experiments/slint-preview backend/core backend/src
