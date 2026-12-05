@@ -4,6 +4,10 @@ Canonical source location for the diagnostic library. The legacy desktop package
 
 Run `cargo test --locked` from this directory. Actual platform CI, resource lookup, production session ownership and installation acceptance remain required. No hardware or release validation is claimed. Historical feasibility evidence follows (paths refer to the old layout).
 
+## F22.04 — Native service boundary candidate
+
+Move the existing synthetic session and acquisition worker into `src/preview_services/`, independent of Slint and Tauri. The native window consumes the public session and worker API. All 32 existing service tests move with their implementations; 10 UI-boundary tests stay in the preview. This is a relocation with import and visibility adjustments only, not a change in timing, transport behavior or supported observations. The worker still acquires synthetic engine speed only; it does not connect to adapters or query vehicles. No lockfile or dependency changes. Validate the headless and native test suites and legacy compatibility on exact candidate revisions before integration.
+
 # F22.03 — Headless diagnostic core feasibility probe
 
 This non-shipping package references the real backend/src/lib.rs directly; Rust module resolution uses its existing sibling files. No copied parser, no Tauri dependency/build script, no Slint dependency, no edits to production Cargo.toml or shared source. The manifest temporarily mirrors the existing non-Tauri dependencies from main 4337a5b48005013f597a7029181ad0455642b3cc; it is not the final workspace layout. Historical patches #4–#13 have been integrated or decomposed into bounded follow-up PRs; unresolved parts still require separate acceptance before permanent extraction. A successful probe proves only the selected revision compiles and tested headless behavior, not full safe live diagnosis or native application integration.

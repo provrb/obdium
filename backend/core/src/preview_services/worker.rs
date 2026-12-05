@@ -1,24 +1,24 @@
-use crate::session::{Observation, Permit, Ticket};
-use obdium::scalar::{Scalar, Unit};
+use super::session::{Observation, Permit, Ticket};
+use crate::scalar::{Scalar, Unit};
 use std::io;
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-pub(crate) struct Completion {
-    pub(crate) ticket: Ticket,
-    pub(crate) sample: Observation,
+pub struct Completion {
+    pub ticket: Ticket,
+    pub sample: Observation,
 }
 
 /// One worker, one queued command and one queued completion.
 /// Only synthetic observations are permitted in this experiment.
-pub(crate) struct DemoWorker {
+pub struct DemoWorker {
     commands: SyncSender<Permit>,
     completions: Receiver<Completion>,
 }
 
 impl DemoWorker {
-    pub(crate) fn spawn() -> io::Result<(Self, JoinHandle<()>)> {
+    pub fn spawn() -> io::Result<(Self, JoinHandle<()>)> {
         let (commands, requests) = mpsc::sync_channel::<Permit>(1);
         let (replies, completions) = mpsc::sync_channel(1);
         let thread = thread::Builder::new()
@@ -49,11 +49,11 @@ impl DemoWorker {
         ))
     }
 
-    pub(crate) fn submit(&self, permit: Permit) -> Result<(), TrySendError<Permit>> {
+    pub fn submit(&self, permit: Permit) -> Result<(), TrySendError<Permit>> {
         self.commands.try_send(permit)
     }
 
-    pub(crate) fn receive(&self) -> Result<Completion, TryRecvError> {
+    pub fn receive(&self) -> Result<Completion, TryRecvError> {
         self.completions.try_recv()
     }
 }
@@ -141,7 +141,7 @@ fn observe(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::PreviewSession;
+    use crate::preview_services::session::PreviewSession;
     use std::cell::Cell;
 
     #[test]
