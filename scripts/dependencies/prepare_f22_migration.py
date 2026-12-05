@@ -249,6 +249,12 @@ def source_patch(text, stage):
 
 
 def apply_patches(stage):
+    # The stage is deliberately on the vendor filesystem, inside the outer
+    # checkout. Without an isolated Git root, git apply can silently skip
+    # every path outside the outer repository's current-directory prefix.
+    # A temporary repository lives only in the stage and is never published.
+    subprocess.run(["git", "init", "--quiet", "--template=", str(stage)], check=True)
+    git = ["git", f"--git-dir={stage / '.git'}", f"--work-tree={stage}"]
     seen = set()
     for path in PATCHES:
         patch, skipped = source_patch((PROGRESS / path).read_text(encoding="utf-8"), stage)
@@ -259,7 +265,7 @@ def apply_patches(stage):
         for skip in skipped:
             print(f"Deferred upstream-only integration test: {skip}")
         for check in (True, False):
-            args = ["git", "apply"] + (["--check"] if check else []) + ["-"]
+            args = git + ["apply"] + (["--check"] if check else []) + ["-"]
             subprocess.run(args, cwd=stage, input=patch.encode("utf-8"), check=True)
     date_file = stage / "i-slint-core" / "date_time.rs"
     original = subprocess.check_output(["git", "hash-object", str(date_file)], text=True).strip()
