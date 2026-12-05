@@ -36,8 +36,24 @@ pub fn parse_date(date: &str, format: &str) -> Option<[i32; 3]> {
 }
 
 #[cfg(feature = "std")]
+fn date_in_zone(timestamp: jiff::Timestamp, zone: &jiff::tz::TimeZone) -> [i32; 3] {
+    if zone.is_unknown() {
+        return [-1, -1, -1];
+    }
+    date_parts(zone.to_datetime(timestamp).date())
+}
+
+#[cfg(feature = "std")]
 pub fn date_now() -> [i32; 3] {
-    date_parts(jiff::ZonedDateTime::now().date())
+    // Do not silently substitute UTC for the operator's local date.
+    // The existing no_std sentinel also represents an unavailable date.
+    let Ok(timestamp) = jiff::Timestamp::try_from(std::time::SystemTime::now()) else {
+        return [-1, -1, -1];
+    };
+    let Ok(zone) = jiff::tz::TimeZone::try_system() else {
+        return [-1, -1, -1];
+    };
+    date_in_zone(timestamp, &zone)
 }
 
 #[cfg(not(feature = "std"))]
@@ -63,6 +79,32 @@ mod tests {
         assert_eq!(month_day_count(12, 9999), Some(31));
         assert_eq!(month_offset(9, 2024), 0);
         assert_eq!(month_offset(7, 2024), 1);
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn calendar_uses_local_date_at_utc_day_boundaries() {
+        use jiff::{tz::TimeZone, Timestamp};
+
+        let lisbon = TimeZone::get("Europe/Lisbon").expect("Lisbon timezone database");
+        let new_york = TimeZone::get("America/New_York").expect("New York timezone database");
+        let utc = TimeZone::UTC;
+        let before_utc_midnight: Timestamp = "2024-07-01T23:30:00Z".parse().unwrap();
+        let after_utc_midnight: Timestamp = "2024-07-02T00:30:00Z".parse().unwrap();
+        let winter: Timestamp = "2024-01-01T23:30:00Z".parse().unwrap();
+
+        assert_eq!(date_in_zone(before_utc_midnight, &utc), [1, 7, 2024]);
+        assert_eq!(date_in_zone(before_utc_midnight, &lisbon), [2, 7, 2024]);
+        assert_eq!(date_in_zone(after_utc_midnight, &utc), [2, 7, 2024]);
+        assert_eq!(date_in_zone(after_utc_midnight, &new_york), [1, 7, 2024]);
+        assert_eq!(date_in_zone(winter, &lisbon), [1, 1, 2024]);
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn unknown_timezone_does_not_claim_utc_is_local() {
+        let unknown = jiff::tz::TimeZone::unknown();
+        assert_eq!(date_in_zone(jiff::Timestamp::UNIX_EPOCH, &unknown), [-1, -1, -1]);
     }
 
     #[test]
