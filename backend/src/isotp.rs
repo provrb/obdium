@@ -58,6 +58,39 @@ pub enum IsoTpError {
     Sequence(CanId),
     #[error("Incomplete ISO-TP reply: {0:?}")]
     Incomplete(CanId),
+    #[error("Incorrect classic CAN padding length: {0:?}")]
+    PaddingLength(CanId),
+    #[error("Incorrect classic CAN padding byte: {0:?}")]
+    PaddingByte(CanId),
+}
+
+/// Receive policy for classic CAN normal addressing, chosen by a verified profile.
+/// The default does not infer a padding requirement from the adapter or CAN ID.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum ReceivePadding {
+    #[default]
+    Ignore,
+    /// Require eight-byte frames without constraining unused byte values.
+    FullLength,
+    /// Require eight-byte frames and the specified value in every unused byte.
+    FullLengthWithByte(u8),
+}
+
+impl ReceivePadding {
+    fn validate(self, frame: &CanFrame<'_>, used: usize) -> Result<(), IsoTpError> {
+        if self == Self::Ignore {
+            return Ok(());
+        }
+        if frame.data.len() != 8 {
+            return Err(IsoTpError::PaddingLength(frame.ecu));
+        }
+        if let Self::FullLengthWithByte(expected) = self {
+            if frame.data[used..].iter().any(|&byte| byte != expected) {
+                return Err(IsoTpError::PaddingByte(frame.ecu));
+            }
+        }
+        Ok(())
+    }
 }
 
 struct Assembly {
@@ -74,6 +107,16 @@ struct Assembly {
 /// framing; this function does not support CAN FD, extended/mixed addressing,
 /// extended-length first frames or flow-control frames in the reply stream.
 pub fn assemble_classic_can_replies(frames: &[CanFrame<'_>]) -> Result<Vec<CanReply>, IsoTpError> {
+    assemble_classic_can_replies_with_padding(frames, ReceivePadding::Ignore)
+}
+
+/// Assemble a complete transaction under an explicitly selected padding policy.
+/// The policy applies uniformly to every responding ECU; callers must not use a
+/// strict policy unless the entire transaction is known to use that profile.
+pub fn assemble_classic_can_replies_with_padding(
+    frames: &[CanFrame<'_>],
+    padding: ReceivePadding,
+) -> Result<Vec<CanReply>, IsoTpError> {
     if frames.is_empty() {
         return Err(IsoTpError::NoFrames);
     }
@@ -105,6 +148,7 @@ pub fn assemble_classic_can_replies(frames: &[CanFrame<'_>]) -> Result<Vec<CanRe
                     if length == 0 || length > 7 || frame.data.len() < length + 1 {
                         return Err(IsoTpError::InvalidFrame(ecu));
                     }
+                    padding.validate(frame, length + 1)?;
                     (length, frame.data[1..length + 1].to_vec())
                 } else {
                     if frame.data.len() != 8 {
@@ -142,6 +186,7 @@ pub fn assemble_classic_can_replies(frames: &[CanFrame<'_>]) -> Result<Vec<CanRe
                 if frame.data.len() < take + 1 {
                     return Err(IsoTpError::InvalidFrame(ecu));
                 }
+                padding.validate(frame, take + 1)?;
                 state.payload.extend_from_slice(&frame.data[1..take + 1]);
                 state.next_sequence = (state.next_sequence + 1) & 0x0F;
             }
@@ -172,6 +217,14 @@ pub fn assemble_classic_can_replies(frames: &[CanFrame<'_>]) -> Result<Vec<CanRe
 /// establish the adapter configuration and remove the terminal prompt.
 /// Unexpected adapter text is an error, not an empty successful result.
 pub fn parse_elm_classic_can_reply(raw: &str) -> Result<Vec<CanReply>, IsoTpError> {
+    parse_elm_classic_can_reply_with_padding(raw, ReceivePadding::Ignore)
+}
+
+/// Parse ELM text using the same explicit receive-padding policy as binary frames.
+pub fn parse_elm_classic_can_reply_with_padding(
+    raw: &str,
+    padding: ReceivePadding,
+) -> Result<Vec<CanReply>, IsoTpError> {
     if raw.len() > MAX_ELM_REPLY_BYTES {
         return Err(IsoTpError::ReplyTooLarge);
     }
@@ -215,7 +268,7 @@ pub fn parse_elm_classic_can_reply(raw: &str) -> Result<Vec<CanReply>, IsoTpErro
         .iter()
         .map(|(ecu, data)| CanFrame { ecu: *ecu, data })
         .collect();
-    assemble_classic_can_replies(&borrowed)
+    assemble_classic_can_replies_with_padding(&borrowed, padding)
 }
 
 #[cfg(test)]
@@ -413,6 +466,98 @@ mod tests {
         assert_eq!(
             assemble_classic_can_replies(&frames),
             Err(IsoTpError::TooManyEcus)
+        );
+    }
+
+    #[test]
+    fn padding_policy_preserves_default_and_valid_payload_bytes() {
+        let compact = [frame(A, &[3, 0x41, 0x0D, 0])];
+        let padded = [frame(A, &[3, 0x41, 0x0D, 0, 0xAA, 0xAA, 0xAA, 0xAA])];
+        let policy = ReceivePadding::FullLengthWithByte(0xAA);
+        let expected = [0x41, 0x0D, 0];
+        assert_eq!(
+            assemble_classic_can_replies(&compact).unwrap()[0].payload,
+            expected
+        );
+        assert_eq!(
+            assemble_classic_can_replies_with_padding(&padded, policy).unwrap()[0].payload,
+            expected
+        );
+        assert_eq!(
+            assemble_classic_can_replies_with_padding(&compact, policy),
+            Err(IsoTpError::PaddingLength(A))
+        );
+    }
+
+    #[test]
+    fn padding_length_and_content_are_distinct() {
+        let frames = [frame(A, &[2, 0x43, 0, 0xAA, 0xAA, 0xBB, 0xAA, 0xAA])];
+        assert_eq!(
+            assemble_classic_can_replies_with_padding(&frames, ReceivePadding::FullLength).unwrap()
+                [0]
+            .payload,
+            [0x43, 0]
+        );
+        assert_eq!(
+            assemble_classic_can_replies_with_padding(
+                &frames,
+                ReceivePadding::FullLengthWithByte(0xAA),
+            ),
+            Err(IsoTpError::PaddingByte(A))
+        );
+    }
+
+    #[test]
+    fn final_consecutive_frame_padding_is_validated() {
+        let policy = ReceivePadding::FullLengthWithByte(0xCC);
+        let first = frame(A, &[0x10, 8, 1, 2, 3, 4, 5, 6]);
+        let good = frame(A, &[0x21, 7, 8, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC]);
+        let bad = frame(A, &[0x21, 7, 8, 0xCC, 0xCC, 0, 0xCC, 0xCC]);
+        let short = frame(A, &[0x21, 7, 8]);
+        assert_eq!(
+            assemble_classic_can_replies_with_padding(&[first, good], policy).unwrap()[0].payload,
+            [1, 2, 3, 4, 5, 6, 7, 8]
+        );
+        assert_eq!(
+            assemble_classic_can_replies_with_padding(&[first, bad], policy),
+            Err(IsoTpError::PaddingByte(A))
+        );
+        assert_eq!(
+            assemble_classic_can_replies_with_padding(&[first, short], policy),
+            Err(IsoTpError::PaddingLength(A))
+        );
+    }
+
+    #[test]
+    fn fully_used_frames_do_not_require_padding_bytes() {
+        let policy = ReceivePadding::FullLengthWithByte(0xAA);
+        let frames = [
+            frame(A, &[0x10, 13, 1, 2, 3, 4, 5, 6]),
+            frame(A, &[0x21, 7, 8, 9, 10, 11, 12, 13]),
+        ];
+        assert_eq!(
+            assemble_classic_can_replies_with_padding(&frames, policy).unwrap()[0].payload,
+            [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+        );
+    }
+
+    #[test]
+    fn bad_padding_in_one_ecu_rejects_entire_text_transaction() {
+        let policy = ReceivePadding::FullLengthWithByte(0xAA);
+        let raw = "7E8 02 43 00 AA AA AA AA AA\r7E9 02 43 00 AA AA AA AA BB";
+        assert_eq!(parse_elm_classic_can_reply(raw).unwrap().len(), 2);
+        assert_eq!(
+            parse_elm_classic_can_reply_with_padding(raw, policy),
+            Err(IsoTpError::PaddingByte(B))
+        );
+    }
+
+    #[test]
+    fn padding_checks_do_not_mask_truncated_payload() {
+        let policy = ReceivePadding::FullLengthWithByte(0);
+        assert_eq!(
+            assemble_classic_can_replies_with_padding(&[frame(A, &[3, 0x41])], policy),
+            Err(IsoTpError::InvalidFrame(A))
         );
     }
 }
