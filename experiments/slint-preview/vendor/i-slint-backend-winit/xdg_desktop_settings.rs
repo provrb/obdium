@@ -336,6 +336,39 @@ pub(crate) fn spawn(
 mod tests {
     use super::*;
 
+    // ReadOne returns the value directly; legacy Read adds a variant layer.
+    // Exercise both shapes using the actual zbus 6 wire types.
+    #[test]
+    fn direct_and_legacy_portal_variants_preserve_color_scheme() {
+        use zbus::{OwnedVariant, Variant};
+
+        let direct = OwnedVariant::try_from(Variant::U32(1)).unwrap();
+        let legacy = OwnedVariant::try_from(Variant::Variant(Box::new(Variant::U32(1))))
+            .unwrap();
+        let wrong_type = OwnedVariant::try_from(Variant::Bool(true)).unwrap();
+        assert!(matches!(xdg_color_scheme_to_slint(direct), ColorScheme::Dark));
+        assert!(matches!(xdg_color_scheme_to_slint(legacy), ColorScheme::Dark));
+        assert!(matches!(xdg_color_scheme_to_slint(wrong_type), ColorScheme::Unknown));
+    }
+
+    #[test]
+    fn portal_millisecond_values_preserve_gnome_and_kde_formats() {
+        use zbus::{OwnedVariant, Variant};
+
+        let gnome = OwnedVariant::try_from(Variant::I32(250)).unwrap();
+        let kde = OwnedVariant::try_from(Variant::from(" 250 ")).unwrap();
+        let invalid = OwnedVariant::try_from(Variant::from("not a number")).unwrap();
+        let zero = OwnedVariant::try_from(Variant::I32(0)).unwrap();
+        let negative = OwnedVariant::try_from(Variant::I32(-1)).unwrap();
+        let expected = Some(Duration::from_millis(250));
+
+        assert_eq!(positive_millis(&gnome), expected);
+        assert_eq!(positive_millis(&kde), expected);
+        assert_eq!(positive_millis(&invalid), None);
+        assert_eq!(positive_millis(&zero), None);
+        assert_eq!(positive_millis(&negative), None);
+    }
+
     #[test]
     fn fallback_only_for_unknown_method() {
         let missing = zbus::Error::FDO(Box::new(zbus::fdo::Error::UnknownMethod(
