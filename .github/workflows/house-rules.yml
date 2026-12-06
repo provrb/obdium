@@ -25,6 +25,8 @@ jobs:
           persist-credentials: false
       - name: Test checker
         run: python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
+      - name: Test local development maintenance
+        run: python3 -B -m unittest discover -s dev-maintenance -p 'test_*.py' -v
       - name: Test stacked branch ancestry helper
         run: bash scripts/tests/test-stacked-base.sh
       - name: Validate repository governance
