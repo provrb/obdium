@@ -90,6 +90,23 @@ jobs:
           rustup default 1.100.0
       - name: Verify locked resolution
         run: cargo metadata --locked --format-version 1 --no-deps
+      - name: Collect locked license evidence (inventory only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -B ../../scripts/tests/test_inventory_f22_licenses.py
+          target=$(rustc -vV | sed -n 's/^host: //p')
+          case "$target" in
+            x86_64-pc-windows-msvc|x86_64-unknown-linux-gnu) ;;
+            *) echo "Unexpected license inventory target: $target" >&2; exit 1 ;;
+          esac
+          license_tmp=$(mktemp -d)
+          trap 'rm -rf "$license_tmp"' EXIT
+          cargo metadata --locked --format-version 1 > "$license_tmp/metadata.json"
+          cargo metadata --locked --format-version 1 --filter-platform "$target" > "$license_tmp/target.json"
+          python -B ../../scripts/dependencies/inventory_f22_licenses.py \
+            --lock Cargo.lock --metadata "$license_tmp/metadata.json" \
+            --target-metadata "$license_tmp/target.json" --target "$target"
       - name: Install Linux native window prerequisites
         if: runner.os == 'Linux'
         run: |
