@@ -83,10 +83,19 @@ def accessible_tree(application: object) -> list[object]:
 
 def named_nodes(application: object) -> list[tuple[str, object]]:
     application.clear_cache()
-    return [
-        (node.get_name() or "", node)
-        for node in accessible_tree(application)
-    ]
+    pending = deque([(application, 0)])
+    named: list[tuple[str, object]] = []
+    while pending:
+        if len(named) + len(pending) > MAX_TREE_NODES:
+            raise RuntimeError("AT-SPI tree exceeded the 256-node smoke-test limit")
+        node, depth = pending.popleft()
+        named.append((node.get_name() or "", node))
+        if depth < MAX_TREE_DEPTH:
+            for child in children_of(node):
+                if len(named) + len(pending) >= MAX_TREE_NODES:
+                    raise RuntimeError("AT-SPI tree exceeded the 256-node smoke-test limit")
+                pending.append((child, depth + 1))
+    return named
 
 
 def require_combo_labels(application: object, required: set[str]) -> None:
@@ -123,7 +132,7 @@ def wait_for_button(
             if current == name and node.get_role() == Atspi.Role.PUSH_BUTTON
         ]
         if len(matches) > 1:
-            raise AssertionError(f"AT-SPI exposed duplicate buttons named {name!r}")
+            raise DuplicateButtonError(f"AT-SPI exposed duplicate buttons named {name!r}")
         if matches:
             states = matches[0].get_state_set()
             is_enabled = states.contains(Atspi.StateType.ENABLED)
@@ -133,6 +142,37 @@ def wait_for_button(
     raise TimeoutError(
         f"AT-SPI button {name!r} did not reach its expected enabled state"
     )
+
+
+class DuplicateButtonError(AssertionError):
+    """A snapshot exposes more than one matching button."""
+
+
+def wait_for_transition_button(
+    application: object,
+    name: str,
+    deadline: float,
+    *,
+    desktop: object,
+    process: subprocess.Popen[bytes],
+) -> object:
+    try:
+        return wait_for_button(application, name, deadline, enabled=True)
+    except DuplicateButtonError as error:
+        # The layout changes on activation. Discard the complete snapshot,
+        # allow one fresh traversal of the same process, and require uniqueness.
+        if process.poll() is not None or time.monotonic() >= deadline:
+            raise
+        fresh = find_application(desktop, process.pid)
+        if (
+            fresh is None
+            or fresh.get_child_count() < 1
+            or process.poll() is not None
+            or time.monotonic() >= deadline
+        ):
+            raise
+        print(f"AT-SPI discarded duplicate transition snapshot: {error}", file=sys.stderr)
+        return wait_for_button(fresh, name, deadline, enabled=True)
 
 
 def require_keyboard_focusable(button: object, name: str) -> None:
@@ -398,11 +438,12 @@ def run(executable: Path) -> int:
         )
         send_space_key()
         wait_for_accessible_name(application, ACTIVE_DEMO_NAME, interaction_deadline)
-        end_demo = wait_for_button(
+        end_demo = wait_for_transition_button(
             application,
             END_DEMO_NAME,
             interaction_deadline,
-            enabled=True,
+            desktop=desktop,
+            process=process,
         )
         require_keyboard_focusable(end_demo, END_DEMO_NAME)
         require_combo_labels(application, REQUIRED_ACTIVE_COMBO_NAMES)
