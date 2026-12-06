@@ -1,5 +1,9 @@
+import hashlib
 import importlib.util
+import io
+import json
 from pathlib import Path
+import tarfile
 import tempfile
 import unittest
 
@@ -85,6 +89,96 @@ class InventoryTests(unittest.TestCase):
     def test_missing_registry_checksum_flagged(self):
         self.entry.pop("checksum")
         self.assertIn("missing_registry_checksum", self.build()["packages"][0]["review_flags"])
+
+
+class ProvenanceTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        base = Path(self.temp.name) / "registry"
+        self.root = base / "src" / "index" / "fixture-1.0.0"
+        self.root.mkdir(parents=True)
+        self.archive = base / "cache" / "index" / "fixture-1.0.0.crate"
+        self.archive.parent.mkdir(parents=True)
+        self.package = {"manifest_path": str(self.root / "Cargo.toml"), "repository": "https://github.com/example/fixture"}
+        self.entry = {"name": "fixture", "version": "1.0.0", "source": "registry+https://github.com/rust-lang/crates.io-index", "checksum": "a" * 64}
+        self.vcs = {"git": {"sha1": "b" * 40}, "path_in_vcs": "crates/fixture"}
+
+    def write_archive(self, entries):
+        with tarfile.open(self.archive, "w:gz") as tar:
+            for name, value in entries:
+                content = value if isinstance(value, bytes) else json.dumps(value).encode()
+                member = tarfile.TarInfo(name)
+                member.size = len(content)
+                tar.addfile(member, io.BytesIO(content))
+        self.entry["checksum"] = hashlib.sha256(self.archive.read_bytes()).hexdigest()
+
+    def write_vcs(self, value=None):
+        self.write_archive([("fixture-1.0.0/.cargo_vcs_info.json", self.vcs if value is None else value)])
+
+    def provenance(self):
+        return MODULE.registry_provenance(self.package, self.entry)
+
+    def test_verified_archive(self):
+        self.write_vcs()
+        row = self.provenance()
+        self.assertEqual(row["status"], "verified_archive_vcs_hint")
+        self.assertEqual(row["archive_sha256"], self.entry["checksum"])
+        self.assertEqual(row["commit"], "b" * 40)
+        self.assertEqual(row["path_in_vcs"], "crates/fixture")
+        self.assertEqual(row["repository_hint"], self.package["repository"])
+        self.assertNotIn(str(self.root), str(row))
+
+    def test_missing_archive(self):
+        self.assertEqual(self.provenance()["status"], "archive_missing")
+
+    def test_checksum_mismatch(self):
+        self.write_vcs()
+        self.entry["checksum"] = "a" * 64
+        self.assertEqual(self.provenance()["status"], "checksum_mismatch")
+
+    def test_missing_vcs(self):
+        self.write_archive([("fixture-1.0.0/README", b"fixture")])
+        self.assertEqual(self.provenance()["status"], "vcs_missing")
+
+    def test_duplicate_vcs(self):
+        self.write_archive([("fixture-1.0.0/.cargo_vcs_info.json", self.vcs)] * 2)
+        self.assertEqual(self.provenance()["status"], "invalid_vcs_metadata")
+
+    def test_dirty_source(self):
+        self.vcs["git"]["dirty"] = True
+        self.write_vcs()
+        self.assertEqual(self.provenance()["status"], "dirty_or_unknown_vcs")
+
+    def test_path_escape(self):
+        self.vcs["path_in_vcs"] = "../fixture"
+        self.write_vcs()
+        self.assertEqual(self.provenance()["status"], "invalid_vcs_metadata")
+
+    def test_repository_credentials_not_logged(self):
+        self.package["repository"] = "https://secret@example.com/fixture"
+        self.write_vcs()
+        self.assertIsNone(self.provenance()["repository_hint"])
+
+    def test_non_registry(self):
+        self.entry["source"] = None
+        self.assertEqual(self.provenance()["status"], "not_registry_package")
+
+    def test_invalid_identity(self):
+        self.entry["name"] = "../fixture"
+        self.assertEqual(self.provenance()["status"], "invalid_locked_identity")
+
+    def test_wrong_layout(self):
+        self.package["manifest_path"] = str(self.root.parent / "Cargo.toml")
+        self.assertEqual(self.provenance()["status"], "unrecognized_registry_layout")
+
+    def test_invalid_json(self):
+        self.write_vcs(b"{")
+        self.assertEqual(self.provenance()["status"], "archive_read_error")
+
+    def test_nonobject_json(self):
+        self.write_vcs([])
+        self.assertEqual(self.provenance()["status"], "invalid_vcs_metadata")
 
 
 if __name__ == "__main__":
