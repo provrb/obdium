@@ -5,6 +5,11 @@ const REPO = "https://github.com/provrb/obdium";
 const REPO_API = REPO.replace("github.com", "api.github.com/repos");
 const BRANCH = "gh-pages";
 
+// Page views are counted by GoatCounter (goatcounter.com). Put the site
+// code here: "obdium" for obdium.goatcounter.com. Empty turns counting off.
+const GOATCOUNTER = "provrb";
+const IS_LOCAL = ["localhost", "127.0.0.1", "[::1]", ""].includes(location.hostname);
+
 const WORDS_A_MINUTE = 200;
 const COPIED_MS = 1500;
 // Section tabs shown in the top bar before the rest go under "More".
@@ -579,8 +584,41 @@ async function showLastUpdated() {
   let date = await github(`/commits?path=${path}&sha=${BRANCH}&per_page=1`, ([c]) => c?.commit.committer.date ?? null);
 
   // Local preview: fall back to the file's own date.
-  if (!date && ["localhost", "127.0.0.1"].includes(location.hostname)) date = articleChanged;
+  if (!date && IS_LOCAL) date = articleChanged;
   if (date) showFact("updated", `Last updated ${shortDate(date)}`);
+}
+
+/* ---------- Page views ---------- */
+
+// Counts this visit. GoatCounter ignores bots and counts a visitor once per
+// page per session, so reloading does not add views. Previews are not counted.
+function countView() {
+  if (!GOATCOUNTER || IS_LOCAL) return;
+
+  const script = document.createElement("script");
+  script.async = true;
+  script.src = "https://gc.zgo.at/count.js";
+  script.dataset.goatcounter = `https://${GOATCOUNTER}.goatcounter.com/count`;
+  document.head.append(script);
+}
+
+// Shows how many times this page has been viewed. Needs "Allow adding
+// visitor counts on your website" switched on in GoatCounter's settings.
+async function showViews() {
+  if (!GOATCOUNTER || IS_LOCAL) return;
+
+  try {
+    const path = encodeURIComponent(location.pathname);
+    const reply = await fetch(`https://${GOATCOUNTER}.goatcounter.com/counter/${path}.json`);
+    if (!reply.ok) return;
+
+    // The count arrives as text such as "1,234". Anything else is not shown.
+    const { count } = await reply.json();
+    if (!/^\d[\d,. ]*$/.test(count ?? "")) return;
+    showFact("views", `${count} ${count === "1" ? "view" : "views"}`);
+  } catch {
+    // The count is optional; the page is complete without it.
+  }
 }
 
 async function showContributors() {
@@ -702,7 +740,10 @@ function frameArticle() {
          <button class="button" data-answer="yes">Yes</button>
          <button class="button" data-answer="no">No</button>
        </div>
-       <a id="updated" href="${REPO}/commits/${BRANCH}/${sourceOf(currentPage.path)}" hidden></a>
+       <p class="facts">
+         <span id="views" hidden></span>
+         <a id="updated" href="${REPO}/commits/${BRANCH}/${sourceOf(currentPage.path)}" hidden></a>
+       </p>
      </div>
      <nav class="pager" aria-label="Previous and next page">
        ${pagerLink(PAGES[currentIndex - 1], "Previous", "previous")}
@@ -713,6 +754,7 @@ function frameArticle() {
 
   askIfHelpful();
   showLastUpdated();
+  showViews();
 }
 
 function buildOutline() {
@@ -974,6 +1016,7 @@ function buildSearch() {
 
 /* ---------- Start ---------- */
 
+countView();
 buildBar();
 buildNav();
 buildFooter();

@@ -815,6 +815,17 @@ pre:hover .copy,
   color: var(--quiet);
 }
 
+.page-end .facts {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+}
+
+.page-end .facts span:not([hidden]) + a:not([hidden])::before {
+  content: "·";
+  margin-right: 8px;
+}
+
 .page-end .helpful {
   display: flex;
   align-items: center;
