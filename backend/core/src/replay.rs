@@ -1,5 +1,5 @@
 use std::fs;
-use std::io::Read;
+use std::io::{ErrorKind, Read};
 
 use crate::{
     cmd::{Command, CommandType},
@@ -10,6 +10,37 @@ use rand::seq::IndexedRandom;
 use serde_json::{json, Value};
 
 const MAX_REPLAY_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Reads an existing recording. A missing or blank file is an empty recording;
+/// anything that is not a complete JSON array within the size bound is an error.
+fn read_recording(path: &str) -> Result<Vec<Value>, String> {
+    let file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(format!("cannot open recording: {error}")),
+    };
+    let mut contents = Vec::new();
+    file.take(MAX_REPLAY_BYTES + 1)
+        .read_to_end(&mut contents)
+        .map_err(|error| format!("cannot read recording: {error}"))?;
+    if contents.len() as u64 > MAX_REPLAY_BYTES {
+        return Err(format!("recording exceeds {MAX_REPLAY_BYTES} bytes"));
+    }
+    if contents.iter().all(u8::is_ascii_whitespace) {
+        return Ok(Vec::new());
+    }
+    serde_json::from_slice(&contents).map_err(|error| format!("recording is not valid: {error}"))
+}
+
+fn write_atomically(path: &str, contents: &[u8]) -> Result<(), String> {
+    let temporary = format!("{path}.tmp");
+    let result = fs::write(&temporary, contents).and_then(|()| fs::rename(&temporary, path));
+    if let Err(error) = result {
+        let _ = fs::remove_file(&temporary);
+        return Err(format!("cannot write recording: {error}"));
+    }
+    Ok(())
+}
 
 impl OBD {
     pub fn record_requests(&mut self, state: bool, path: String) {
@@ -50,28 +81,32 @@ impl OBD {
         println!("Replaying requests: {state:?}");
     }
 
+    /// Appends one request/response pair to the recording.
+    ///
+    /// Never panics and never replaces a recording it cannot fully read and
+    /// parse: on an unreadable, corrupted or oversized file, or a failed write,
+    /// recording is disabled and the original file is left untouched (BUG-019).
+    /// The new contents are written to a sibling temporary file and renamed
+    /// over the original, so an interrupted write cannot truncate it.
     pub(crate) fn save_request(&mut self, request: &Command, response: &Response) {
-        // get the current file contents
-        let mut contents_json = {
-            let contents = fs::read_to_string(&self.requests_path).expect("file read error");
-            if contents.trim().is_empty() {
-                vec![]
-            } else {
-                serde_json::from_str(&contents).unwrap_or_else(|_| vec![])
-            }
-        };
+        if let Err(error) = self.try_save_request(request, response) {
+            println!("Recording requests stopped; recording left unchanged: {error}");
+            self.record_requests = false;
+        }
+    }
 
-        let obj = json!({
+    fn try_save_request(&self, request: &Command, response: &Response) -> Result<(), String> {
+        let mut entries = read_recording(&self.requests_path)?;
+        entries.push(json!({
             "request": request.as_string(),
             "request_type": request.command_type(),
             "response": response.raw_response.as_deref().unwrap_or("")
-        });
-
-        contents_json.push(obj);
-
-        let pretty =
-            serde_json::to_string_pretty(&contents_json).expect("failed pretty'ing string");
-        fs::write(&self.requests_path, pretty).expect("failed to write requests file");
+        }));
+        let pretty = serde_json::to_vec_pretty(&entries).map_err(|e| e.to_string())?;
+        if pretty.len() as u64 > MAX_REPLAY_BYTES {
+            return Err(format!("recording would exceed {MAX_REPLAY_BYTES} bytes"));
+        }
+        write_atomically(&self.requests_path, &pretty)
     }
 
     pub(crate) fn get_recorded_response(&self, request: &Command) -> Response {
@@ -233,6 +268,99 @@ mod tests {
             Some("NO DATA")
         );
         assert_eq!(fs::metadata(&path).unwrap().len(), MAX_REPLAY_BYTES + 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    fn recording_obd(root: &std::path::Path) -> OBD {
+        let mut obd = OBD::new();
+        obd.record_requests(
+            true,
+            root.join("requests.json").to_string_lossy().into_owned(),
+        );
+        assert!(obd.record_requests);
+        obd
+    }
+
+    fn atz() -> (Command, Response) {
+        (
+            Command::new_at(b"ATZ"),
+            Response::new("ELM327 v1.5\r".into(), "ELM327 v1.5".into()),
+        )
+    }
+
+    #[test]
+    fn recording_appends_entries_in_order() {
+        let (root, _) = fixture(json!([]));
+        let path = root.join("requests.json");
+        fs::write(&path, "").unwrap();
+        let mut obd = recording_obd(&root);
+        let (command, response) = atz();
+        obd.save_request(&command, &response);
+        obd.save_request(&Command::new_at(b"ATE0"), &response);
+
+        let entries: Vec<Value> = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0]["request"], "ATZ");
+        assert_eq!(entries[1]["request"], "ATE0");
+        assert!(obd.record_requests);
+        assert!(!root.join("requests.json.tmp").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn corrupted_recording_is_preserved_and_recording_stops() {
+        let (root, _) = fixture(json!([]));
+        let path = root.join("requests.json");
+        let corrupted = b"[{\"request\":\"010C\"";
+        fs::write(&path, corrupted).unwrap();
+        let mut obd = recording_obd(&root);
+        let (command, response) = atz();
+        obd.save_request(&command, &response);
+
+        assert_eq!(fs::read(&path).unwrap(), corrupted);
+        assert!(!obd.record_requests);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn oversized_recording_is_preserved_and_recording_stops() {
+        let (root, _) = fixture(json!([]));
+        let path = root.join("requests.json");
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(MAX_REPLAY_BYTES + 1)
+            .unwrap();
+        let mut obd = recording_obd(&root);
+        let (command, response) = atz();
+        obd.save_request(&command, &response);
+
+        assert_eq!(fs::metadata(&path).unwrap().len(), MAX_REPLAY_BYTES + 1);
+        assert!(!obd.record_requests);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn unreadable_or_vanished_recording_path_never_panics() {
+        let (root, _) = fixture(json!([]));
+        let mut obd = recording_obd(&root);
+        // A directory in place of the recording file cannot be read or replaced.
+        let path = root.join("requests.json");
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        let (command, response) = atz();
+        obd.save_request(&command, &response);
+        assert!(!obd.record_requests);
+        assert!(path.is_dir());
+
+        // A recording deleted while enabled is recreated rather than panicking.
+        fs::remove_dir(&path).unwrap();
+        obd.record_requests = true;
+        obd.save_request(&command, &response);
+        assert!(obd.record_requests);
+        let entries: Vec<Value> = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(entries.len(), 1);
         fs::remove_dir_all(root).unwrap();
     }
 }
