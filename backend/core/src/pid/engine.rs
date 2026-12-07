@@ -1,5 +1,7 @@
 use std::fmt;
 
+use crate::live_data::LivePid;
+
 use crate::{
     scalar::{Scalar, Unit},
     Command, SensorNumber, Service, OBD,
@@ -50,11 +52,9 @@ fn rpm_from_response(
     preferences: crate::scalar::UnitPreferences,
 ) -> Scalar {
     match response.checked_pid_data::<2>(&[0x41, 0x0C]) {
-        Ok(bytes) => Scalar::new(
-            f32::from(u16::from_be_bytes(bytes)) / 4.0,
-            Unit::RPM,
-            Some(preferences),
-        ),
+        Ok(bytes) => LivePid::EngineSpeed
+            .decode_data(&bytes, Some(preferences))
+            .unwrap_or_else(Scalar::no_data),
         Err(_) => Scalar::no_data(),
     }
 }
@@ -77,22 +77,18 @@ impl OBD {
     pub fn engine_load(&mut self) -> Scalar {
         self.query(Command::new_pid(b"0104"))
             .map_checked_pid_data::<1>(&[0x41, 0x04], |[a]| {
-                Scalar::new(
-                    f32::from(a) / 2.55,
-                    Unit::Percent,
-                    Some(self.unit_preferences),
-                )
+                LivePid::EngineLoad
+                    .decode_data(&[a], Some(self.unit_preferences))
+                    .unwrap_or_else(Scalar::no_data)
             })
     }
 
     pub fn coolant_temp(&mut self) -> Scalar {
         self.query(Command::new_pid(b"0105"))
             .map_checked_pid_data::<1>(&[0x41, 0x05], |[a]| {
-                Scalar::new(
-                    f32::from(a) - 40.0,
-                    Unit::Celsius,
-                    Some(self.unit_preferences),
-                )
+                LivePid::CoolantTemperature
+                    .decode_data(&[a], Some(self.unit_preferences))
+                    .unwrap_or_else(Scalar::no_data)
             })
     }
 

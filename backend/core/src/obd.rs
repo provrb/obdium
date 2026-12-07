@@ -3,6 +3,8 @@ use sqlite::State;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::str::{self, FromStr};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 use thiserror::Error;
@@ -77,6 +79,8 @@ pub enum Error {
     ReplyIdleTimeout,
     #[error("Adapter transaction exceeded the total deadline")]
     ReplyDeadlineExceeded,
+    #[error("Diagnostic session cancelled")]
+    Cancelled,
 }
 
 // Limit a single adapter reply to avoid unbounded allocation if its prompt is lost.
@@ -133,6 +137,14 @@ fn reset_identification(raw: &str) -> Option<&str> {
         (None, None) => Some(banner),
         (Some(version), None) if version_valid(version) => Some(banner),
         _ => None,
+    }
+}
+
+fn check_cancelled(stop: Option<&AtomicBool>) -> Result<(), Error> {
+    if stop.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+        Err(Error::Cancelled)
+    } else {
+        Ok(())
     }
 }
 
@@ -220,12 +232,15 @@ fn read_serial_prompt(
     port: &mut dyn SerialPort,
     until: u8,
     start: Instant,
+    stop: Option<&AtomicBool>,
 ) -> Result<String, Error> {
+    check_cancelled(stop)?;
     let mut timeout = port.timeout();
     read_prompt_with_deadline(
         until,
         || start.elapsed(),
         |buffer, remaining| {
+            check_cancelled(stop)?;
             // Avoid reconfiguring the port for every byte while the full idle budget remains.
             if timeout != remaining {
                 port.set_timeout(remaining).map_err(map_serial_error)?;
@@ -234,7 +249,10 @@ fn read_serial_prompt(
             if start.elapsed() >= ADAPTER_REPLY_DEADLINE {
                 return Err(Error::ReplyDeadlineExceeded);
             }
-            port.read(buffer).map_err(map_read_error)
+            check_cancelled(stop)?;
+            let result = port.read(buffer).map_err(map_read_error);
+            check_cancelled(stop)?;
+            result
         },
     )
 }
@@ -356,6 +374,7 @@ impl Write for DummySerialPort {
 #[derive(Default)]
 pub struct OBD {
     connection: Option<Box<dyn SerialPort>>,
+    shutdown: Option<Arc<AtomicBool>>,
     transaction_started_at: Option<Instant>,
     current_pid00: Option<Pid00Inventory>,
     elm_version: Option<String>,
@@ -377,7 +396,23 @@ impl OBD {
         }
     }
 
+    pub(crate) fn with_shutdown(shutdown: Arc<AtomicBool>) -> Self {
+        Self {
+            shutdown: Some(shutdown),
+            ..Self::new()
+        }
+    }
+
+    fn ensure_active(&mut self) -> Result<(), Error> {
+        if let Err(error) = check_cancelled(self.shutdown.as_deref()) {
+            self.disconnect();
+            return Err(error);
+        }
+        Ok(())
+    }
+
     pub fn connect(&mut self, port: &str, baud_rate: u32, protocol: u8) -> Result<(), Error> {
+        self.ensure_active()?;
         if self.connection.is_some() {
             return Ok(());
         }
@@ -401,10 +436,12 @@ impl OBD {
         let selection =
             ProtocolSelection::try_from(protocol).map_err(|_| Error::InvalidProtocol(protocol))?;
 
+        self.ensure_active()?;
         self.connection = serialport::new(port, baud_rate)
             .timeout(Duration::from_secs(1))
             .open()
             .ok();
+        self.ensure_active()?;
 
         if !self.is_connected() {
             return Err(Error::ConnectionFailed);
@@ -423,6 +460,7 @@ impl OBD {
             return Err(error);
         }
 
+        self.ensure_active()?;
         // This is the selected configuration, not the negotiated ECU protocol.
         self.protocol = protocol;
         Ok(())
@@ -581,7 +619,10 @@ impl OBD {
                 self.get_recorded_response(&command)
             } else {
                 self.send_command(&mut command)
-                    .map_err(|_| Error::InitFailedSendingCommand(command.as_string()))?;
+                    .map_err(|error| match error {
+                        Error::Cancelled => error,
+                        _ => Error::InitFailedSendingCommand(command.as_string()),
+                    })?;
                 self.get_at_response()?
             };
 
@@ -661,6 +702,7 @@ impl OBD {
     }
 
     pub fn send_command(&mut self, req: &mut Command) -> Result<(), Error> {
+        self.ensure_active()?;
         // Any subsequent command may change adapter addressing, vehicle state,
         // or transaction provenance. Do not reuse a prior capability snapshot.
         self.current_pid00 = None;
@@ -675,6 +717,7 @@ impl OBD {
             return Ok(());
         }
 
+        let stop = self.shutdown.as_deref();
         let stream = match &mut self.connection {
             Some(stream) => stream,
             None => return Err(Error::NoConnection),
@@ -682,22 +725,28 @@ impl OBD {
 
         let start = Instant::now();
         let setup = (|| {
+            check_cancelled(stop)?;
             stream
                 .set_timeout(ADAPTER_IDLE_TIMEOUT)
                 .map_err(map_serial_error)?;
+            check_cancelled(stop)?;
             if start.elapsed() >= ADAPTER_REPLY_DEADLINE {
                 return Err(Error::ReplyDeadlineExceeded);
             }
             stream
                 .clear(serialport::ClearBuffer::All)
                 .map_err(map_serial_error)?;
+            check_cancelled(stop)?;
             if start.elapsed() >= ADAPTER_REPLY_DEADLINE {
                 return Err(Error::ReplyDeadlineExceeded);
             }
             Ok(())
         })();
         if let Err(error) = setup {
-            if matches!(&error, Error::NoConnection | Error::ReplyDeadlineExceeded) {
+            if matches!(
+                &error,
+                Error::NoConnection | Error::ReplyDeadlineExceeded | Error::Cancelled
+            ) {
                 self.disconnect();
             }
             return Err(error);
@@ -709,6 +758,7 @@ impl OBD {
             &cmd,
             || start.elapsed(),
             |bytes, remaining| {
+                check_cancelled(stop)?;
                 if timeout != remaining {
                     stream.set_timeout(remaining).map_err(map_serial_error)?;
                     timeout = remaining;
@@ -716,9 +766,12 @@ impl OBD {
                 if start.elapsed() >= ADAPTER_REPLY_DEADLINE {
                     return Err(Error::ReplyDeadlineExceeded);
                 }
-                stream
+                check_cancelled(stop)?;
+                let result = stream
                     .write(bytes)
-                    .map_err(|error| Error::AdapterReadWriteError(error.to_string()))
+                    .map_err(|error| Error::AdapterReadWriteError(error.to_string()));
+                check_cancelled(stop)?;
+                result
             },
         );
         if let Err(error) = result {
@@ -726,6 +779,7 @@ impl OBD {
             return Err(error);
         }
 
+        self.ensure_active()?;
         self.transaction_started_at = Some(start);
         Ok(())
     }
@@ -926,6 +980,7 @@ impl OBD {
     }
 
     pub(crate) fn read_until(&mut self, until: u8) -> Result<String, Error> {
+        self.ensure_active()?;
         let start = self
             .transaction_started_at
             .take()
@@ -941,16 +996,18 @@ impl OBD {
 
         // The buffer is cleared before sending a command, never after it.
         // A fast adapter may already have returned the entire reply.
-        let response = match read_serial_prompt(port.as_mut(), until, start) {
-            Ok(response) => response,
-            Err(error) => {
-                // Without a validated prompt boundary, the next reply cannot be
-                // attributed safely. Require an explicit reconnect; never retry.
-                self.disconnect();
-                return Err(error);
-            }
-        };
+        let response =
+            match read_serial_prompt(port.as_mut(), until, start, self.shutdown.as_deref()) {
+                Ok(response) => response,
+                Err(error) => {
+                    // Without a validated prompt boundary, the next reply cannot be
+                    // attributed safely. Require an explicit reconnect; never retry.
+                    self.disconnect();
+                    return Err(error);
+                }
+            };
 
+        self.ensure_active()?;
         if response.contains("UNABLE TO CONNECT") {
             // A complete prompt proves the adapter replied, not that the vehicle did.
             // Keep the synchronized serial transport available for explicit follow-up.
@@ -1565,6 +1622,8 @@ mod serial_prompt_tests {
         fail_write: bool,
         eof_when_empty: bool,
         scripted_replies: VecDeque<Vec<u8>>,
+        cancel_on_read: Option<Arc<AtomicBool>>,
+        cancel_on_write: Option<Arc<AtomicBool>>,
     }
 
     #[derive(Clone)]
@@ -1679,6 +1738,9 @@ mod serial_prompt_tests {
         fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
             let mut state = self.state.lock().unwrap();
             state.reads += 1;
+            if let Some(flag) = &state.cancel_on_read {
+                flag.store(true, Ordering::Release);
+            }
             if buffer.is_empty() {
                 return Ok(0);
             }
@@ -1701,6 +1763,9 @@ mod serial_prompt_tests {
                 return Err(io::Error::new(io::ErrorKind::BrokenPipe, "fixture write"));
             }
             state.written.extend_from_slice(buffer);
+            if let Some(flag) = &state.cancel_on_write {
+                flag.store(true, Ordering::Release);
+            }
             // Simulate an adapter whose reply is already queued when write returns.
             let reply = state
                 .scripted_replies
@@ -1732,6 +1797,51 @@ mod serial_prompt_tests {
             b"OK\r>".to_vec(),
             selection_reply.to_vec(),
         ])
+    }
+
+    #[test]
+    fn cancellation_before_dispatch_prevents_any_serial_io() {
+        let (mut obd, state) = fixture_obd(FixtureState::default());
+        obd.shutdown = Some(Arc::new(AtomicBool::new(true)));
+        assert!(matches!(
+            obd.send_command(&mut Command::new_pid(b"0100")),
+            Err(Error::Cancelled)
+        ));
+        assert!(!obd.is_connected());
+        assert!(state.lock().unwrap().events.is_empty());
+    }
+
+    #[test]
+    fn cancellation_during_initialization_write_stops_followup_commands() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let (mut obd, state) = fixture_obd(FixtureState {
+            cancel_on_write: Some(Arc::clone(&stop)),
+            ..Default::default()
+        });
+        obd.shutdown = Some(stop);
+        assert!(matches!(
+            obd.initialize_protocol(ProtocolSelection::try_from(6).unwrap(), 6),
+            Err(Error::Cancelled)
+        ));
+        assert!(!obd.is_connected());
+        let state = state.lock().unwrap();
+        assert_eq!(state.written, b"ATZ\r");
+        assert_eq!(state.reads, 0);
+    }
+
+    #[test]
+    fn cancellation_during_read_discards_even_a_complete_prompt() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let (mut obd, state) = fixture_obd(FixtureState {
+            cancel_on_read: Some(Arc::clone(&stop)),
+            scripted_replies: VecDeque::from([b">".to_vec()]),
+            ..Default::default()
+        });
+        obd.shutdown = Some(stop);
+        obd.send_command(&mut Command::new_pid(b"0100")).unwrap();
+        assert!(matches!(obd.get_at_response(), Err(Error::Cancelled)));
+        assert!(!obd.is_connected());
+        assert_eq!(state.lock().unwrap().reads, 1);
     }
 
     #[test]
