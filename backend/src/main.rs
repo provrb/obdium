@@ -58,7 +58,7 @@ fn try_load_vpic_database(
     let description = match &result {
         Ok(VpicPreparation::AlreadyPresent) => return Ok(()),
         Ok(VpicPreparation::Installed) => "Local VIN database prepared successfully.",
-        Err(_) => "Local VIN database preparation failed. Existing files were preserved; inspect the database before retrying.",
+        Err(_) => "Local VIN database preparation failed. Any invalid files were kept with an .invalid suffix; restart the app to retry.",
     };
     let _ = window.emit(
         "display-notification",

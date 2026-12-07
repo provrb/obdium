@@ -24,6 +24,10 @@ READ_SAMPLE_NAME = "Read synthetic sample again"
 WINDOW_TITLE = "OBDium | Slint preview"
 PRIVATE_ATSPI_BUS_ENV = "OBDIUM_PRIVATE_ATSPI_BUS"
 INTERACTION_TIMEOUT_SECONDS = 8
+SAMPLE_TEXT = "1726 rpm (synthetic)"
+STALE_TEXT = "Stale sample — request again"
+# PreviewSession marks a sample stale after 5 s; allow scheduling slack.
+STALE_TIMEOUT_SECONDS = 12
 REQUIRED_TEXT_NAMES = {
     "OBDium",
     "Engine speed",
@@ -156,11 +160,14 @@ def wait_for_button_state(
 
 def wait_for_accessible_name(application: object, name: str, deadline: float) -> None:
     while time.monotonic() < deadline:
-        names = {node.get_name() or "" for node in accessible_tree(application)}
-        if name in names:
+        if name in accessible_names(application):
             return
         time.sleep(0.05)
     raise TimeoutError(f"AT-SPI tree did not expose {name!r}")
+
+
+def accessible_names(application: object) -> set[str]:
+    return {node.get_name() or "" for node in accessible_tree(application)}
 
 
 def enable_atspi_for_smoke() -> None:
@@ -275,8 +282,18 @@ def run(executable: Path) -> int:
         )
         if not focused_sample.get_state_set().contains(Atspi.StateType.ENABLED):
             raise AssertionError("focused synthetic sample button is not enabled")
+        # Starting the demo already published a sample, so seeing it again
+        # would not prove the second activation. Wait until that sample is
+        # stale: only a new request can bring the sample text back.
+        wait_for_accessible_name(
+            application, STALE_TEXT, time.monotonic() + STALE_TIMEOUT_SECONDS
+        )
+        if SAMPLE_TEXT in accessible_names(application):
+            raise AssertionError("stale state still exposes the previous sample")
         run_xdotool("key", "--clearmodifiers", "Return")
-        wait_for_accessible_name(application, "1726 rpm (synthetic)", interaction_deadline)
+        wait_for_accessible_name(
+            application, SAMPLE_TEXT, time.monotonic() + INTERACTION_TIMEOUT_SECONDS
+        )
 
         print(
             "AT-SPI smoke passed: initial names/states and Tab/Enter activation "
