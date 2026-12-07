@@ -1,0 +1,176 @@
+name: Slint preview
+
+on:
+  pull_request:
+    paths:
+      - 'experiments/slint-preview/**'
+      - 'backend/core/**'
+      - 'backend/src/**'
+      - '.github/workflows/slint-preview.yml'
+      - 'scripts/check-native-deps.sh'
+      - 'scripts/tests/test-native-deps.sh'
+      - 'backend/Cargo.*'
+      - 'scripts/check-core-source.sh'
+      - 'scripts/tests/test-core-source.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  format:
+    name: Slint preview / format
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: experiments/slint-preview
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal --component rustfmt
+          rustup default 1.100.0
+      - name: Require committed lock
+        run: git ls-files --error-unmatch Cargo.lock
+      - name: Fast Rust formatting check
+        id: fmt
+        run: cargo fmt --all -- --check
+      - name: Verify shared diagnostic source
+        working-directory: .
+        shell: bash
+        run: |
+          bash scripts/tests/test-core-source.sh
+          cargo metadata --manifest-path backend/Cargo.toml --locked --format-version 1 --no-deps > "$RUNNER_TEMP/desktop-source.json"
+          cargo metadata --manifest-path backend/core/Cargo.toml --locked --format-version 1 --no-deps > "$RUNNER_TEMP/core-source.json"
+          cargo metadata --manifest-path experiments/slint-preview/Cargo.toml --locked --format-version 1 --no-deps > "$RUNNER_TEMP/native-source.json"
+          bash scripts/check-core-source.sh "$RUNNER_TEMP/desktop-source.json" "$RUNNER_TEMP/core-source.json" "$RUNNER_TEMP/native-source.json"
+      - name: Capture formatting patch
+        id: capture
+        if: failure() && steps.fmt.outcome == 'failure'
+        working-directory: .
+        shell: bash
+        run: |
+          cargo fmt --manifest-path experiments/slint-preview/Cargo.toml --all
+          git diff --binary -- backend/src backend/core experiments/slint-preview > "$RUNNER_TEMP/slint-rustfmt.patch"
+          git restore --worktree -- backend/src backend/core experiments/slint-preview
+          test -s "$RUNNER_TEMP/slint-rustfmt.patch"
+          git apply --check "$RUNNER_TEMP/slint-rustfmt.patch"
+      - name: Upload formatting patch
+        if: failure() && steps.fmt.outcome == 'failure' && steps.capture.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: slint-rustfmt-patch
+          path: ${{ runner.temp }}/slint-rustfmt.patch
+          if-no-files-found: error
+          retention-days: 7
+  native:
+    name: Slint preview / ${{ matrix.os }}
+    needs: format
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    defaults:
+      run:
+        working-directory: experiments/slint-preview
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal --component clippy
+          rustup default 1.100.0
+      - name: Verify locked resolution
+        run: cargo metadata --locked --format-version 1 --no-deps
+      - name: Collect locked license evidence (inventory only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -B ../../scripts/tests/test_inventory_f22_licenses.py
+          target=$(rustc -vV | sed -n 's/^host: //p')
+          case "$target" in
+            x86_64-pc-windows-msvc|x86_64-unknown-linux-gnu) ;;
+            *) echo "Unexpected license inventory target: $target" >&2; exit 1 ;;
+          esac
+          license_tmp=$(mktemp -d)
+          trap 'rm -rf "$license_tmp"' EXIT
+          cargo metadata --locked --format-version 1 > "$license_tmp/metadata.json"
+          cargo metadata --locked --format-version 1 --filter-platform "$target" > "$license_tmp/target.json"
+          python -B ../../scripts/dependencies/inventory_f22_licenses.py \
+            --lock Cargo.lock --metadata "$license_tmp/metadata.json" \
+            --target-metadata "$license_tmp/target.json" --target "$target"
+      - name: Install Linux native window prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libx11-xcb-dev xinput libxcursor-dev libxkbcommon-dev \
+            libxkbcommon-x11-dev libx11-dev libwayland-dev libfontconfig1-dev \
+            libudev-dev pkg-config xvfb xauth x11-utils at-spi2-core dbus-daemon \
+            gir1.2-atspi-2.0 python3-gi xdotool
+      - name: Verify native dependency boundary
+        shell: bash
+        run: |
+          cargo tree --locked --prefix none --edges normal,build --format '{p}' > "$RUNNER_TEMP/slint-tree.txt"
+          bash ../../scripts/tests/test-native-deps.sh
+          bash ../../scripts/check-native-deps.sh native "$RUNNER_TEMP/slint-tree.txt" Cargo.lock
+          if grep -qE '^pin-utils v' "$RUNNER_TEMP/slint-tree.txt"; then
+            echo 'Unmaintained pin-utils reintroduced into the Slint preview dependency graph' >&2
+            exit 1
+          fi
+          cargo tree --locked --target x86_64-unknown-linux-gnu --prefix none --edges normal,build --format '{p}' > "$RUNNER_TEMP/slint-linux-tree.txt"
+          bash ../../scripts/check-native-deps.sh native "$RUNNER_TEMP/slint-linux-tree.txt"
+          if grep -qE '^ttf-parser v' "$RUNNER_TEMP/slint-linux-tree.txt"; then
+            echo 'Unmaintained ttf-parser reintroduced into the Slint Linux Wayland dependency graph' >&2
+            exit 1
+          fi
+          if ! grep -qE '^crossfont v0\.9\.0$' "$RUNNER_TEMP/slint-linux-tree.txt"; then
+            echo 'Expected the reviewed crossfont 0.9.0 Wayland decoration backend' >&2
+            exit 1
+          fi
+          if ! grep -qE '^yeslogic-fontconfig-sys v6\.' "$RUNNER_TEMP/slint-linux-tree.txt" || grep -qE '^yeslogic-fontconfig-sys v5\.' "$RUNNER_TEMP/slint-linux-tree.txt"; then
+            echo 'Slint Linux graph must use one fontconfig linker version (yeslogic 6)' >&2
+            exit 1
+          fi
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --locked
+      - name: Release build (no publishing)
+        run: cargo build --release --locked
+      - name: Smoke test actual native window (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $smoke = Start-Process -FilePath ".\target\release\obdium-slint-preview.exe" -ArgumentList "--smoke-test" -NoNewWindow -PassThru
+          if (-not $smoke.WaitForExit(30000)) {
+            $smoke.Kill()
+            [void]$smoke.WaitForExit(5000)
+            throw "Windows native window smoke exceeded 30 seconds"
+          }
+          if ($smoke.ExitCode -ne 0) {
+            throw "Windows native window smoke failed with exit code $($smoke.ExitCode)"
+          }
+      - name: Smoke test Linux AT-SPI tree
+        if: runner.os == 'Linux'
+        shell: bash
+        # The smoke deliberately waits ~5 s for the first sample to become
+        # stale, so the second activation is proven by a new sample.
+        run: |
+          xvfb-run -a timeout --kill-after=5s 45s dbus-run-session -- env OBDIUM_PRIVATE_ATSPI_BUS=1 /usr/bin/python3 ../../scripts/tests/slint_atspi_smoke.py ./target/release/obdium-slint-preview
+      - name: Smoke test actual native window (Linux X11)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          xvfb-run -a timeout --kill-after=5s 25s env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET ./target/release/obdium-slint-preview --smoke-test
+      - name: Verify tracked sources and manifests unchanged
+        working-directory: .
+        run: git diff --exit-code -- experiments/slint-preview backend/core backend/src

@@ -1,0 +1,25 @@
+[package]
+name = "obdium-slint-preview"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.95"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+obdium = { package = "obdium-core-probe", path = "../../backend/core" }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-18", "accessibility"] }
+
+[build-dependencies]
+slint-build = "=1.19.1"
+
+[patch.crates-io]
+spin_on = { path = "vendor/spin_on" }
+i-slint-backend-winit = { path = "vendor/i-slint-backend-winit" }
+sctk-adwaita = { path = "vendor/sctk-adwaita" }
+i-slint-core = { path = "vendor/i-slint-core" }
+accesskit_unix = { path = "vendor/accesskit_unix" }
+accesskit_atspi_common = { path = "vendor/accesskit_atspi_common" }
+atspi = { path = "vendor/atspi" }
+atspi-common = { path = "vendor/atspi-common" }
+atspi-proxies = { path = "vendor/atspi-proxies" }
