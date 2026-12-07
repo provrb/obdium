@@ -9,6 +9,7 @@ use xz2::{read::XzDecoder, stream::Stream};
 const EXPECTED_BYTES: u64 = 1_453_146_112;
 const XZ_DECODER_MEMORY_LIMIT_BYTES: u64 = 128 * 1024 * 1024;
 const SQLITE_HEADER: &[u8; 16] = b"SQLite format 3\0";
+const MAX_QUARANTINE_NAMES: u32 = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VpicPreparation {
@@ -16,8 +17,11 @@ pub enum VpicPreparation {
     Installed,
 }
 
-/// Never overwrite an existing database. An invalid existing file requires
-/// explicit recovery. Size and signature checks are not a full integrity audit.
+/// Never overwrite or delete an existing file. An invalid existing database
+/// (for example one truncated by the legacy non-atomic installer) and a
+/// staging file left by an interrupted installation are moved aside to a
+/// unique `.invalid-N` name and preserved, then installation is retried once.
+/// Size and signature checks are not a full integrity audit.
 pub fn prepare_vpic_database(archive: &Path, destination: &Path) -> io::Result<VpicPreparation> {
     prepare_database(archive, destination, EXPECTED_BYTES)
 }
@@ -43,6 +47,34 @@ fn validate(file: &mut File, expected: u64) -> io::Result<()> {
 // The staging filename is reserved with create_new, never truncated. The
 // destination directory must be controlled by the application/user.
 struct StagingFile(PathBuf);
+
+/// Moves `path` to the first free `<path>.invalid-N` without clobbering:
+/// a hard link to a new name, then removal of the original name.
+fn quarantine(path: &Path) -> io::Result<PathBuf> {
+    for index in 1..=MAX_QUARANTINE_NAMES {
+        let mut name = path.as_os_str().to_os_string();
+        name.push(format!(".invalid-{index}"));
+        let target = PathBuf::from(name);
+        match fs::hard_link(path, &target) {
+            Ok(()) => {
+                fs::remove_file(path)?;
+                return Ok(target);
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "Too many preserved invalid VPIC files; remove old ones to retry",
+    ))
+}
+
+fn staging_path(destination: &Path) -> PathBuf {
+    let mut name = destination.as_os_str().to_os_string();
+    name.push(".installing");
+    PathBuf::from(name)
+}
 
 impl Drop for StagingFile {
     fn drop(&mut self) {
@@ -71,8 +103,18 @@ fn prepare_database_with_memory_limit(
 ) -> io::Result<VpicPreparation> {
     match fs::symlink_metadata(destination) {
         Ok(metadata) if metadata.is_file() => {
-            validate(&mut File::open(destination)?, expected)?;
-            return Ok(VpicPreparation::AlreadyPresent);
+            match validate(&mut File::open(destination)?, expected) {
+                Ok(()) => return Ok(VpicPreparation::AlreadyPresent),
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof
+                    ) =>
+                {
+                    quarantine(destination)?;
+                }
+                Err(error) => return Err(error),
+            }
         }
         Ok(_) => {
             return Err(io::Error::new(
@@ -88,13 +130,25 @@ fn prepare_database_with_memory_limit(
         .checked_add(1)
         .ok_or_else(|| io::Error::other("Invalid VPIC size limit"))?;
     let input = File::open(archive)?;
-    let mut staging_name = destination.as_os_str().to_os_string();
-    staging_name.push(".installing");
-    let staging_path = PathBuf::from(staging_name);
-    let mut output = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&staging_path)?;
+    let staging_path = staging_path(destination);
+    let open_staging = || {
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&staging_path)
+    };
+    let mut output = match open_staging() {
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            // Left by an interrupted installation: preserve it and retry once.
+            // Installation runs on one owned worker per application instance.
+            if !fs::symlink_metadata(&staging_path)?.is_file() {
+                return Err(error);
+            }
+            quarantine(&staging_path)?;
+            open_staging()?
+        }
+        result => result?,
+    };
     let staging = StagingFile(staging_path);
 
     let stream = Stream::new_stream_decoder(decoder_memory_limit, 0).map_err(io::Error::other)?;
@@ -188,13 +242,58 @@ mod tests {
     }
 
     #[test]
-    fn invalid_existing_database_is_preserved() {
+    fn invalid_existing_database_is_preserved_aside_and_reinstalled() {
         let fixture = Fixture::new();
-        let archive = fixture.archive(&fixture_bytes());
+        let bytes = fixture_bytes();
+        let archive = fixture.archive(&bytes);
+        let destination = fixture.destination();
+        // e.g. truncated by the legacy non-atomic installer
+        fs::write(&destination, b"existing data").unwrap();
+        assert_eq!(
+            prepare_database(&archive, &destination, 32).unwrap(),
+            VpicPreparation::Installed
+        );
+        assert_eq!(fs::read(&destination).unwrap(), bytes);
+        assert_eq!(
+            fs::read(fixture.0.join("vpic.sqlite.invalid-1")).unwrap(),
+            b"existing data"
+        );
+        assert!(!fixture.staging().exists());
+    }
+
+    #[test]
+    fn quarantine_never_overwrites_previous_preserved_files() {
+        let fixture = Fixture::new();
+        let bytes = fixture_bytes();
+        let archive = fixture.archive(&bytes);
+        let destination = fixture.destination();
+        fs::write(fixture.0.join("vpic.sqlite.invalid-1"), b"older").unwrap();
+        fs::write(&destination, b"newer").unwrap();
+        assert!(prepare_database(&archive, &destination, 32).is_ok());
+        assert_eq!(
+            fs::read(fixture.0.join("vpic.sqlite.invalid-1")).unwrap(),
+            b"older"
+        );
+        assert_eq!(
+            fs::read(fixture.0.join("vpic.sqlite.invalid-2")).unwrap(),
+            b"newer"
+        );
+        assert_eq!(fs::read(&destination).unwrap(), bytes);
+    }
+
+    #[test]
+    fn invalid_archive_never_removes_existing_database_without_preserving_it() {
+        let fixture = Fixture::new();
+        let archive = fixture.0.join("broken.xz");
+        fs::write(&archive, b"not an xz stream").unwrap();
         let destination = fixture.destination();
         fs::write(&destination, b"existing data").unwrap();
         assert!(prepare_database(&archive, &destination, 32).is_err());
-        assert_eq!(fs::read(&destination).unwrap(), b"existing data");
+        assert!(!destination.exists());
+        assert_eq!(
+            fs::read(fixture.0.join("vpic.sqlite.invalid-1")).unwrap(),
+            b"existing data"
+        );
         assert!(!fixture.staging().exists());
     }
 
@@ -231,12 +330,34 @@ mod tests {
     }
 
     #[test]
-    fn another_installation_staging_file_is_not_overwritten() {
+    fn interrupted_staging_file_is_preserved_aside_and_installation_recovers() {
+        let fixture = Fixture::new();
+        let bytes = fixture_bytes();
+        let archive = fixture.archive(&bytes);
+        fs::write(fixture.staging(), b"interrupted").unwrap();
+        assert_eq!(
+            prepare_database(&archive, &fixture.destination(), 32).unwrap(),
+            VpicPreparation::Installed
+        );
+        assert_eq!(fs::read(fixture.destination()).unwrap(), bytes);
+        assert_eq!(
+            fs::read(fixture.0.join("vpic.sqlite.installing.invalid-1")).unwrap(),
+            b"interrupted"
+        );
+        assert!(!fixture.staging().exists());
+    }
+
+    #[test]
+    fn non_file_staging_or_destination_is_refused() {
         let fixture = Fixture::new();
         let archive = fixture.archive(&fixture_bytes());
-        fs::write(fixture.staging(), b"other installer").unwrap();
+        fs::create_dir(fixture.staging()).unwrap();
         assert!(prepare_database(&archive, &fixture.destination(), 32).is_err());
-        assert_eq!(fs::read(fixture.staging()).unwrap(), b"other installer");
+        assert!(fixture.staging().is_dir());
         assert!(!fixture.destination().exists());
+        fs::remove_dir(fixture.staging()).unwrap();
+        fs::create_dir(fixture.destination()).unwrap();
+        assert!(prepare_database(&archive, &fixture.destination(), 32).is_err());
+        assert!(fixture.destination().is_dir());
     }
 }
