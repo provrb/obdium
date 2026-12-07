@@ -55,6 +55,9 @@ pub enum Error {
     #[error("No response containing 'OK' received from adapter while initializing connection")]
     InitFailedNoOKReceived,
 
+    #[error("Adapter reset did not return a recognized identification")]
+    InvalidResetIdentification,
+
     #[error("Invalid OBD protocol given while trying to connect. Expected number between 0-9, got: {0} ")]
     InvalidProtocol(u8),
     #[error("Received invalid or mangled response to command via serial connection")]
@@ -81,6 +84,57 @@ pub enum Error {
 const MAX_ADAPTER_REPLY_BYTES: usize = 64 * 1024;
 const ADAPTER_IDLE_TIMEOUT: Duration = Duration::from_secs(1);
 const ADAPTER_REPLY_DEADLINE: Duration = Duration::from_secs(5);
+
+/// Validate the complete reset reply, not a substring or a formatted fragment.
+/// Some compatible adapters emit leading NUL bytes and a command echo.
+/// A recognized banner is not proof of genuine firmware or vehicle readiness.
+fn reset_identification(raw: &str) -> Option<&str> {
+    let mut lines = raw
+        .trim_start_matches(['\0', '\r', '\n'])
+        .split(['\r', '\n'])
+        .map(str::trim)
+        .filter(|line| !line.is_empty());
+    let first = lines.next()?;
+    let banner = if first.eq_ignore_ascii_case("ATZ") {
+        lines.next()?
+    } else {
+        first
+    };
+    if lines.next().is_some() {
+        return None;
+    }
+
+    fn version_valid(version: &str) -> bool {
+        let version = version.strip_prefix('v').unwrap_or(version);
+        let numeric = version.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+        let suffix = &version[numeric.len()..];
+        suffix.len() <= 1
+            && numeric.contains('.')
+            && numeric
+                .split('.')
+                .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+    }
+
+    if let Some(version) = banner.strip_prefix("ELM327 ") {
+        return version_valid(version).then_some(banner);
+    }
+    if let Some(version) = banner
+        .strip_prefix("ELM327/ELM-USB ")
+        .and_then(|text| text.strip_suffix(" (c) SECONS Ltd."))
+    {
+        return version_valid(version).then_some(banner);
+    }
+    let mut fields = banner.split_ascii_whitespace();
+    let model = fields.next()?.strip_prefix("STN")?;
+    if model.len() != 4 || !model.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    match (fields.next(), fields.next()) {
+        (None, None) => Some(banner),
+        (Some(version), None) if version_valid(version) => Some(banner),
+        _ => None,
+    }
+}
 
 fn map_serial_error(error: serialport::Error) -> Error {
     if error.kind() == serialport::ErrorKind::NoDevice {
@@ -489,6 +543,21 @@ impl OBD {
 
     pub fn init(&mut self) -> Result<(), Error> {
         self.current_pid00 = None;
+        self.transaction_started_at = None;
+        self.elm_version = None;
+        self.protocol = 0;
+        self.freeze_frame_query = false;
+
+        match self.initialize_adapter() {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                self.disconnect();
+                Err(error)
+            }
+        }
+    }
+
+    fn initialize_adapter(&mut self) -> Result<(), Error> {
         // Initialization commands to send before
         // full communication can be established.
         // Without these, requests will always time out,
@@ -520,18 +589,13 @@ impl OBD {
                 self.save_request(&command, &response);
             }
 
-            let acknowledged =
-                validate_selection_ack(response.raw_response.as_deref().unwrap_or_default())
-                    .is_ok();
-            match (command.get_at(), response.formatted_response.as_deref()) {
-                (b"ATZ", Some(data)) => {
-                    self.elm_version = Some(data.to_owned());
-                }
-                (_, _) if acknowledged => {}
-                x => {
-                    println!("{:?}", x);
-                    return Err(Error::InitFailedNoOKReceived);
-                }
+            let raw = response.raw_response.as_deref().unwrap_or_default();
+            if command.get_at() == b"ATZ" {
+                let identity =
+                    reset_identification(raw).ok_or(Error::InvalidResetIdentification)?;
+                self.elm_version = Some(identity.to_owned());
+            } else if validate_selection_ack(raw).is_err() {
+                return Err(Error::InitFailedNoOKReceived);
             }
         }
 
@@ -1688,6 +1752,89 @@ mod serial_prompt_tests {
             assert_eq!(state.written, expected);
             assert!(state.pending.is_empty());
         }
+    }
+
+    #[test]
+    fn reset_identification_accepts_documented_compatible_banners() {
+        for (raw, expected) in [
+            ("ELM327 v1.5\r", "ELM327 v1.5"),
+            ("\rATZ\r\nELM327 v1.3a\r\n", "ELM327 v1.3a"),
+            ("\0\0\0\0\r\rELM327 v1.4b\r", "ELM327 v1.4b"),
+            (
+                "ELM327/ELM-USB v1.0 (c) SECONS Ltd.\r",
+                "ELM327/ELM-USB v1.0 (c) SECONS Ltd.",
+            ),
+            ("STN2120\r", "STN2120"),
+            ("STN1100 v1.2.3\r", "STN1100 v1.2.3"),
+        ] {
+            assert_eq!(reset_identification(raw), Some(expected));
+        }
+    }
+
+    #[test]
+    fn reset_identification_rejects_empty_errors_and_mixed_replies() {
+        for raw in [
+            "",
+            "\r\n",
+            "?",
+            "ERROR",
+            "NO DATA",
+            "LV RESET",
+            "OK",
+            "ATZ",
+            "ELM327 v",
+            "ELM327 v1..5",
+            "ELM327 v1.5 ERROR",
+            "ERROR ELM327 v1.5",
+            "ELM327 v1.5\rERROR",
+            "ELM327 v1.5\rELM327 v1.5",
+            "ATZ\rATZ\rELM327 v1.5",
+            "STN2120 ERROR",
+        ] {
+            assert_eq!(reset_identification(raw), None, "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn invalid_reset_stops_initialization_before_echo_or_protocol_selection() {
+        for reply in [
+            b">".as_slice(),
+            b"?\r>",
+            b"LV RESET\r>",
+            b"ELM327 v1.5\rERROR\r>",
+        ] {
+            let (mut obd, state) = fixture_obd(FixtureState {
+                scripted_replies: VecDeque::from([reply.to_vec(), b"OK\r>".to_vec()]),
+                ..Default::default()
+            });
+            assert!(matches!(
+                obd.initialize_protocol(ProtocolSelection::try_from(6).unwrap(), 6),
+                Err(Error::InvalidResetIdentification)
+            ));
+            assert!(!obd.is_connected());
+            assert!(obd.elm_version.is_none());
+            assert_eq!(state.lock().unwrap().written, b"ATZ\r");
+        }
+    }
+
+    #[test]
+    fn direct_reinitialization_failure_discards_old_session_metadata() {
+        let mut replies = initialization_replies(b"OK\r>");
+        replies.push_back(b"ELM327 v2.3\r>".to_vec());
+        replies.push_back(b"?\r>".to_vec());
+        let (mut obd, state) = fixture_obd(FixtureState {
+            scripted_replies: replies,
+            ..Default::default()
+        });
+        obd.initialize_protocol(ProtocolSelection::try_from(7).unwrap(), 7)
+            .unwrap();
+        obd.query_freeze_frame(true);
+        assert!(matches!(obd.init(), Err(Error::InitFailedNoOKReceived)));
+        assert!(!obd.is_connected());
+        assert_eq!(obd.protocol, 0);
+        assert!(obd.elm_version.is_none());
+        assert!(!obd.freeze_frame_query);
+        assert!(state.lock().unwrap().written.ends_with(b"ATZ\rATE0\r"));
     }
 
     #[test]
