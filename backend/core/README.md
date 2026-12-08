@@ -1,0 +1,43 @@
+# Diagnostic core extraction candidate — F22.03
+
+Canonical source location for the diagnostic library. The legacy desktop package compiles `core/src/lib.rs` as its library target, and the native Slint preview depends on this package by path. Both consumers compile the same Rust sources; this crate has no Tauri or Slint dependency. Its package name `obdium-core-probe` remains in use by the preview manifest and lockfile. Changing that package identity is a separate Cargo migration. The dependency guard requires the core's declarations to exist in the desktop manifest while permitting desktop-only dependencies.
+
+Run `cargo test --locked` from this directory. Actual platform CI, resource lookup, production session ownership and installation acceptance remain required. No hardware or release validation is claimed. Historical feasibility evidence follows (paths refer to the old layout).
+
+## F22.04 — Native service boundary candidate
+
+Move the existing synthetic session and acquisition worker into `src/preview_services/`, independent of Slint and Tauri. The native window consumes the public session and worker API. All 32 existing service tests move with their implementations; 10 UI-boundary tests stay in the preview. This is a relocation with import and visibility adjustments only, not a change in timing, transport behavior or supported observations. The worker still acquires synthetic engine speed only; it does not connect to adapters or query vehicles. No lockfile or dependency changes. Validate the headless and native test suites and legacy compatibility on exact candidate revisions before integration.
+
+# F22.03 — Headless diagnostic core feasibility probe
+
+This non-shipping package references the real backend/src/lib.rs directly; Rust module resolution uses its existing sibling files. No copied parser, no Tauri dependency/build script, no Slint dependency, no edits to production Cargo.toml or shared source. The manifest temporarily mirrors the existing non-Tauri dependencies from main 4337a5b48005013f597a7029181ad0455642b3cc; it is not the final workspace layout. Historical patches #4–#13 have been integrated or decomposed into bounded follow-up PRs; unresolved parts still require separate acceptance before permanent extraction. A successful probe proves only the selected revision compiles and tested headless behavior, not full safe live diagnosis or native application integration.
+
+Two integration tests exercise the existing disconnected constructor and missing response representation without opening any adapter or modifying any database. Existing inline library tests also run. Resource roots and session lifecycle remain unresolved; no connection or live reads in this probe. Do not run against a vehicle.
+
+The first Linux run generated a candidate lockfile using Cargo. The exact verified lock is now committed; subsequent checks require --locked across Windows/Linux/macOS. No release until dependency/security/license review. Workflow verifies the actual normal/build dependency closure contains no Tauri, WebView or Slint crates. It does not prove the whole future binary is GUI-independent.
+
+Next after independent governance approval and integration of existing protocol fixes: replace the temporary manifest with one canonical core package, typed resource roots, explicit session ownership, and a native UI consumer. Avoid duplicating dependencies and data. No performance claim. 
+
+## Locked core baseline — 2026-11-27
+
+Commit `744c9fe` passed [45981742440](https://github.com/croquete1/obdium/actions/runs/45981742440): Rustfmt, locked resolution, normal/build dependency closure check, Clippy, two existing unit tests, two headless integration tests, release build. Artifact 15189068155 independently inspected: 23,294 bytes; SHA-256 474de9285b3e8df4832c4277579d71e22589d8bd9e044bf3d522ec4db88b8c37; Git blob 04dbaf23a695c6c8b3131d81d51525753babbac8. 100 package records including the local package, 99 registry entries, no Tauri/Slint/Wry/WebKit packages. Exact artifact blob committed, no dependency version edits. Removed temporary lock generation/export, added separate format gate with patch covering referenced shared sources and three-platform locked matrix. New head pending CI; no physical hardware, actual native window, security/license audit or independent approval. This is a feasibility manifest, not yet the canonical package.
+
+- `4d1dce5` passed the locked headless matrix on Linux, Windows and macOS (45988713473), including format and dependency closure. The experimental Slint consumer now references this package via local path, without changing diagnostic sources. Headless tests remain independent. The integrated consumer requires a new candidate lock; shared core extraction, resources and session ownership still pending.
+
+- Integrated preview `1adcbcd` passed locked candidate matrix 45992976723 and independent headless matrix 45992976689. The identical integrated lock is now tracked in the Slint consumer; the headless lock and shared Rust source are unchanged. Future work: bounded session contracts and deterministic replay, then reviewed canonical package extraction. No adapter access or physical testing.
+
+## Dependency boundary hardening — 2026-11-28
+
+Baseline Slint `6f44023`: Slint 46103329283 (42 Linux tests), headless core 46103329313, legacy CI 46103329252 and House Rules 46103329330 passed. The prior grep already matched hyphenated Tauri and WebKitGTK subcrates, but omitted the WebView2 and JavaScriptCore package families; the core check also lacked a required core-package assertion and did not distinguish a grep error from no match. Both new scripts passed local Linux Bash syntax and fixture checks with exact Git blob identity; the previous expression was explicitly checked against tauri-runtime and webkit2gtk-sys, correcting the initial inspection assumption. Share a fail-closed package-family check across both experimental workflows, require the actual core package (and Slint for the native consumer), and exercise positive and negative synthetic dependency trees in CI. This is a targeted normal/build closure policy, not a complete licence/security audit or a claim about runtime linkage. No dependency or lockfile changes. New exact HEAD CI pending.
+
+## Independent integration candidate — 2026-11-29
+
+Supersedes #39, whose base was the unapproved governance PR #14. This temporary feasibility package is allowed by existing AGENTS.md rules 9 and 10: incremental core testability without a GUI, preserving the existing desktop application. Based directly on main `731b8bd5d6819900082d782421a5dae82e0a1872`; no ADR, roadmap, governance, Slint or production source changes. Exact original probe files/lock preserved except this provenance note. The manifest still mirrors the current non-Tauri dependency declarations. New headless and desktop CI required on the current expanded Rust test suite. No claim of canonical extraction, physical support, dependency licence/security acceptance for distribution or approval of Slint cutover. Historical #15 remains on its original draft ancestry until separately retargeted and validated.
+
+## Manifest drift guard — 2026-11-29
+
+Run the headless gate on relevant main pushes and manifest/lock changes as well as source changes. Compare actual Cargo metadata normal dependencies for the temporary core and desktop, excluding only the four explicit desktop-only Tauri declarations. Version requirements, source/registry, aliases, target, optional/default-feature flags and feature sets must match. Path dependencies require explicit extraction review. Synthetic positive/negative controls run first. This is declaration parity only: separate lockfiles may still resolve different transitive versions, and build/dev dependencies and licences are not compared. No manifest or production source change. Hosted validation pending.
+
+## F22.05 — Passive adapter discovery candidate
+
+The new `adapter_discovery` module enumerates OS serial-port names through the existing serialport dependency without opening ports or sending AT/ECU commands. Enumeration errors are distinct from empty inventories; exact selection is typed with a nonzero host baud and the existing protocol enum. Four injected enumeration tests cover normalization, failure, snapshot membership and protocol/baud separation. The native UI is not yet wired to discovery; the existing active legacy scanner is unchanged. Physical adapter identification, connection revalidation, bounded I/O and worker lifecycle remain required. No dependency changes or hardware claims; hosted Rustfmt/Clippy/test/build still required.

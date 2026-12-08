@@ -1,0 +1,1099 @@
+{
+  "schema": 1,
+  "source_head": "bf754b27c6c364fb3fba6a2a421f136322ec947f",
+  "workflow_run": 47658363521,
+  "linux_job": 146110082292,
+  "windows_job": 146110082312,
+  "scope": "License file not found by inventory; not a redistribution approval",
+  "packages": [
+    {
+      "name": "accesskit",
+      "version": "0.25.2",
+      "license": "MIT OR Apache-2.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "4e883d1d28c5fd5568c79ed2d2bd48d9f2fd3945c8974ed0f53690ceddb051be",
+      "provenance": {
+        "archive_sha256": "4e883d1d28c5fd5568c79ed2d2bd48d9f2fd3945c8974ed0f53690ceddb051be",
+        "commit": "f3026222559c7f5f46d8f25cb7404de68eb149f0",
+        "path_in_vcs": "accesskit",
+        "repository_hint": "https://github.com/AccessKit/accesskit",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [
+        "normal"
+      ],
+      "windows_graph_roles": [
+        "normal"
+      ]
+    },
+    {
+      "name": "accesskit_consumer",
+      "version": "0.39.2",
+      "license": "MIT OR Apache-2.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "f3da8f27636015191b2264ee1df681503170a632cafd832fdc1edfdd4e3a2fd3",
+      "provenance": {
+        "archive_sha256": "f3da8f27636015191b2264ee1df681503170a632cafd832fdc1edfdd4e3a2fd3",
+        "commit": "f3026222559c7f5f46d8f25cb7404de68eb149f0",
+        "path_in_vcs": "accesskit_consumer",
+        "repository_hint": "https://github.com/AccessKit/accesskit",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [
+        "normal"
+      ],
+      "windows_graph_roles": [
+        "normal"
+      ]
+    },
+    {
+      "name": "accesskit_ios",
+      "version": "0.2.2",
+      "license": "MIT OR Apache-2.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "a5280724673bbfa8b30a838c013500b719392989be3b97c5a9964062c252c232",
+      "provenance": {
+        "archive_sha256": "a5280724673bbfa8b30a838c013500b719392989be3b97c5a9964062c252c232",
+        "commit": "f3026222559c7f5f46d8f25cb7404de68eb149f0",
+        "path_in_vcs": "adapters/ios",
+        "repository_hint": "https://github.com/AccessKit/accesskit",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "accesskit_macos",
+      "version": "0.27.2",
+      "license": "MIT OR Apache-2.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "123828ceeec755b05255e3976cb0852993202de98a0626c97dd8d34246991f84",
+      "provenance": {
+        "archive_sha256": "123828ceeec755b05255e3976cb0852993202de98a0626c97dd8d34246991f84",
+        "commit": "f3026222559c7f5f46d8f25cb7404de68eb149f0",
+        "path_in_vcs": "adapters/macos",
+        "repository_hint": "https://github.com/AccessKit/accesskit",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "accesskit_windows",
+      "version": "0.35.2",
+      "license": "MIT OR Apache-2.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "498668b90da9995302a0055aaecad4756932333da2ddef6baee1c00844c430fc",
+      "provenance": {
+        "archive_sha256": "498668b90da9995302a0055aaecad4756932333da2ddef6baee1c00844c430fc",
+        "commit": "f3026222559c7f5f46d8f25cb7404de68eb149f0",
+        "path_in_vcs": "adapters/windows",
+        "repository_hint": "https://github.com/AccessKit/accesskit",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": [
+        "normal"
+      ]
+    },
+    {
+      "name": "accesskit_winit",
+      "version": "0.34.2",
+      "license": "Apache-2.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "cd4ab4437b520ff03088fbe48676a11e7d44a929535e64b31432c1073e48dbcc",
+      "provenance": {
+        "archive_sha256": "cd4ab4437b520ff03088fbe48676a11e7d44a929535e64b31432c1073e48dbcc",
+        "commit": "f3026222559c7f5f46d8f25cb7404de68eb149f0",
+        "path_in_vcs": "adapters/winit",
+        "repository_hint": "https://github.com/AccessKit/accesskit",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [
+        "normal"
+      ],
+      "windows_graph_roles": [
+        "normal"
+      ]
+    },
+    {
+      "name": "block2",
+      "version": "0.5.1",
+      "license": "MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "2c132eebf10f5cad5289222520a4a058514204aed6d791f1cf4fe8088b82d15f",
+      "provenance": {
+        "archive_sha256": "2c132eebf10f5cad5289222520a4a058514204aed6d791f1cf4fe8088b82d15f",
+        "commit": "4fc083f1c6d6784577e38b0ee8dbd344481e2fd2",
+        "path_in_vcs": "crates/block2",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "block2",
+      "version": "0.6.2",
+      "license": "MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5",
+      "provenance": {
+        "archive_sha256": "cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5",
+        "commit": "b4167b582b2f75f9a1be75495c41b765344fd03c",
+        "path_in_vcs": "crates/block2",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "clipboard-win",
+      "version": "5.4.3",
+      "license": "BSL-1.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "052af7878466feccda12ba7a6a67d019d712f296809559b47c12c8cc196d3a9a",
+      "provenance": {
+        "archive_sha256": "052af7878466feccda12ba7a6a67d019d712f296809559b47c12c8cc196d3a9a",
+        "commit": "ed27008ae5d1f10cfbb266de039f0fb35fd05a56",
+        "path_in_vcs": "",
+        "repository_hint": "https://github.com/DoumanAsh/clipboard-win",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": [
+        "normal"
+      ]
+    },
+    {
+      "name": "dispatch",
+      "version": "0.2.0",
+      "license": "MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "bd0c93bb4b0c6d9b77f4435b0ae98c24d17f1c45b2ff844c6151a07256ca923b",
+      "provenance": {
+        "archive_sha256": "bd0c93bb4b0c6d9b77f4435b0ae98c24d17f1c45b2ff844c6151a07256ca923b",
+        "commit": "82d6c7a5b75dc0c71c3f46f87bb6c16a476f7748",
+        "path_in_vcs": "",
+        "repository_hint": null,
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "dispatch2",
+      "version": "0.3.1",
+      "license": "Zlib OR Apache-2.0 OR MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "1e0e367e4e7da84520dedcac1901e4da967309406d1e51017ae1abfb97adbd38",
+      "provenance": {
+        "archive_sha256": "1e0e367e4e7da84520dedcac1901e4da967309406d1e51017ae1abfb97adbd38",
+        "commit": "8852b424193ca41602281b3d7540d7c8ed51e49a",
+        "path_in_vcs": "crates/dispatch2",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "drm-fourcc",
+      "version": "2.2.0",
+      "license": "MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "0aafbcdb8afc29c1a7ee5fbe53b5d62f4565b35a042a662ca9fecd0b54dae6f4",
+      "provenance": {
+        "archive_sha256": "0aafbcdb8afc29c1a7ee5fbe53b5d62f4565b35a042a662ca9fecd0b54dae6f4",
+        "commit": "7b9f80060ffd4b35cd236437e65a17fb517d163c",
+        "path_in_vcs": "",
+        "repository_hint": "https://github.com/danielzfranklin/drm-fourcc-rs",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [
+        "normal"
+      ],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "dwrote",
+      "version": "0.11.5",
+      "license": "MPL-2.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "9e1b35532432acc8b19ceed096e35dfa088d3ea037fe4f3c085f1f97f33b4d02",
+      "provenance": {
+        "archive_sha256": "9e1b35532432acc8b19ceed096e35dfa088d3ea037fe4f3c085f1f97f33b4d02",
+        "commit": "5bbe910f7156213cdbaca4e1addfe85ea8b421ef",
+        "path_in_vcs": "",
+        "repository_hint": "https://github.com/servo/dwrote-rs",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "gl_generator",
+      "version": "0.14.0",
+      "license": "Apache-2.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "1a95dfc23a2b4a9a2f5ab41d194f8bfda3cabec42af4e39f08c339eb2a0c124d",
+      "provenance": {
+        "archive_sha256": "1a95dfc23a2b4a9a2f5ab41d194f8bfda3cabec42af4e39f08c339eb2a0c124d",
+        "commit": "ea503e8d5fb6d73c6030e6191ce738cd3bf3433e",
+        "path_in_vcs": "",
+        "repository_hint": "https://github.com/brendanzab/gl-rs/",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [
+        "build"
+      ],
+      "windows_graph_roles": [
+        "build"
+      ]
+    },
+    {
+      "name": "jni",
+      "version": "0.22.4",
+      "license": "MIT OR Apache-2.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498",
+      "provenance": {
+        "archive_sha256": "5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498",
+        "commit": "5ae9458a4ec44c5318f37ddc7569c1d4ae8a69e7",
+        "path_in_vcs": "crates/jni",
+        "repository_hint": "https://github.com/jni-rs/jni-rs",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "jni-macros",
+      "version": "0.22.4",
+      "license": "MIT OR Apache-2.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "a00109accc170f0bdb141fed3e393c565b6f5e072365c3bd58f5b062591560a3",
+      "provenance": {
+        "archive_sha256": "a00109accc170f0bdb141fed3e393c565b6f5e072365c3bd58f5b062591560a3",
+        "commit": "33045a124105c939d1e2cbdcb5a39e5d868ffa03",
+        "path_in_vcs": "crates/jni-macros",
+        "repository_hint": "https://github.com/jni-rs/jni-rs",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "jni-sys-macros",
+      "version": "0.4.1",
+      "license": "MIT OR Apache-2.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "38c0b942f458fe50cdac086d2f946512305e5631e720728f2a61aabcd47a6264",
+      "provenance": {
+        "archive_sha256": "38c0b942f458fe50cdac086d2f946512305e5631e720728f2a61aabcd47a6264",
+        "commit": "64d77b7a5f119d7b55b4e2c169a4668067ff59e6",
+        "path_in_vcs": "jni-sys-macros",
+        "repository_hint": "https://github.com/jni-rs/jni-sys",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "khronos_api",
+      "version": "3.1.0",
+      "license": "Apache-2.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc",
+      "provenance": {
+        "archive_sha256": "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc",
+        "commit": "f150967b1c44ae888e6676f93f639ebc82771bdc",
+        "path_in_vcs": "",
+        "repository_hint": "https://github.com/brendanzab/gl-rs/",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [
+        "build"
+      ],
+      "windows_graph_roles": [
+        "build"
+      ]
+    },
+    {
+      "name": "lyon_algorithms",
+      "version": "1.0.22",
+      "license": "MIT OR Apache-2.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "f3a6b9d4e8b48acd531fbf1241ad9b270df6e60b6b92bdea1469f4f40899d805",
+      "provenance": {
+        "archive_sha256": "f3a6b9d4e8b48acd531fbf1241ad9b270df6e60b6b92bdea1469f4f40899d805",
+        "commit": "db98d26a1a90076a7a894262dcb51117eef643c8",
+        "path_in_vcs": "crates/algorithms",
+        "repository_hint": "https://github.com/nical/lyon",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [
+        "normal"
+      ],
+      "windows_graph_roles": [
+        "normal"
+      ]
+    },
+    {
+      "name": "lyon_extra",
+      "version": "1.1.0",
+      "license": "MIT OR Apache-2.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "7755f08423275157ad1680aaecc9ccb7e0cc633da3240fea2d1522935cc15c72",
+      "provenance": {
+        "archive_sha256": "7755f08423275157ad1680aaecc9ccb7e0cc633da3240fea2d1522935cc15c72",
+        "commit": "56219c95c658d4f39de7b190d98e57d5773ba241",
+        "path_in_vcs": "crates/extra",
+        "repository_hint": "https://github.com/nical/lyon",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [
+        "build",
+        "normal"
+      ],
+      "windows_graph_roles": [
+        "build",
+        "normal"
+      ]
+    },
+    {
+      "name": "lyon_geom",
+      "version": "1.0.20",
+      "license": "MIT OR Apache-2.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "d82dd26aa4dc0b5b70b9115de59824842bcb43cf4a28e1b1e6d0ad148c93f93e",
+      "provenance": {
+        "archive_sha256": "d82dd26aa4dc0b5b70b9115de59824842bcb43cf4a28e1b1e6d0ad148c93f93e",
+        "commit": "db98d26a1a90076a7a894262dcb51117eef643c8",
+        "path_in_vcs": "crates/geom",
+        "repository_hint": "https://github.com/nical/lyon",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [
+        "build",
+        "normal"
+      ],
+      "windows_graph_roles": [
+        "build",
+        "normal"
+      ]
+    },
+    {
+      "name": "lyon_path",
+      "version": "1.0.19",
+      "license": "MIT OR Apache-2.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "5c463f9c428b7fc5ec885dcd39ce4aa61e29111d0e33483f6f98c74e89d8621e",
+      "provenance": {
+        "archive_sha256": "5c463f9c428b7fc5ec885dcd39ce4aa61e29111d0e33483f6f98c74e89d8621e",
+        "commit": "56219c95c658d4f39de7b190d98e57d5773ba241",
+        "path_in_vcs": "crates/path",
+        "repository_hint": "https://github.com/nical/lyon",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [
+        "build",
+        "normal"
+      ],
+      "windows_graph_roles": [
+        "build",
+        "normal"
+      ]
+    },
+    {
+      "name": "ndk",
+      "version": "0.9.0",
+      "license": "MIT OR Apache-2.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "c3f42e7bbe13d351b6bead8286a43aac9534b82bd3cc43e47037f012ebfd62d4",
+      "provenance": {
+        "archive_sha256": "c3f42e7bbe13d351b6bead8286a43aac9534b82bd3cc43e47037f012ebfd62d4",
+        "commit": "49bbbba16c58ff63cb8a0ad0eca5a9fb7ecaec25",
+        "path_in_vcs": "ndk",
+        "repository_hint": "https://github.com/rust-mobile/ndk",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "ndk-context",
+      "version": "0.1.1",
+      "license": "MIT OR Apache-2.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "27b02d87554356db9e9a873add8782d4ea6e3e58ea071a9adb9a2e8ddb884a8b",
+      "provenance": {
+        "archive_sha256": "27b02d87554356db9e9a873add8782d4ea6e3e58ea071a9adb9a2e8ddb884a8b",
+        "commit": "10f2ba388fca20f7349996ebae26ccda7a6fda5c",
+        "path_in_vcs": "ndk-context",
+        "repository_hint": "https://github.com/rust-windowing/android-ndk-rs",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "ndk-sys",
+      "version": "0.6.0+11769913",
+      "license": "MIT OR Apache-2.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "ee6cda3051665f1fb8d9e08fc35c96d5a244fb1be711a03b71118828afc9a873",
+      "provenance": {
+        "archive_sha256": "ee6cda3051665f1fb8d9e08fc35c96d5a244fb1be711a03b71118828afc9a873",
+        "commit": "49bbbba16c58ff63cb8a0ad0eca5a9fb7ecaec25",
+        "path_in_vcs": "ndk-sys",
+        "repository_hint": "https://github.com/rust-mobile/ndk",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "obdium-core-probe",
+      "version": "0.1.0",
+      "license": "GPL-3.0-only",
+      "source": null,
+      "lock_checksum": null,
+      "provenance": {
+        "status": "not_registry_package"
+      },
+      "linux_graph_roles": [
+        "normal"
+      ],
+      "windows_graph_roles": [
+        "normal"
+      ]
+    },
+    {
+      "name": "obdium-slint-preview",
+      "version": "0.1.0",
+      "license": "GPL-3.0-only",
+      "source": null,
+      "lock_checksum": null,
+      "provenance": {
+        "status": "not_registry_package"
+      },
+      "linux_graph_roles": [
+        "normal"
+      ],
+      "windows_graph_roles": [
+        "normal"
+      ]
+    },
+    {
+      "name": "objc-sys",
+      "version": "0.3.5",
+      "license": "MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "cdb91bdd390c7ce1a8607f35f3ca7151b65afc0ff5ff3b34fa350f7d7c7e4310",
+      "provenance": {
+        "archive_sha256": "cdb91bdd390c7ce1a8607f35f3ca7151b65afc0ff5ff3b34fa350f7d7c7e4310",
+        "commit": "4fc083f1c6d6784577e38b0ee8dbd344481e2fd2",
+        "path_in_vcs": "crates/objc-sys",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "objc2",
+      "version": "0.5.3",
+      "license": "MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "19d5490aaf8f1d7cf7688dfa9b0ce07900e168852c45cd2c03f534dfd27cfd0b",
+      "provenance": {
+        "archive_sha256": "19d5490aaf8f1d7cf7688dfa9b0ce07900e168852c45cd2c03f534dfd27cfd0b",
+        "commit": "5237cbf081d04ef75a1f6a207b4018e7c1ae7438",
+        "path_in_vcs": "crates/objc2",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "objc2",
+      "version": "0.6.5",
+      "license": "MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "08849bbd4767dfae9457696856ae1c84fe4e0281bbe4a7abff2d0e06fb7981f8",
+      "provenance": {
+        "archive_sha256": "08849bbd4767dfae9457696856ae1c84fe4e0281bbe4a7abff2d0e06fb7981f8",
+        "commit": "d7d2fa23ceaa5e6096c923b081040e5d81b3b9df",
+        "path_in_vcs": "crates/objc2",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "objc2-app-kit",
+      "version": "0.2.2",
+      "license": "MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "e4e89ad9e3d7d297152b17d39ed92cd50ca8063a89a9fa569046d41568891eff",
+      "provenance": {
+        "archive_sha256": "e4e89ad9e3d7d297152b17d39ed92cd50ca8063a89a9fa569046d41568891eff",
+        "commit": "e282618be4c3a3b9542957e0c8540e9588472ce8",
+        "path_in_vcs": "framework-crates/objc2-app-kit",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "objc2-app-kit",
+      "version": "0.3.2",
+      "license": "Zlib OR Apache-2.0 OR MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "d49e936b501e5c5bf01fda3a9452ff86dc3ea98ad5f283e1455153142d97518c",
+      "provenance": {
+        "archive_sha256": "d49e936b501e5c5bf01fda3a9452ff86dc3ea98ad5f283e1455153142d97518c",
+        "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
+        "path_in_vcs": "framework-crates/objc2-app-kit",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "objc2-cloud-kit",
+      "version": "0.2.2",
+      "license": "MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "74dd3b56391c7a0596a295029734d3c1c5e7e510a4cb30245f8221ccea96b009",
+      "provenance": {
+        "archive_sha256": "74dd3b56391c7a0596a295029734d3c1c5e7e510a4cb30245f8221ccea96b009",
+        "commit": "e282618be4c3a3b9542957e0c8540e9588472ce8",
+        "path_in_vcs": "framework-crates/objc2-cloud-kit",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "objc2-contacts",
+      "version": "0.2.2",
+      "license": "MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "a5ff520e9c33812fd374d8deecef01d4a840e7b41862d849513de77e44aa4889",
+      "provenance": {
+        "archive_sha256": "a5ff520e9c33812fd374d8deecef01d4a840e7b41862d849513de77e44aa4889",
+        "commit": "e282618be4c3a3b9542957e0c8540e9588472ce8",
+        "path_in_vcs": "framework-crates/objc2-contacts",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "objc2-core-data",
+      "version": "0.2.2",
+      "license": "MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "617fbf49e071c178c0b24c080767db52958f716d9eabdf0890523aeae54773ef",
+      "provenance": {
+        "archive_sha256": "617fbf49e071c178c0b24c080767db52958f716d9eabdf0890523aeae54773ef",
+        "commit": "e282618be4c3a3b9542957e0c8540e9588472ce8",
+        "path_in_vcs": "framework-crates/objc2-core-data",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "objc2-core-foundation",
+      "version": "0.3.2",
+      "license": "Zlib OR Apache-2.0 OR MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "2a180dd8642fa45cdb7dd721cd4c11b1cadd4929ce112ebd8b9f5803cc79d536",
+      "provenance": {
+        "archive_sha256": "2a180dd8642fa45cdb7dd721cd4c11b1cadd4929ce112ebd8b9f5803cc79d536",
+        "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
+        "path_in_vcs": "framework-crates/objc2-core-foundation",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "objc2-core-graphics",
+      "version": "0.3.2",
+      "license": "Zlib OR Apache-2.0 OR MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "e022c9d066895efa1345f8e33e584b9f958da2fd4cd116792e15e07e4720a807",
+      "provenance": {
+        "archive_sha256": "e022c9d066895efa1345f8e33e584b9f958da2fd4cd116792e15e07e4720a807",
+        "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
+        "path_in_vcs": "framework-crates/objc2-core-graphics",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "objc2-core-image",
+      "version": "0.2.2",
+      "license": "MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "55260963a527c99f1819c4f8e3b47fe04f9650694ef348ffd2227e8196d34c80",
+      "provenance": {
+        "archive_sha256": "55260963a527c99f1819c4f8e3b47fe04f9650694ef348ffd2227e8196d34c80",
+        "commit": "e282618be4c3a3b9542957e0c8540e9588472ce8",
+        "path_in_vcs": "framework-crates/objc2-core-image",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "objc2-core-location",
+      "version": "0.2.2",
+      "license": "MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "000cfee34e683244f284252ee206a27953279d370e309649dc3ee317b37e5781",
+      "provenance": {
+        "archive_sha256": "000cfee34e683244f284252ee206a27953279d370e309649dc3ee317b37e5781",
+        "commit": "e282618be4c3a3b9542957e0c8540e9588472ce8",
+        "path_in_vcs": "framework-crates/objc2-core-location",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "objc2-core-text",
+      "version": "0.3.2",
+      "license": "Zlib OR Apache-2.0 OR MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "0cde0dfb48d25d2b4862161a4d5fcc0e3c24367869ad306b0c9ec0073bfed92d",
+      "provenance": {
+        "archive_sha256": "0cde0dfb48d25d2b4862161a4d5fcc0e3c24367869ad306b0c9ec0073bfed92d",
+        "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
+        "path_in_vcs": "framework-crates/objc2-core-text",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "objc2-encode",
+      "version": "4.1.0",
+      "license": "MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "ef25abbcd74fb2609453eb695bd2f860d389e457f67dc17cafc8b8cbc89d0c33",
+      "provenance": {
+        "archive_sha256": "ef25abbcd74fb2609453eb695bd2f860d389e457f67dc17cafc8b8cbc89d0c33",
+        "commit": "8d214f5477365ffcbcbb7de058c86ed9a518efb7",
+        "path_in_vcs": "crates/objc2-encode",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "objc2-foundation",
+      "version": "0.2.2",
+      "license": "MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "0ee638a5da3799329310ad4cfa62fbf045d5f56e3ef5ba4149e7452dcf89d5a8",
+      "provenance": {
+        "archive_sha256": "0ee638a5da3799329310ad4cfa62fbf045d5f56e3ef5ba4149e7452dcf89d5a8",
+        "commit": "e282618be4c3a3b9542957e0c8540e9588472ce8",
+        "path_in_vcs": "framework-crates/objc2-foundation",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "objc2-foundation",
+      "version": "0.3.2",
+      "license": "MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "e3e0adef53c21f888deb4fa59fc59f7eb17404926ee8a6f59f5df0fd7f9f3272",
+      "provenance": {
+        "archive_sha256": "e3e0adef53c21f888deb4fa59fc59f7eb17404926ee8a6f59f5df0fd7f9f3272",
+        "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
+        "path_in_vcs": "framework-crates/objc2-foundation",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "objc2-io-surface",
+      "version": "0.3.2",
+      "license": "Zlib OR Apache-2.0 OR MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "180788110936d59bab6bd83b6060ffdfffb3b922ba1396b312ae795e1de9d81d",
+      "provenance": {
+        "archive_sha256": "180788110936d59bab6bd83b6060ffdfffb3b922ba1396b312ae795e1de9d81d",
+        "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
+        "path_in_vcs": "framework-crates/objc2-io-surface",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "objc2-link-presentation",
+      "version": "0.2.2",
+      "license": "MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "a1a1ae721c5e35be65f01a03b6d2ac13a54cb4fa70d8a5da293d7b0020261398",
+      "provenance": {
+        "archive_sha256": "a1a1ae721c5e35be65f01a03b6d2ac13a54cb4fa70d8a5da293d7b0020261398",
+        "commit": "e282618be4c3a3b9542957e0c8540e9588472ce8",
+        "path_in_vcs": "framework-crates/objc2-link-presentation",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "objc2-metal",
+      "version": "0.2.2",
+      "license": "MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "dd0cba1276f6023976a406a14ffa85e1fdd19df6b0f737b063b95f6c8c7aadd6",
+      "provenance": {
+        "archive_sha256": "dd0cba1276f6023976a406a14ffa85e1fdd19df6b0f737b063b95f6c8c7aadd6",
+        "commit": "e282618be4c3a3b9542957e0c8540e9588472ce8",
+        "path_in_vcs": "framework-crates/objc2-metal",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "objc2-metal",
+      "version": "0.3.2",
+      "license": "Zlib OR Apache-2.0 OR MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "a0125f776a10d00af4152d74616409f0d4a2053a6f57fa5b7d6aa2854ac04794",
+      "provenance": {
+        "archive_sha256": "a0125f776a10d00af4152d74616409f0d4a2053a6f57fa5b7d6aa2854ac04794",
+        "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
+        "path_in_vcs": "framework-crates/objc2-metal",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "objc2-quartz-core",
+      "version": "0.2.2",
+      "license": "MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "e42bee7bff906b14b167da2bac5efe6b6a07e6f7c0a21a7308d40c960242dc7a",
+      "provenance": {
+        "archive_sha256": "e42bee7bff906b14b167da2bac5efe6b6a07e6f7c0a21a7308d40c960242dc7a",
+        "commit": "e282618be4c3a3b9542957e0c8540e9588472ce8",
+        "path_in_vcs": "framework-crates/objc2-quartz-core",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "objc2-quartz-core",
+      "version": "0.3.2",
+      "license": "Zlib OR Apache-2.0 OR MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "96c1358452b371bf9f104e21ec536d37a650eb10f7ee379fff67d2e08d537f1f",
+      "provenance": {
+        "archive_sha256": "96c1358452b371bf9f104e21ec536d37a650eb10f7ee379fff67d2e08d537f1f",
+        "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
+        "path_in_vcs": "framework-crates/objc2-quartz-core",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "objc2-symbols",
+      "version": "0.2.2",
+      "license": "MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "0a684efe3dec1b305badae1a28f6555f6ddd3bb2c2267896782858d5a78404dc",
+      "provenance": {
+        "archive_sha256": "0a684efe3dec1b305badae1a28f6555f6ddd3bb2c2267896782858d5a78404dc",
+        "commit": "e282618be4c3a3b9542957e0c8540e9588472ce8",
+        "path_in_vcs": "framework-crates/objc2-symbols",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "objc2-ui-kit",
+      "version": "0.2.2",
+      "license": "MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "b8bb46798b20cd6b91cbd113524c490f1686f4c4e8f49502431415f3512e2b6f",
+      "provenance": {
+        "archive_sha256": "b8bb46798b20cd6b91cbd113524c490f1686f4c4e8f49502431415f3512e2b6f",
+        "commit": "e282618be4c3a3b9542957e0c8540e9588472ce8",
+        "path_in_vcs": "framework-crates/objc2-ui-kit",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "objc2-ui-kit",
+      "version": "0.3.2",
+      "license": "Zlib OR Apache-2.0 OR MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "d87d638e33c06f577498cbcc50491496a3ed4246998a7fbba7ccb98b1e7eab22",
+      "provenance": {
+        "archive_sha256": "d87d638e33c06f577498cbcc50491496a3ed4246998a7fbba7ccb98b1e7eab22",
+        "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
+        "path_in_vcs": "framework-crates/objc2-ui-kit",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "objc2-uniform-type-identifiers",
+      "version": "0.2.2",
+      "license": "MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "44fa5f9748dbfe1ca6c0b79ad20725a11eca7c2218bceb4b005cb1be26273bfe",
+      "provenance": {
+        "archive_sha256": "44fa5f9748dbfe1ca6c0b79ad20725a11eca7c2218bceb4b005cb1be26273bfe",
+        "commit": "e282618be4c3a3b9542957e0c8540e9588472ce8",
+        "path_in_vcs": "framework-crates/objc2-uniform-type-identifiers",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "objc2-user-notifications",
+      "version": "0.2.2",
+      "license": "MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "76cfcbf642358e8689af64cee815d139339f3ed8ad05103ed5eaf73db8d84cb3",
+      "provenance": {
+        "archive_sha256": "76cfcbf642358e8689af64cee815d139339f3ed8ad05103ed5eaf73db8d84cb3",
+        "commit": "e282618be4c3a3b9542957e0c8540e9588472ce8",
+        "path_in_vcs": "framework-crates/objc2-user-notifications",
+        "repository_hint": "https://github.com/madsmtm/objc2",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "profiling",
+      "version": "1.0.18",
+      "license": "MIT OR Apache-2.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5",
+      "provenance": {
+        "archive_sha256": "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5",
+        "commit": "8271551172eb6fa4cba47369aedd93790c623df9",
+        "path_in_vcs": "profiling",
+        "repository_hint": "https://github.com/aclysma/profiling",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [
+        "normal"
+      ],
+      "windows_graph_roles": [
+        "normal"
+      ]
+    },
+    {
+      "name": "r-efi",
+      "version": "5.3.0",
+      "license": "MIT OR Apache-2.0 OR LGPL-2.1-or-later",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "69cdb34c158ceb288df11e18b4bd39de994f6657d83847bdffdbd7f346754b0f",
+      "provenance": {
+        "archive_sha256": "69cdb34c158ceb288df11e18b4bd39de994f6657d83847bdffdbd7f346754b0f",
+        "commit": "97b55bed1c2c91dcbf787674849f05337ff80b33",
+        "path_in_vcs": "",
+        "repository_hint": "https://github.com/r-efi/r-efi",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "r-efi",
+      "version": "6.0.0",
+      "license": "MIT OR Apache-2.0 OR LGPL-2.1-or-later",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf",
+      "provenance": {
+        "archive_sha256": "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf",
+        "commit": "7e1b0322d31d625f81a5656096330934f9cd835d",
+        "path_in_vcs": "",
+        "repository_hint": "https://github.com/r-efi/r-efi",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "rspolib",
+      "version": "0.1.2",
+      "license": "MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "4fda9a7796aff63a7b1b39ccc93fffaaf65e20042984b4843041a49ca4677535",
+      "provenance": {
+        "archive_sha256": "4fda9a7796aff63a7b1b39ccc93fffaaf65e20042984b4843041a49ca4677535",
+        "commit": "8170d99ebad29d894712ccb3dc6d0be2198d3055",
+        "path_in_vcs": "rust",
+        "repository_hint": "https://github.com/mondeja/rspolib",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [
+        "build",
+        "normal"
+      ],
+      "windows_graph_roles": [
+        "build",
+        "normal"
+      ]
+    },
+    {
+      "name": "skia-bindings",
+      "version": "0.157.0",
+      "license": "MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "3930c7f5e8d813364d74c3b17b227f3bb3a84504f93bb1f8c222d8fd5a7d9c6f",
+      "provenance": {
+        "archive_sha256": "3930c7f5e8d813364d74c3b17b227f3bb3a84504f93bb1f8c222d8fd5a7d9c6f",
+        "status": "dirty_or_unknown_vcs"
+      },
+      "linux_graph_roles": [
+        "normal"
+      ],
+      "windows_graph_roles": [
+        "normal"
+      ]
+    },
+    {
+      "name": "skia-safe",
+      "version": "0.157.0",
+      "license": "MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "dc1c946dbc1a10b6b1ace7e368ea71f96c81448bbf55effcad0a9a3a392358eb",
+      "provenance": {
+        "archive_sha256": "dc1c946dbc1a10b6b1ace7e368ea71f96c81448bbf55effcad0a9a3a392358eb",
+        "commit": "30669978c3f39a73e8a7ac74eead8d414eb1891d",
+        "path_in_vcs": "skia-safe",
+        "repository_hint": "https://github.com/rust-skia/rust-skia",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [
+        "normal"
+      ],
+      "windows_graph_roles": [
+        "normal"
+      ]
+    },
+    {
+      "name": "spirv",
+      "version": "0.4.0+sdk-1.4.341.0",
+      "license": "Apache-2.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "d9571ea910ebd84c86af4b3ed27f9dbdc6ad06f17c5f96146b2b671e2976744f",
+      "provenance": {
+        "archive_sha256": "d9571ea910ebd84c86af4b3ed27f9dbdc6ad06f17c5f96146b2b671e2976744f",
+        "commit": "8afc3d0ac8e158128cd1410bb2e4b4c26ab11bb4",
+        "path_in_vcs": "spirv",
+        "repository_hint": "https://github.com/gfx-rs/rspirv",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [
+        "normal"
+      ],
+      "windows_graph_roles": [
+        "normal"
+      ]
+    },
+    {
+      "name": "taffy",
+      "version": "0.15.1",
+      "license": "MIT",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "31f7bd2d97198df05186f93a3a3c306845f40e8b3c22bf9279cdd7e5cf5fea7d",
+      "provenance": {
+        "archive_sha256": "31f7bd2d97198df05186f93a3a3c306845f40e8b3c22bf9279cdd7e5cf5fea7d",
+        "commit": "0064bd54cbe38bf1d8bcd6ec6ab0704d45fb048a",
+        "path_in_vcs": "",
+        "repository_hint": "https://github.com/DioxusLabs/taffy",
+        "status": "verified_archive_vcs_hint"
+      },
+      "linux_graph_roles": [
+        "normal"
+      ],
+      "windows_graph_roles": [
+        "normal"
+      ]
+    },
+    {
+      "name": "winapi-i686-pc-windows-gnu",
+      "version": "0.4.0",
+      "license": "MIT/Apache-2.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6",
+      "provenance": {
+        "archive_sha256": "ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6",
+        "status": "vcs_missing"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    },
+    {
+      "name": "winapi-x86_64-pc-windows-gnu",
+      "version": "0.4.0",
+      "license": "MIT/Apache-2.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "lock_checksum": "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f",
+      "provenance": {
+        "archive_sha256": "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f",
+        "status": "vcs_missing"
+      },
+      "linux_graph_roles": [],
+      "windows_graph_roles": []
+    }
+  ]
+}
