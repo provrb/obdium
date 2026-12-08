@@ -2946,6 +2946,42 @@ mod serial_prompt_tests {
     }
 
     #[test]
+    fn compound_maf_preserves_supported_zero_and_independent_fields() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            scripted_replies: VecDeque::from([
+                b"7E8 07 41 66 03 04 00 08 00\r>".to_vec(),
+                b"7E8 07 41 66 01 00 00 FF FF\r>".to_vec(),
+                b"7E8 07 41 66 02 FF FF 00 20\r>".to_vec(),
+                b"7E8 04 41 66 03 04\r>".to_vec(),
+                b"7E8 07 41 66 04 00 01 00 01\r>".to_vec(),
+            ]),
+            ..Default::default()
+        });
+        let (a, b) = obd.read_mass_air_flow_sensor();
+        assert_eq!(a.unit, Unit::GramsPerSecond);
+        assert_eq!(a.value, 32.0);
+        assert_eq!(b.unit, Unit::GramsPerSecond);
+        assert_eq!(b.value, 64.0);
+        let (a, b) = obd.read_mass_air_flow_sensor();
+        assert_eq!(a.unit, Unit::GramsPerSecond);
+        assert_eq!(a.value, 0.0);
+        assert_eq!(b.unit, Unit::NoData);
+        let (a, b) = obd.read_mass_air_flow_sensor();
+        assert_eq!(a.unit, Unit::NoData);
+        assert_eq!(b.unit, Unit::GramsPerSecond);
+        assert_eq!(b.value, 1.0);
+        for _ in 0..2 {
+            let (a, b) = obd.read_mass_air_flow_sensor();
+            assert_eq!(a.unit, Unit::NoData);
+            assert_eq!(b.unit, Unit::NoData);
+        }
+        assert_eq!(
+            state.lock().unwrap().written,
+            b"0166\r0166\r0166\r0166\r0166\r"
+        );
+    }
+
+    #[test]
     fn unverified_oem_oil_methods_do_not_dispatch_or_consume_replies() {
         let (mut obd, state) = fixture_obd(FixtureState {
             scripted_replies: VecDeque::from([b"7E8 03 41 5C 8C\r>".to_vec()]),
@@ -2997,6 +3033,63 @@ mod serial_prompt_tests {
             state.lock().unwrap().written,
             b"015C\r015C\r015C\r015C\r015C\r"
         );
+    }
+
+    #[test]
+    fn warm_up_count_is_not_missing_data() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            scripted_replies: VecDeque::from([
+                b"7E8 03 41 30 00\r>".to_vec(),
+                b"7E8 03 41 30 FF\r>".to_vec(),
+                b"7E8 02 41 30\r>".to_vec(),
+                b"NO DATA\r>".to_vec(),
+            ]),
+            ..Default::default()
+        });
+        let zero = obd.warm_ups_since_codes_cleared();
+        assert_eq!(zero.unit, Unit::Count);
+        assert_eq!(zero.value, 0.0);
+        let saturated = obd.warm_ups_since_codes_cleared();
+        assert_eq!(saturated.unit, Unit::Count);
+        assert_eq!(saturated.value, 255.0);
+        assert_eq!(obd.warm_ups_since_codes_cleared().unit, Unit::NoData);
+        assert_eq!(obd.warm_ups_since_codes_cleared().unit, Unit::NoData);
+        assert_eq!(state.lock().unwrap().written, b"0130\r0130\r0130\r0130\r");
+    }
+
+    #[test]
+    fn fuel_system_zero_and_missing_field_are_distinct() {
+        use crate::pid::fuel::FuelSystemStatus;
+
+        let (mut obd, state) = fixture_obd(FixtureState {
+            scripted_replies: VecDeque::from([
+                b"7E8 04 41 03 02 00\r>".to_vec(),
+                b"7E8 03 41 03 02\r>".to_vec(),
+                b"NO DATA\r>".to_vec(),
+            ]),
+            ..Default::default()
+        });
+        let (a, b) = obd.fuel_system_status();
+        assert!(matches!(
+            a,
+            FuelSystemStatus::Status("Closed loop, using O2 sensor feedback for fuel mix")
+        ));
+        assert!(matches!(
+            b,
+            FuelSystemStatus::Status("No active fuel system status reported")
+        ));
+        for _ in 0..2 {
+            let (a, b) = obd.fuel_system_status();
+            assert!(matches!(
+                a,
+                FuelSystemStatus::Status("Fuel system status unavailable")
+            ));
+            assert!(matches!(
+                b,
+                FuelSystemStatus::Status("Fuel system status unavailable")
+            ));
+        }
+        assert_eq!(state.lock().unwrap().written, b"0103\r0103\r0103\r");
     }
 
     #[test]

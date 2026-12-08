@@ -38,6 +38,7 @@ pub enum Unit {
     Unknown,
     #[default]
     NoData,
+    Count,
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -50,6 +51,7 @@ impl FromStr for Unit {
         match s {
             "%" => Ok(Unit::Percent),
             "ratio" => Ok(Unit::Ratio),
+            "count" => Ok(Unit::Count),
             "°C" => Ok(Unit::Celsius),
             "°F" => Ok(Unit::Fahrenheit),
             "°" => Ok(Unit::Degrees),
@@ -86,6 +88,7 @@ impl Unit {
         match self {
             Unit::Percent => "%",
             Unit::Ratio => "",
+            Unit::Count => "count",
             Unit::Celsius => "°C",
             Unit::Fahrenheit => "°F",
             Unit::Degrees => "°",

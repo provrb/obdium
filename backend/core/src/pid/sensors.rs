@@ -1,7 +1,7 @@
 use crate::live_data::LivePid;
 use crate::{
     scalar::{Scalar, Unit},
-    Command, SensorNumber, OBD,
+    Command, OBD,
 };
 
 use crate::isotp::{parse_elm_classic_can_reply, CanId, IsoTpError};
@@ -124,46 +124,6 @@ impl OBD {
     pub fn acc_pedal_position_f(&mut self) -> Scalar {
         let response = self.query(Command::new_pid(b"014B"));
         decode_position(&response, 0x4B)
-    }
-
-    pub(crate) fn sensors_supported_for(&self, byte: u8) -> Vec<SensorNumber> {
-        let s1_supported = (byte & 0b0000_0001) != 0;
-        let s2_supported = (byte & 0b0000_0010) != 0;
-        let s3_supported = (byte & 0b0000_0100) != 0;
-        let s4_supported = (byte & 0b0000_1000) != 0;
-        let s5_supported = (byte & 0b0001_0000) != 0;
-        let s6_supported = (byte & 0b0010_0000) != 0;
-        let s7_supported = (byte & 0b0100_0000) != 0;
-        let s8_supported = (byte & 0b1000_0000) != 0;
-
-        // FIXME: Refactor this terrible code
-        let mut sensors_supported = Vec::new();
-        if s1_supported {
-            sensors_supported.push(SensorNumber::Sensor1);
-        }
-        if s2_supported {
-            sensors_supported.push(SensorNumber::Sensor2);
-        }
-        if s3_supported {
-            sensors_supported.push(SensorNumber::Sensor3);
-        }
-        if s4_supported {
-            sensors_supported.push(SensorNumber::Sensor4);
-        }
-        if s5_supported {
-            sensors_supported.push(SensorNumber::Sensor5);
-        }
-        if s6_supported {
-            sensors_supported.push(SensorNumber::Sensor6);
-        }
-        if s7_supported {
-            sensors_supported.push(SensorNumber::Sensor7);
-        }
-        if s8_supported {
-            sensors_supported.push(SensorNumber::Sensor8);
-        }
-
-        sensors_supported
     }
 }
 

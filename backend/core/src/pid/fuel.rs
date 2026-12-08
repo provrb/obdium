@@ -58,7 +58,7 @@ pub enum FuelSystemStatus {
 impl FuelSystemStatus {
     pub fn from_u8(num: u8) -> Self {
         match num {
-            0u8 => Self::Status("Motor is off"),
+            0u8 => Self::Status("No active fuel system status reported"),
             1u8 => Self::Status("Open loop due to insufficient engine temperature"),
             2u8 => Self::Status("Closed loop, using O2 sensor feedback for fuel mix"),
             4u8 => Self::Status("Open loop due to engine load, or fuel cut due to deceleration"),
@@ -139,18 +139,13 @@ impl OBD {
 
     pub fn fuel_system_status(&mut self) -> (FuelSystemStatus, FuelSystemStatus) {
         let response = self.query(Command::new_pid(b"0103"));
-        if *response.get_payload_size() == 0 {
-            // unknown
-            return (
-                FuelSystemStatus::from_u8(200),
-                FuelSystemStatus::from_u8(200),
-            );
+        match response.checked_pid_data::<2>(&[0x41, 0x03]) {
+            Ok([a, b]) => (FuelSystemStatus::from_u8(a), FuelSystemStatus::from_u8(b)),
+            Err(_) => (
+                FuelSystemStatus::Status("Fuel system status unavailable"),
+                FuelSystemStatus::Status("Fuel system status unavailable"),
+            ),
         }
-
-        (
-            FuelSystemStatus::from_u8(response.a_value() as u8),
-            FuelSystemStatus::from_u8(response.b_value() as u8),
-        )
     }
 
     pub fn fuel_pressure(&mut self) -> Scalar {
