@@ -144,21 +144,30 @@ impl OBD {
         coolant_sensors_from_response(&response, self.unit_preferences)
     }
 
+    /// Engine mass fuel rate, not the separate vehicle-wide rate.
     pub fn engine_fuel_rate(&mut self) -> Scalar {
-        self.query(Command::new_pid(b"019D")).map_no_data(|r| {
+        self.engine_and_vehicle_fuel_rates().0
+    }
+
+    /// PID 9D four-byte profile: engine and vehicle mass fuel rates.
+    /// Keep the two quantities independent; never sum or substitute them.
+    pub fn engine_and_vehicle_fuel_rates(&mut self) -> (Scalar, Scalar) {
+        let response = self.query(Command::new_pid(b"019D"));
+        let Ok([a, b, c, d]) = response.checked_pid_data::<4>(&[0x41, 0x9D]) else {
+            return (Scalar::no_data(), Scalar::no_data());
+        };
+        let rate = |bytes| {
             Scalar::new(
-                r.a_value(),
+                f32::from(u16::from_be_bytes(bytes)) / 50.0,
                 Unit::GramsPerSecond,
                 Some(self.unit_preferences),
             )
-        })
+        };
+        (rate([a, b]), rate([c, d]))
     }
 
+    /// Time since engine start, independent of ignition family.
     pub fn engine_runtime(&mut self) -> Scalar {
-        if self.get_engine_type() == EngineType::CompressionIgnition {
-            return self.engine_runtime_diesel();
-        }
-
         self.query(Command::new_pid(b"011F"))
             .map_checked_pid_data::<2>(&[0x41, 0x1F], |bytes| {
                 Scalar::new(
@@ -169,47 +178,24 @@ impl OBD {
             })
     }
 
-    fn engine_runtime_diesel(&mut self) -> Scalar {
-        let response = self.query(Command::new_pid(b"017F"));
-        if *response.get_payload_size() == 0 {
-            return Scalar::no_data();
-        }
-
-        let b = response.b_value();
-        let c = response.c_value();
-        let d = response.d_value();
-        let e = response.e_value();
-        let b_power = f32::powf(2f32, 24f32);
-        let c_power = f32::powf(2f32, 16f32);
-        let d_power = f32::powf(2f32, 8f32);
-
-        Scalar::new(
-            (b * b_power) + (c * c_power) + (d * d_power) + e,
-            Unit::Seconds,
-            Some(self.unit_preferences),
-        )
+    /// Preserve the exact wire counter in tenths of a kilometre.
+    pub fn odometer_raw_tenths_km(&mut self) -> Option<u32> {
+        self.query(Command::new_pid(b"01A6"))
+            .checked_pid_data::<4>(&[0x41, 0xA6])
+            .ok()
+            .map(u32::from_be_bytes)
     }
 
+    /// Legacy scalar presentation; use the raw accessor for exact evidence.
     pub fn odometer(&mut self) -> Scalar {
-        let response = self.query(Command::new_pid(b"01A6"));
-        if *response.get_payload_size() == 0 {
-            return Scalar::no_data();
+        match self.odometer_raw_tenths_km() {
+            Some(raw) => Scalar::new(
+                (f64::from(raw) / 10.0) as f32,
+                Unit::Kilometers,
+                Some(self.unit_preferences),
+            ),
+            None => Scalar::no_data(),
         }
-
-        let a = response.a_value();
-        let b = response.b_value();
-        let c = response.c_value();
-        let d = response.d_value();
-
-        let a_power = f32::powf(2f32, 24f32);
-        let b_power = f32::powf(2f32, 16f32);
-        let c_power = f32::powf(2f32, 8f32);
-
-        Scalar::new(
-            ((a * a_power) + (b * b_power) + (c * c_power) + d) / 10.0,
-            Unit::Kilometers,
-            Some(self.unit_preferences),
-        )
     }
 
     pub fn engine_oil_temp(&mut self, mode: Service) -> Scalar {

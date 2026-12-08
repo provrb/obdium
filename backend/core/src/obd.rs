@@ -3093,6 +3093,69 @@ mod serial_prompt_tests {
     }
 
     #[test]
+    fn fuel_rate_uses_two_independent_words_and_rejects_bad_payloads() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            scripted_replies: VecDeque::from([
+                b"7E8 06 41 9D 01 F4 03 E8\r>".to_vec(),
+                b"7E8 06 41 9D 00 00 00 32\r>".to_vec(),
+                b"7E8 03 41 9D 01\r>".to_vec(),
+                b"7E8 06 41 9C 01 F4 03 E8\r>".to_vec(),
+            ]),
+            ..Default::default()
+        });
+        let (engine, vehicle) = obd.engine_and_vehicle_fuel_rates();
+        assert_eq!(engine.unit, Unit::GramsPerSecond);
+        assert_eq!(engine.value, 10.0);
+        assert_eq!(vehicle.unit, Unit::GramsPerSecond);
+        assert_eq!(vehicle.value, 20.0);
+        let zero = obd.engine_fuel_rate();
+        assert_eq!(zero.unit, Unit::GramsPerSecond);
+        assert_eq!(zero.value, 0.0);
+        for _ in 0..2 {
+            let (engine, vehicle) = obd.engine_and_vehicle_fuel_rates();
+            assert_eq!(engine.unit, Unit::NoData);
+            assert_eq!(vehicle.unit, Unit::NoData);
+        }
+        assert_eq!(state.lock().unwrap().written, b"019D\r019D\r019D\r019D\r");
+    }
+
+    #[test]
+    fn runtime_is_since_start_and_does_not_substitute_accumulated_counter() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            scripted_replies: VecDeque::from([
+                b"7E8 04 41 1F 00 3C\r>".to_vec(),
+                b"NO DATA\r>".to_vec(),
+            ]),
+            ..Default::default()
+        });
+        let duration = obd.engine_runtime();
+        assert_eq!(duration.unit, Unit::Seconds);
+        assert_eq!(duration.value, 60.0);
+        assert_eq!(obd.engine_runtime().unit, Unit::NoData);
+        assert_eq!(state.lock().unwrap().written, b"011F\r011F\r");
+    }
+
+    #[test]
+    fn odometer_raw_counter_preserves_adjacent_words_and_rejects_missing_data() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            scripted_replies: VecDeque::from([
+                b"7E8 06 41 A6 01 00 00 00\r>".to_vec(),
+                b"7E8 06 41 A6 01 00 00 01\r>".to_vec(),
+                b"7E8 06 41 A6 00 00 00 00\r>".to_vec(),
+                b"7E8 05 41 A6 01 00 00\r>".to_vec(),
+            ]),
+            ..Default::default()
+        });
+        assert_eq!(obd.odometer_raw_tenths_km(), Some(16_777_216));
+        assert_eq!(obd.odometer_raw_tenths_km(), Some(16_777_217));
+        let zero = obd.odometer();
+        assert_eq!(zero.unit, Unit::Kilometers);
+        assert_eq!(zero.value, 0.0);
+        assert_eq!(obd.odometer().unit, Unit::NoData);
+        assert_eq!(state.lock().unwrap().written, b"01A6\r01A6\r01A6\r01A6\r");
+    }
+
+    #[test]
     fn complete_no_data_reply_keeps_transport_synchronized() {
         let (mut obd, state) = fixture_obd(FixtureState::default());
         obd.send_command(&mut Command::new_pid(b"010C")).unwrap();
