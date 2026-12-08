@@ -162,15 +162,13 @@ jobs:
       - name: Smoke test Linux AT-SPI tree
         if: runner.os == 'Linux'
         shell: bash
-        # The smoke deliberately waits ~5 s for the first sample to become
-        # stale, so the second activation is proven by a new sample.
         run: |
-          xvfb-run -a timeout --kill-after=5s 45s dbus-run-session -- env OBDIUM_PRIVATE_ATSPI_BUS=1 /usr/bin/python3 ../../scripts/tests/slint_atspi_smoke.py ./target/release/obdium-slint-preview
+          xvfb-run -a timeout --kill-after=5s 30s dbus-run-session -- env OBDIUM_PRIVATE_ATSPI_BUS=1 /usr/bin/python3 ../../scripts/tests/slint_atspi_smoke.py ./target/release/obdium-slint-preview
       - name: Smoke test actual native window (Linux X11)
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          xvfb-run -a timeout --kill-after=5s 25s env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET ./target/release/obdium-slint-preview --smoke-test
+          xvfb-run -a timeout --kill-after=5s 30s env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET ./target/release/obdium-slint-preview --smoke-test
       - name: Verify tracked sources and manifests unchanged
         working-directory: .
         run: git diff --exit-code -- experiments/slint-preview backend/core backend/src

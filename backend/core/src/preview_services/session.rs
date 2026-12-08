@@ -259,6 +259,19 @@ impl PreviewSession {
         }
     }
 
+    /// Sequence of the currently accepted, non-stale synthetic RPM sample.
+    /// No identity is exposed while waiting, after failure, or after stop.
+    pub fn observed_rpm_sequence(&self) -> Option<u64> {
+        if self.active
+            && self.pending.is_none()
+            && matches!(self.sample, SampleState::Observed(Observation::Rpm(_), _))
+        {
+            Some(self.sequence)
+        } else {
+            None
+        }
+    }
+
     pub fn rpm_text(&self) -> String {
         match self.request_failure {
             RequestFailure::Timeout => return "Timed out".into(),
@@ -312,6 +325,43 @@ mod tests {
         assert!(!session.is_active());
         assert_eq!(session.rpm_text(), "Unavailable");
         assert!(!session.complete(ticket, rpm(5000.0), now));
+    }
+
+    #[test]
+    fn identical_rpm_observations_have_distinct_accepted_sequences() {
+        let now = Instant::now();
+        let mut session = PreviewSession::default();
+        assert_eq!(session.observed_rpm_sequence(), None);
+        assert!(session.start());
+        let first = session.request(now).unwrap();
+        assert_eq!(session.observed_rpm_sequence(), None);
+        assert!(session.complete(first, rpm(1726.0), now));
+        assert_eq!(session.observed_rpm_sequence(), Some(1));
+
+        let second = session.request(now).unwrap();
+        assert_eq!(session.observed_rpm_sequence(), None);
+        assert!(!session.complete(first, rpm(1726.0), now));
+        assert_eq!(session.observed_rpm_sequence(), None);
+        assert!(session.complete(second, rpm(1726.0), now));
+        assert_eq!(session.rpm_text(), "1726 rpm (synthetic)");
+        assert_eq!(session.observed_rpm_sequence(), Some(2));
+        assert!(!session.complete(second, rpm(1726.0), now));
+        assert_eq!(session.observed_rpm_sequence(), Some(2));
+        assert!(session.expire(now + SAMPLE_MAX_AGE));
+        assert_eq!(session.observed_rpm_sequence(), None);
+
+        let third = session.request(now + SAMPLE_MAX_AGE).unwrap();
+        assert!(session.cancel(third));
+        assert_eq!(session.observed_rpm_sequence(), None);
+        let fourth = session.request(now + SAMPLE_MAX_AGE).unwrap();
+        assert!(session.complete(fourth, Observation::NoData, now + SAMPLE_MAX_AGE));
+        assert_eq!(session.observed_rpm_sequence(), None);
+        session.stop();
+        assert_eq!(session.observed_rpm_sequence(), None);
+        assert!(session.start());
+        let restarted = session.request(now + SAMPLE_MAX_AGE).unwrap();
+        assert!(session.complete(restarted, rpm(1726.0), now + SAMPLE_MAX_AGE));
+        assert_eq!(session.observed_rpm_sequence(), Some(1));
     }
 
     #[test]
