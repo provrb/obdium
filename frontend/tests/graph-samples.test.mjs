@@ -117,10 +117,13 @@ test("actual graph listener ignores malformed identities and uses monotonic elap
   assert.deepEqual(Array.from(graph.data.datasets[0].data), [0, null, null]);
   context.stopGraphTracking();
   assert.equal(released, 2);
+  assert.deepEqual(Array.from(graph.data.labels), []);
+  assert.deepEqual(Array.from(graph.data.datasets[0].data), []);
   listener({ payload: { name: "RPM", value: 5000, unit: "RPM" } });
   monotonic = 5100;
   tick();
-  assert.deepEqual(Array.from(graph.data.datasets[0].data), [0, null, null]);
+  assert.deepEqual(Array.from(graph.data.labels), []);
+  assert.deepEqual(Array.from(graph.data.datasets[0].data), []);
 });
 
 test("queued measurement expires at the exclusive age boundary", () => {
@@ -151,4 +154,88 @@ test("invalid or reversed receipt clock cannot publish a measurement", () => {
   sampler.push({ value: 1200, unit: "RPM" });
   now = Infinity;
   assert.equal(sampler.take(), null);
+});
+
+test("disconnect clears every selected chart and dataset after releasing trackers", async () => {
+  const source = readFileSync(new URL("../scripts/features.js", import.meta.url), "utf8");
+  const start = source.indexOf("const activeTrackers = createTrackerRegistry();");
+  const end = source.indexOf("export function appendTerminalOutput", start);
+  assert.ok(start >= 0 && end > start);
+  let released = 0;
+  const redraws = [];
+  const makeGraph = (id) => ({
+    data: { labels: [], datasets: [{ data: [] }, { data: [] }] },
+    options: { scales: { x: { title: {} }, y: { title: { text: "RPM" } } } },
+    config: { options: {} },
+    update() { redraws.push([id, released]); },
+  });
+  const charts = new Map([["first", makeGraph("first")], ["second", makeGraph("second")]]);
+  const context = {
+    createTrackerRegistry,
+    createGraphSampler,
+    window: { connected: true },
+    Chart: { getChart: (id) => charts.get(id) },
+    performance: { now: () => 100 },
+    listen: async () => () => released++,
+    setInterval: () => 1,
+    clearInterval: () => released++,
+  };
+  runInNewContext(
+    source.slice(start, end).replaceAll("export ", "") +
+      "\nthis.trackGraph = trackGraph; this.stopGraphTracking = stopGraphTracking; this.graphSelections = graphSelections;",
+    context,
+  );
+  await context.trackGraph("first", "RPM", "RPM");
+  await context.trackGraph("missing", "RPM", "RPM");
+  await context.trackGraph("second", "RPM", "RPM");
+  for (const chart of charts.values()) {
+    chart.data.labels = ["0:01"];
+    chart.data.datasets[0].data = [1000];
+    chart.data.datasets[1].data = [2000];
+  }
+  redraws.length = 0;
+  context.stopGraphTracking();
+  assert.equal(released, 4);
+  assert.deepEqual(redraws, [["first", 4], ["second", 4]]);
+  for (const chart of charts.values()) {
+    assert.deepEqual(Array.from(chart.data.labels), []);
+    for (const dataset of chart.data.datasets) {
+      assert.deepEqual(Array.from(dataset.data), []);
+    }
+  }
+  assert.deepEqual(Array.from(context.graphSelections.keys()), ["first", "missing", "second"]);
+});
+
+test("a chart redraw failure cannot interrupt disconnect cleanup", () => {
+  const source = readFileSync(new URL("../scripts/features.js", import.meta.url), "utf8");
+  const start = source.indexOf("export function stopGraphTracking()");
+  const end = source.indexOf("export function resumeGraphTracking()", start);
+  assert.ok(start >= 0 && end > start);
+  const order = [];
+  const errors = [];
+  const failure = new Error("synthetic redraw failure");
+  const makeGraph = (id) => ({
+    data: { labels: ["0:01"], datasets: [{ data: [1000] }] },
+    update() {
+      order.push(id);
+      if (id === "first") throw failure;
+    },
+  });
+  const charts = new Map([["first", makeGraph("first")], ["second", makeGraph("second")]]);
+  const context = {
+    activeTrackers: { stopAll() { order.push("stop"); } },
+    graphSelections: charts,
+    Chart: { getChart: (id) => charts.get(id) },
+    console: { error: (...args) => errors.push(args) },
+  };
+  runInNewContext(source.slice(start, end).replace("export ", "") +
+    "\nthis.stopGraphTracking = stopGraphTracking;", context);
+  assert.doesNotThrow(() => context.stopGraphTracking());
+  assert.deepEqual(order, ["stop", "first", "second"]);
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0][1], failure);
+  for (const chart of charts.values()) {
+    assert.deepEqual(Array.from(chart.data.labels), []);
+    assert.deepEqual(Array.from(chart.data.datasets[0].data), []);
+  }
 });
