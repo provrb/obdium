@@ -1,0 +1,5 @@
+# Recheck the deadline at the actual receipt boundary (F22.05)
+
+The native worker previously checked the clock before the nonblocking receive. Scheduling can cross the exclusive request deadline before the returned completion is accepted. Sample the monotonic clock again after receiving; fail closed on expired deadlines, reversed clock order or a completion timestamp later than receipt. Existing sequence, ordering, single-flight and shutdown checks remain. One deterministic regression exercises a timely completion, an exact-deadline receipt, a future completion and reversed clock order with injected timestamps; no physical I/O. Source-level reproduction only: local Rust toolchain unavailable, RED/GREEN and official formatting/CI pending on this revision. This bounds acceptance, not cancellation of OS calls or all downstream rendering delays.
+
+Baseline 5611092: Linux core 234 tests, Slint 21 tests and offline window smoke, desktop 239 tests; Windows matrices and format passed. Three macOS jobs cancelled before runner assignment. Keep PR #76 a validation-only draft, no full acceptance or merge. No dependencies or lock changes.
