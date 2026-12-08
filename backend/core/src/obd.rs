@@ -3012,6 +3012,47 @@ mod serial_prompt_tests {
     }
 
     #[test]
+    fn turbocharger_speed_respects_support_and_word_scaling() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            scripted_replies: VecDeque::from([
+                b"7E8 07 41 74 03 27 10 4E 20\r>".to_vec(),
+                b"7E8 07 41 74 01 00 00 FF FF\r>".to_vec(),
+                b"7E8 07 41 74 02 FF FF 00 01\r>".to_vec(),
+                b"7E8 07 41 74 03 FF FF FF FF\r>".to_vec(),
+                b"7E8 07 41 74 04 00 01 00 01\r>".to_vec(),
+                b"7E8 03 41 74 03\r>".to_vec(),
+                b"NO DATA\r>".to_vec(),
+            ]),
+            ..Default::default()
+        });
+        let (a, b) = obd.turbocharger_rpm_sensors();
+        assert_eq!(a.unit, Unit::RPM);
+        assert_eq!(a.value, 100_000.0);
+        assert_eq!(b.unit, Unit::RPM);
+        assert_eq!(b.value, 200_000.0);
+
+        let (a, b) = obd.turbocharger_rpm_sensors();
+        assert_eq!(a.unit, Unit::RPM);
+        assert_eq!(a.value, 0.0);
+        assert_eq!(b.unit, Unit::NoData);
+
+        assert_eq!(obd.turbocharger_rpm().unit, Unit::NoData);
+        let (a, b) = obd.turbocharger_rpm_sensors();
+        assert_eq!(a.value, 655_350.0);
+        assert_eq!(b.value, 655_350.0);
+
+        for _ in 0..3 {
+            let (a, b) = obd.turbocharger_rpm_sensors();
+            assert_eq!(a.unit, Unit::NoData);
+            assert_eq!(b.unit, Unit::NoData);
+        }
+        assert_eq!(
+            state.lock().unwrap().written,
+            b"0174\r0174\r0174\r0174\r0174\r0174\r0174\r"
+        );
+    }
+
+    #[test]
     fn checked_vin_preserves_transport_and_no_data_errors() {
         let (mut obd, state) = fixture_obd(FixtureState {
             scripted_replies: VecDeque::from([b"NO DATA\r>".to_vec()]),
