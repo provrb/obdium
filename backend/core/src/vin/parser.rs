@@ -28,6 +28,10 @@ pub enum Error {
     InvalidVinSchemaId,
     #[error("Model year is invalid.")]
     InvalidModelYear,
+    #[error("More than one model year fits the available vehicle evidence.")]
+    AmbiguousModelYear,
+    #[error("Conflicting vehicle attribute definitions.")]
+    AmbiguousVehicleDefinition,
     #[error("Vehicle spec schema ID is invalid.")]
     InvalidVSpecSchemaId,
     #[error("Vehicle spec pattern ID is invalid.")]
@@ -75,11 +79,11 @@ impl VIN {
 
         // WMI and descriptor extraction use fixed byte offsets.
         for (pos, ch) in vin_string.chars().enumerate() {
-            if !ch.is_ascii() {
+            if !"ABCDEFGHJKLMNPRSTUVWXYZ0123456789".contains(ch) {
                 return Err(Error::InvalidCharacter {
                     ch,
                     pos,
-                    msg: "VIN must contain only ASCII characters.",
+                    msg: "VIN must contain only permitted uppercase letters and digits.",
                 });
             }
         }
@@ -348,6 +352,17 @@ mod tests {
                 VIN::new(vin),
                 Err(Error::InvalidCharacter { ch, pos, .. })
                     if ch == expected_ch && pos == expected_pos
+            ));
+        }
+    }
+
+    #[test]
+    fn rejects_forbidden_ascii_before_catalogue_lookup() {
+        for ch in ['I', 'O', 'Q', 'a', ' ', '-', '\n'] {
+            let vin = format!("ABC{ch}23456W1234567");
+            assert!(matches!(
+                VIN::new(vin),
+                Err(Error::InvalidCharacter { ch: invalid, pos: 3, .. }) if invalid == ch
             ));
         }
     }

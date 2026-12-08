@@ -119,7 +119,9 @@ pub fn listen_decode_vin(window: &WebviewWindow) {
     let window_arc = Arc::new(window.clone());
     let window_clone = Arc::clone(&window_arc);
     window_clone.listen("decode-vin", move |event| {
-        let vin = match VIN::new(event.payload().replace("\"", "")) {
+        // Typed input is normalised here; the core validator stays strict.
+        let typed = event.payload().replace('"', "");
+        let vin = match VIN::new(typed.trim().to_ascii_uppercase()) {
             Ok(vin) => vin,
             Err(err) => {
                 // emit error

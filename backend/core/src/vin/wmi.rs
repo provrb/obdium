@@ -20,14 +20,25 @@ impl VIN {
             .bind((1, wmi))
             .map_err(|_| Error::VPICQueryError("query_wmi"))?;
 
-        if let Ok(State::Row) = statement.next() {
+        let mut resolved = None;
+        while statement
+            .next()
+            .map_err(|_| Error::VPICQueryError("query_wmi"))?
+            == State::Row
+        {
             let data = statement
                 .read::<String, _>(column_name)
                 .map_err(|_| Error::VPICQueryError("query_wmi"))?;
-            return data.parse::<T>().map_err(|_| Error::ParseError);
+            if resolved.as_ref().is_some_and(|previous| previous != &data) {
+                return Err(Error::AmbiguousVehicleDefinition);
+            }
+            resolved = Some(data);
         }
 
-        Err(Error::NoResultsFound("query_wmi"))
+        resolved
+            .ok_or(Error::NoResultsFound("query_wmi"))?
+            .parse::<T>()
+            .map_err(|_| Error::ParseError)
     }
 
     pub fn get_wmi(&self) -> &str {
@@ -47,96 +58,94 @@ impl VIN {
     }
 
     pub fn get_wmi_id(&self) -> Result<i64, Error> {
-        let res = *self
-            .wmi_id
-            .get_or_init(|| self.query_wmi("Id").unwrap_or(-1));
-
-        if res == -1 {
-            Err(Error::NoResultsFound("SELECT Id FROM Wmi WHERE Wmi = ?"))
-        } else {
-            Ok(res)
+        if let Some(id) = self.wmi_id.get() {
+            return Ok(*id);
         }
+        let id = self.query_wmi("Id")?;
+        let _ = self.wmi_id.set(id);
+        Ok(id)
     }
 
     pub fn get_vehicle_type_id(&self) -> Result<i64, Error> {
-        let wmi = self.get_wmi();
-        let con = self.vpic_connection()?;
-
-        let query = "SELECT VehicleTypeId FROM Wmi WHERE Wmi = ?";
-        let mut statement = con
-            .prepare(query)
-            .map_err(|_| Error::VPICQueryError(query))?;
-
-        statement
-            .bind((1, wmi))
-            .map_err(|_| Error::VPICQueryError(query))?;
-
-        match statement.next() {
-            Ok(State::Row) => Ok(statement
-                .read::<i64, _>("VehicleTypeId")
-                .map_err(|_| Error::VPICQueryError(query))?),
-            _ => Ok(-1),
+        match self.query_wmi("VehicleTypeId") {
+            Err(Error::NoResultsFound(_)) => Ok(-1),
+            result => result,
         }
     }
 
     pub fn get_truck_type_id(&self) -> Result<i64, Error> {
-        let wmi = self.get_wmi();
-        let con = self.vpic_connection()?;
-
-        let query = "SELECT TruckTypeId FROM Wmi WHERE Wmi = ?";
-        let mut statement = con
-            .prepare(query)
-            .map_err(|_| Error::VPICQueryError(query))?;
-
-        statement
-            .bind((1, wmi))
-            .map_err(|_| Error::VPICQueryError(query))?;
-
-        match statement.next() {
-            Ok(State::Row) => Ok(statement
-                .read::<i64, _>("TruckTypeId")
-                .map_err(|_| Error::VPICQueryError(query))?),
-            _ => Ok(-1),
+        match self.query_wmi("TruckTypeId") {
+            Err(Error::NoResultsFound(_)) => Ok(-1),
+            result => result,
         }
     }
 
     pub fn get_make_id(&self) -> Result<i64, Error> {
         let wmi_id = self.get_wmi_id()?;
         let con = self.vpic_connection()?;
-        let query = "SELECT MakeId FROM Wmi_Make WHERE WmiId = ?";
+        let query = "SELECT DISTINCT MakeId FROM Wmi_Make WHERE WmiId = ?";
         let mut statement = con
             .prepare(query)
             .map_err(|_| Error::VPICQueryError(query))?;
-
         statement
             .bind((1, wmi_id))
             .map_err(|_| Error::VPICQueryError(query))?;
-
-        match statement.next() {
-            Ok(State::Row) => Ok(statement
-                .read::<i64, _>("MakeId")
-                .map_err(|_| Error::VPICQueryError(query))?),
-            _ => Err(Error::NoResultsFound(query)),
+        if statement.next().map_err(|_| Error::VPICQueryError(query))? != State::Row {
+            return Err(Error::NoResultsFound(query));
         }
+        let id = statement
+            .read::<i64, _>("MakeId")
+            .map_err(|_| Error::VPICQueryError(query))?;
+        if statement.next().map_err(|_| Error::VPICQueryError(query))? == State::Row {
+            return Err(Error::AmbiguousVehicleDefinition);
+        }
+        Ok(id)
     }
 
     pub fn get_manufacturer_id(&self) -> Result<i64, Error> {
-        let wmi = self.get_wmi();
-        let con = self.vpic_connection()?;
-        let query = "SELECT ManufacturerId FROM Wmi WHERE Wmi = ?";
-        let mut statement = con
-            .prepare(query)
-            .map_err(|_| Error::VPICQueryError(query))?;
+        self.query_wmi("ManufacturerId")
+    }
+}
 
-        statement
-            .bind((1, wmi))
-            .map_err(|_| Error::VPICQueryError(query))?;
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-        match statement.next() {
-            Ok(State::Row) => Ok(statement
-                .read::<i64, _>("ManufacturerId")
-                .map_err(|_| Error::VPICQueryError(query))?),
-            _ => Err(Error::NoResultsFound(query)),
+    #[test]
+    fn wmi_and_make_conflicts_fail_closed() {
+        for reversed in [false, true] {
+            let con = sqlite::Connection::open(":memory:").unwrap();
+            con.execute(
+                "CREATE TABLE Wmi (Id INTEGER, Wmi TEXT, ManufacturerId INTEGER);
+                 INSERT INTO Wmi VALUES (1,'ABC',5), (1,'ABC',5);
+                 CREATE TABLE Wmi_Make (WmiId INTEGER, MakeId INTEGER);
+                 INSERT INTO Wmi_Make VALUES (1,7), (1,7);",
+            )
+            .unwrap();
+            if reversed {
+                con.execute("PRAGMA reverse_unordered_selects=ON").unwrap();
+            }
+            let mut vin = VIN::default();
+            vin.vin.set("ABC123456W1234567".into()).unwrap();
+            vin.vpic_db_con = Some(con);
+            assert_eq!(vin.get_wmi_id().unwrap(), 1);
+            assert_eq!(vin.get_make_id().unwrap(), 7);
+            assert_eq!(vin.get_manufacturer_id().unwrap(), 5);
+            let con = vin.vpic_connection().unwrap();
+            con.execute("INSERT INTO Wmi_Make VALUES (1,8); INSERT INTO Wmi VALUES (2,'ABC',6);")
+                .unwrap();
+            assert!(matches!(
+                vin.get_make_id(),
+                Err(Error::AmbiguousVehicleDefinition)
+            ));
+            assert!(matches!(
+                vin.get_manufacturer_id(),
+                Err(Error::AmbiguousVehicleDefinition)
+            ));
+            assert!(matches!(
+                vin.query_wmi::<i64>("Id"),
+                Err(Error::AmbiguousVehicleDefinition)
+            ));
         }
     }
 }

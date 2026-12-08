@@ -4,84 +4,42 @@ use crate::vin::{ElementId, Error, VIN};
 
 impl VIN {
     pub fn get_vin_schema_id(&self) -> Result<i64, Error> {
-        let model_year = self.get_model_year()?;
-        let vin_schema_id = *self.vin_schema_id.get_or_init(|| {
-            // The closure must return Result<i64, VinError>
-            let key = self.as_key();
-            let wmi_id = self.get_wmi_id().unwrap_or(-1); // This is okay because the query will return no results.
-
-            // Look for model.
-            // Element Id for model is 28.
-            // Check if pattern matches keys
-            //      They match:
-            //          Check Wmi_VinSchema
-            //          - Ensure model year is in range 'YearFrom' - 'YearTo'
-            //          - Ensure WmiId == wmi_id
-            //          If these conditions are met, this is the VinSchemaId
-
-            let con = match self.vpic_connection() {
-                Ok(c) => c,
-                Err(_) => return -1,
-            };
-
-            let query = "SELECT * FROM Pattern WHERE ElementId = 28";
-            let mut statement = match con.prepare(query) {
-                Ok(stmt) => stmt,
-                Err(_) => return -1,
-            };
-
-            let mut matched_schema_ids = Vec::new();
-
-            while let Ok(State::Row) = statement.next() {
-                // this is where you would check the pattern from Pattern matches the key.
-                let pattern = match statement.read::<String, _>("Keys") {
-                    Ok(p) => p,
-                    Err(_) => return -1,
-                };
-
-                let pattern_sql_like = pattern.replace("*", "_") + "%"; // simulate MSSQL logic
-
-                if VIN::match_pattern(key, &pattern_sql_like) {
-                    let vin_schema_id = match statement.read::<i64, _>("VinSchemaId") {
-                        Ok(id) => id,
-                        Err(_) => return -1,
-                    };
-                    matched_schema_ids.push(vin_schema_id);
-                }
-            }
-
-            let query = "SELECT * FROM Wmi_VinSchema WHERE WmiId = ? and ? BETWEEN YearFrom and IFNULL(YearTo, 2999)";
-            let mut statement = match con.prepare(query) {
-                Ok(stmt) => stmt,
-                Err(_) => return -1,
-            };
-
-            if statement.bind((1, wmi_id)).is_err() {
-                return -1;
-            }
-            if statement.bind((2, model_year as i64)).is_err() {
-                return -1;
-            }
-
-            while let Ok(State::Row) = statement.next() {
-                let schema_id = match statement.read::<i64, _>("VinSchemaId") {
-                    Ok(id) => id,
-                    Err(_) => return -1,
-                };
-
-                if matched_schema_ids.contains(&schema_id) {
-                    return schema_id;
-                }
-            }
-
-            -1
-        });
-
-        if vin_schema_id == -1 {
-            Err(Error::InvalidVinSchemaId)
-        } else {
-            Ok(vin_schema_id)
+        if let Some(id) = self.vin_schema_id.get() {
+            return Ok(*id);
         }
+        let model_year = self.get_model_year()?;
+        let wmi_id = self.get_wmi_id()?;
+        let key = self.as_key();
+        let con = self.vpic_connection()?;
+        let query = "SELECT p.VinSchemaId, p.Keys FROM Pattern p WHERE p.ElementId = 28 AND EXISTS (SELECT 1 FROM Wmi_VinSchema w WHERE w.VinSchemaId = p.VinSchemaId AND w.WmiId = ? AND ? BETWEEN w.YearFrom AND IFNULL(w.YearTo, 2999))";
+        let mut statement = con
+            .prepare(query)
+            .map_err(|_| Error::VPICQueryError(query))?;
+        statement
+            .bind((1, wmi_id))
+            .map_err(|_| Error::VPICQueryError(query))?;
+        statement
+            .bind((2, i64::from(model_year)))
+            .map_err(|_| Error::VPICQueryError(query))?;
+        let mut resolved = None;
+        while statement.next().map_err(|_| Error::VPICQueryError(query))? == State::Row {
+            let pattern = statement
+                .read::<String, _>("Keys")
+                .map_err(|_| Error::VPICQueryError(query))?;
+            let pattern_sql_like = pattern.replace("*", "_") + "%";
+            if VIN::match_pattern(key, &pattern_sql_like) {
+                let id = statement
+                    .read::<i64, _>("VinSchemaId")
+                    .map_err(|_| Error::VPICQueryError(query))?;
+                if resolved.is_some_and(|previous| previous != id) {
+                    return Err(Error::AmbiguousVehicleDefinition);
+                }
+                resolved = Some(id);
+            }
+        }
+        let id = resolved.ok_or(Error::InvalidVinSchemaId)?;
+        let _ = self.vin_schema_id.set(id);
+        Ok(id)
     }
 
     pub fn get_model_id(&self) -> Result<i64, Error> {
@@ -97,7 +55,8 @@ impl VIN {
         let wmi_id = self.get_wmi_id()?;
 
         let con = self.vpic_connection()?;
-        let query = "SELECT * FROM Wmi_VinSchema WHERE WmiId = ? and OrgId = ?";
+        let model_year = self.get_model_year()?;
+        let query = "SELECT * FROM Wmi_VinSchema WHERE WmiId = ? and OrgId = ? AND ? BETWEEN YearFrom AND IFNULL(YearTo, 2999)";
         let mut statement = con
             .prepare(query)
             .map_err(|_| Error::VPICQueryError(query))?;
@@ -110,79 +69,86 @@ impl VIN {
             .bind((2, org_id))
             .map_err(|_| Error::VPICQueryError(query))?;
 
+        statement
+            .bind((3, i64::from(model_year)))
+            .map_err(|_| Error::VPICQueryError(query))?;
         let mut schema_ids = Vec::new();
-        while let Ok(State::Row) = statement.next() {
+        while statement.next().map_err(|_| Error::VPICQueryError(query))? == State::Row {
             let vin_schema_id = statement
                 .read::<i64, _>("VinSchemaId")
                 .map_err(|_| Error::VPICQueryError(query))?;
             schema_ids.push(vin_schema_id);
         }
 
+        schema_ids.sort_unstable();
+        schema_ids.dedup();
         Ok(schema_ids)
     }
 
     pub fn get_vspec_schema_id(&self) -> Result<i64, Error> {
-        // query VehicleSpecSchema with MakeId
-        // save all rows 'Id'
-        // iterate through all rows 'Id' that matched with 'MakeId'
-        // query VehicleSpecSchema_Model with 'Id' comparing ModelId to 'ModelId'
-        //      if match return Id
-        //      No match: Error no result found
-
+        if let Some(id) = self.vspec_schema_id.get() {
+            return Ok(*id);
+        }
         let con = self.vpic_connection()?;
         let make_id = self.get_make_id()?;
         let model_id = self.get_model_id()?;
-        println!("model id: {}", model_id);
-        let mut matched_spec_schema_ids = Vec::new();
+        let query = "SELECT DISTINCT s.Id FROM VehicleSpecSchema s JOIN VehicleSpecSchema_Model m ON s.Id = m.VehicleSpecSchemaId WHERE s.MakeId = ? AND m.ModelId = ?";
+        let mut statement = con
+            .prepare(query)
+            .map_err(|_| Error::VPICQueryError(query))?;
+        statement
+            .bind((1, make_id))
+            .map_err(|_| Error::VPICQueryError(query))?;
+        statement
+            .bind((2, model_id))
+            .map_err(|_| Error::VPICQueryError(query))?;
+        if statement.next().map_err(|_| Error::VPICQueryError(query))? != State::Row {
+            return Err(Error::InvalidVSpecSchemaId);
+        }
+        let id = statement
+            .read::<i64, _>("Id")
+            .map_err(|_| Error::VPICQueryError(query))?;
+        if statement.next().map_err(|_| Error::VPICQueryError(query))? == State::Row {
+            return Err(Error::AmbiguousVehicleDefinition);
+        }
+        let _ = self.vspec_schema_id.set(id);
+        Ok(id)
+    }
+}
 
-        let vspec_schema_id = *self.vspec_schema_id.get_or_init(|| {
-            let query1 = "SELECT Id FROM VehicleSpecSchema WHERE MakeId = ?";
-            let mut statement1 = match con.prepare(query1) {
-                Ok(stmt) => stmt,
-                Err(_) => return -1,
-            };
-            if statement1.bind((1, make_id)).is_err() {
-                return -1;
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn schema_selection_filters_wmi_year_and_does_not_cache_failure() {
+        for reversed in [false, true] {
+            let con = sqlite::Connection::open(":memory:").unwrap();
+            con.execute(
+                "CREATE TABLE Wmi (Id INTEGER, Wmi TEXT);
+                 INSERT INTO Wmi VALUES (1,'ABC');
+                 CREATE TABLE Wmi_VinSchema (WmiId INTEGER, VinSchemaId INTEGER, YearFrom INTEGER, YearTo INTEGER);
+                 INSERT INTO Wmi_VinSchema VALUES (1,10,1990,2000), (1,11,1990,2000), (1,12,2001,2005), (2,13,1990,2000);
+                 CREATE TABLE Pattern (VinSchemaId INTEGER, ElementId INTEGER, Keys TEXT);
+                 INSERT INTO Pattern VALUES (10,28,'12345'), (10,28,'12345'), (11,28,'12345'), (12,28,NULL), (13,28,NULL);",
+            )
+            .unwrap();
+            if reversed {
+                con.execute("PRAGMA reverse_unordered_selects=ON").unwrap();
             }
-
-            while let Ok(State::Row) = statement1.next() {
-                let id = match statement1.read::<i64, _>("Id") {
-                    Ok(id) => id,
-                    Err(_) => return -1,
-                };
-                matched_spec_schema_ids.push(id);
-            }
-            matched_spec_schema_ids.sort();
-
-            let query2 =
-                "SELECT VehicleSpecSchemaId FROM VehicleSpecSchema_Model WHERE ModelId = ?";
-            let mut statement2 = match con.prepare(query2) {
-                Ok(stmt) => stmt,
-                Err(_) => return -1,
-            };
-            if statement2.bind((1, model_id)).is_err() {
-                return -1;
-            }
-
-            while let Ok(State::Row) = statement2.next() {
-                let spec_schema_id = match statement2.read::<i64, _>("VehicleSpecSchemaId") {
-                    Ok(id) => id,
-                    Err(_) => return -1,
-                };
-
-                match matched_spec_schema_ids.binary_search(&spec_schema_id) {
-                    Ok(_) => return spec_schema_id,
-                    Err(_) => continue,
-                }
-            }
-
-            -1
-        });
-
-        if vspec_schema_id == -1 {
-            Err(Error::InvalidVSpecSchemaId)
-        } else {
-            Ok(vspec_schema_id)
+            let mut vin = VIN::default();
+            vin.vin.set("ABC123456W1234567".into()).unwrap();
+            vin.vpic_db_con = Some(con);
+            assert!(matches!(
+                vin.get_vin_schema_id(),
+                Err(Error::AmbiguousVehicleDefinition)
+            ));
+            assert!(vin.vin_schema_id.get().is_none());
+            vin.vpic_connection()
+                .unwrap()
+                .execute("DELETE FROM Pattern WHERE VinSchemaId = 11")
+                .unwrap();
+            assert_eq!(vin.get_vin_schema_id().unwrap(), 10);
         }
     }
 }
