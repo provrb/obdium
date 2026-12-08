@@ -838,111 +838,36 @@ impl OBD {
         Ok(meta_data)
     }
 
+    /// Legacy projection of reported Mode 01 data positions.
+    /// Use collect_pid_inventory for typed errors and per-source unknown states.
+    /// Other service layouts and synthetic demo capabilities are not verified.
     pub fn get_service_supported_pids(&mut self, service: &str) -> HashMap<String, Vec<String>> {
-        // Service must be 2 characters long
-        // An example of a service would be
-        // '01' '05' or '09'
-        if service.len() != 2 {
-            println!("get_service_supported_pids; service ({service}) must be 2 characters long.");
+        use crate::pid_support::{EcuSource, PidSupport};
+
+        if service != "01" || self.replay_requests {
             return HashMap::new();
         }
-
-        let service_as_bytes = service.as_bytes();
-
-        // A hashmap of supported pids for different ECUs
-        // Key -> ECU Name
-        // Value -> List of supported pids as strings
-        let mut supported_pids: HashMap<String, Vec<String>> = HashMap::new();
-
-        // The pids to request service 'service' to get a list of
-        // supported pids by the car for that service
-        let mut requests = Vec::new();
-
-        if service == "01" {
-            requests = vec!["00", "20", "40", "60", "80", "A0", "C0"];
-        } else if service == "05" || service == "09" {
-            requests = vec!["00"];
-        }
-
-        for request_pid in requests {
-            let request_pid_bytes = request_pid.as_bytes();
-            let command = [
-                service_as_bytes[0],
-                service_as_bytes[1],
-                request_pid_bytes[0],
-                request_pid_bytes[1],
-            ];
-            let response = self.query(Command::new_pid(&command));
-
-            let split = format!("41{}", request_pid);
-
-            let mut parsed: HashMap<String, Vec<String>> = self.parse_supported_pids(
-                &response,
-                &split,
-                i32::from_str_radix(request_pid, 16).unwrap_or_default(),
-            );
-
-            for (ecu_name, pids) in parsed.iter_mut() {
-                supported_pids
-                    .entry(ecu_name.to_string())
-                    .and_modify(|existing| existing.extend(pids.clone()))
-                    .or_insert(pids.to_vec());
-            }
-        }
-        supported_pids
-    }
-
-    // todo: inefficient...
-    pub(crate) fn parse_supported_pids(
-        &self,
-        response: &Response,
-        expected_header_split: &str,
-        start_pid: i32,
-    ) -> HashMap<String, Vec<String>> {
-        let sanitized = response.get_payload().unwrap_or_default().replace(" ", "");
-        let mut responses: Vec<&str> = sanitized.split(expected_header_split).collect();
-        responses = responses
-            .iter()
-            .filter(|x| !x.is_empty())
-            .copied()
-            .collect();
-
-        // println!("{:?}", responses);
-        // println!("split: {expected_header_split}");
-
-        let mut pid = start_pid + 1;
-        let mut respective_pids = HashMap::new();
-
-        // This is a loop because it is possible that
-        // the vehicle returns multiple responses from
-        // different ECUs, telling us what pids EACH ECU supports.
-        for (index, data) in responses.iter().enumerate() {
-            let ecu = match response.responding_ecus.get(index) {
-                Some(ecu_name) => ecu_name.clone(),
-                None => String::default(),
-            };
-            let mut supported_pids: Vec<String> = Vec::new();
-
-            // Loop through all characters in 'data'
-            // Get the character as a number from the hex character 'ch'
-            for byte_str in data.as_bytes().chunks(2).flat_map(std::str::from_utf8) {
-                let as_num = u8::from_str_radix(byte_str, 16).unwrap_or_default();
-
-                // Iterate through each character in binary representation
-                // If bit is 1, that is a supported pid.
-                for i in 0..8 {
-                    if (as_num & (1 << (7 - i))) != 0 {
-                        supported_pids.push(format!("{:02X}", pid));
-                    }
-                    pid += 1;
-                }
-            }
-
-            respective_pids.insert(ecu, supported_pids);
-            pid = start_pid + 1;
-        }
-
-        respective_pids
+        let Ok(inventory) = self.collect_pid_inventory() else {
+            return HashMap::new();
+        };
+        inventory
+            .sources()
+            .map(|source| {
+                let identifier = match source {
+                    EcuSource::Can11(id) => format!("{id:03X}"),
+                    EcuSource::Can29(id) => format!("{id:08X}"),
+                    EcuSource::Legacy(id) => format!("{id:02X}"),
+                };
+                let pids = (1..=u8::MAX)
+                    .filter(|pid| {
+                        !pid.is_multiple_of(0x20)
+                            && inventory.support(source, *pid) == PidSupport::ReportedSupported
+                    })
+                    .map(|pid| format!("{pid:02X}"))
+                    .collect();
+                (identifier, pids)
+            })
+            .collect()
     }
 
     pub fn extract_ecu_names(response: &str) -> Vec<String> {
@@ -2500,6 +2425,45 @@ mod serial_prompt_tests {
             })
         ));
         assert_eq!(state.lock().unwrap().written, b"0100\rAT DPN\r0120\r");
+    }
+
+    #[test]
+    fn legacy_capability_projection_uses_validated_sources_and_continuation() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            scripted_replies: VecDeque::from([
+                b"7E8 06 41 00 41 00 80 01\r7E9 06 41 00 80 00 00 00\r>".to_vec(),
+                b"A6\r>".to_vec(),
+                b"7E8 06 41 20 80 00 00 00\r>".to_vec(),
+                b"A6\r>".to_vec(),
+            ]),
+            ..Default::default()
+        });
+        let result = obd.get_service_supported_pids("01");
+        assert_eq!(result["7E8"], ["02", "08", "11", "21"]);
+        assert_eq!(result["7E9"], ["01"]);
+        assert_eq!(
+            state.lock().unwrap().written,
+            b"0100\rAT DPN\r0120\rAT DPN\r"
+        );
+    }
+
+    #[test]
+    fn unverified_service_discovery_does_not_dispatch() {
+        let (mut obd, state) = fixture_obd(FixtureState::default());
+        for service in ["05", "06", "09", "22"] {
+            assert!(obd.get_service_supported_pids(service).is_empty());
+        }
+        assert!(state.lock().unwrap().written.is_empty());
+    }
+
+    #[test]
+    fn explicit_confirmed_dtc_read_does_not_query_count_first() {
+        let (mut obd, state) = fixture_obd(FixtureState {
+            scripted_replies: VecDeque::from([b"NO DATA\r>".to_vec()]),
+            ..Default::default()
+        });
+        let _ = obd.get_trouble_codes();
+        assert_eq!(state.lock().unwrap().written, b"03\r");
     }
 
     fn pid00_checkpoint_fixture() -> (OBD, Arc<Mutex<FixtureState>>) {

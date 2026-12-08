@@ -328,6 +328,11 @@ impl PidInventory {
         Ok(())
     }
 
+    /// Sources observed in the initial validated response.
+    pub fn sources(&self) -> impl Iterator<Item = EcuSource> + '_ {
+        self.initial.ecus().iter().map(EcuPid00::source)
+    }
+
     /// Absent or unqueried ranges remain unknown, even after discovery stops.
     pub fn support(&self, source: EcuSource, pid: u8) -> PidSupport {
         if let Some(ecu) = self
