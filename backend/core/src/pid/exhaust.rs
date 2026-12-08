@@ -39,14 +39,28 @@ impl OBD {
         gauge_pressure(&map, &baro)
     }
 
+    /// Legacy single-value channel represents turbocharger A only.
     pub fn turbocharger_rpm(&mut self) -> Scalar {
-        self.query(Command::new_pid(b"0174")).map_no_data(|r| {
-            Scalar::new(
-                (256.0 * r.a_value()) + r.b_value(),
-                Unit::RPM,
-                Some(self.unit_preferences),
-            )
-        })
+        self.turbocharger_rpm_sensors().0
+    }
+
+    /// PID 74: independent A/B readings in the documented five-byte layout.
+    pub fn turbocharger_rpm_sensors(&mut self) -> (Scalar, Scalar) {
+        let response = self.query(Command::new_pid(b"0174"));
+        let Ok([support, b, c, d, e]) = response.checked_pid_data::<5>(&[0x41, 0x74]) else {
+            return (Scalar::no_data(), Scalar::no_data());
+        };
+        if support & !0x03 != 0 {
+            return (Scalar::no_data(), Scalar::no_data());
+        }
+        let speed = |mask, bytes| {
+            if support & mask == 0 {
+                Scalar::no_data()
+            } else {
+                Scalar::new(f32::from(u16::from_be_bytes(bytes)) * 10.0, Unit::RPM, None)
+            }
+        };
+        (speed(0x01, [b, c]), speed(0x02, [d, e]))
     }
 
     // TODO!
