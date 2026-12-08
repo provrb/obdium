@@ -1,0 +1,407 @@
+diff --git a/atspi-common/src/error.rs b/atspi-common/src/error.rs
+--- a/atspi-common/src/error.rs
++++ b/atspi-common/src/error.rs
+@@ -51,14 +51,8 @@
+ 	/// Null-reference error. This is used when an `ObjectRef` is expected to be non-null, but it is null.
+ 	NullRef(&'static str),
+ 
+-	/// A `zbus` or `zbus::Fdo` error. variant.
+-	Zbus(String),
+-
+-	/// A `zbus_names` error variant
+-	ZBusNames(zbus_names::Error),
+-
+-	/// A `zbus_names` error variant
+-	Zvariant(zvariant::Error),
++	/// A unified D-Bus, wire or name validation error from zbus 6.
++	Zbus(zbus::Error),
+ 
+ 	/// Failed to parse a string into an enum variant
+ 	ParseError(&'static str),
+@@ -76,7 +70,17 @@
+ 	Infallible,
+ }
+ 
+-impl std::error::Error for AtspiError {}
++impl std::error::Error for AtspiError {
++	fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
++		match self {
++			Self::Zbus(error) => Some(error),
++			Self::IO(error) => Some(error),
++			Self::IntConversionError(error) => Some(error),
++			Self::PathConversionError(error) => Some(error),
++			_ => None,
++		}
++	}
++}
+ 
+ impl std::fmt::Display for AtspiError {
+ 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+@@ -121,14 +125,6 @@
+ 				f.write_str("ZBus Error: ")?;
+ 				e.fmt(f)
+ 			}
+-			Self::Zvariant(e) => {
+-				f.write_str("Zvariant error: ")?;
+-				e.fmt(f)
+-			}
+-			Self::ZBusNames(e) => {
+-				f.write_str("ZBus_names Error: ")?;
+-				e.fmt(f)
+-			}
+ 			Self::ParseError(e) => f.write_str(e),
+ 			Self::PathConversionError(e) => {
+ 				f.write_str("ID cannot be extracted from the path: ")?;
+@@ -164,26 +160,15 @@
+ #[cfg(feature = "zbus")]
+ impl From<zbus::fdo::Error> for AtspiError {
+ 	fn from(e: zbus::fdo::Error) -> Self {
+-		Self::Zbus(format!("{e:?}"))
++		Self::Zbus(e.into())
+ 	}
+ }
+ 
+-#[cfg(feature = "zbus")]
++// Name and wire conversions return this same error type in zbus 6.
++// Keep this available for the wire-only feature set.
+ impl From<zbus::Error> for AtspiError {
+ 	fn from(e: zbus::Error) -> Self {
+-		Self::Zbus(format!("{e:?}"))
+-	}
+-}
+-
+-impl From<zbus_names::Error> for AtspiError {
+-	fn from(e: zbus_names::Error) -> Self {
+-		Self::ZBusNames(e)
+-	}
+-}
+-
+-impl From<zvariant::Error> for AtspiError {
+-	fn from(e: zvariant::Error) -> Self {
+-		Self::Zvariant(e)
++		Self::Zbus(e)
+ 	}
+ }
+ 
+@@ -217,3 +202,24 @@
+ 	}
+ }
+ impl std::error::Error for ObjectPathConversionError {}
++
++#[cfg(test)]
++mod tests {
++	use super::*;
++
++	#[test]
++	fn unified_error_preserves_wire_and_name_errors() {
++		let wire = AtspiError::from(zbus::Error::IncorrectType);
++		assert!(matches!(&wire, AtspiError::Zbus(zbus::Error::IncorrectType)));
++		assert!(std::error::Error::source(&wire).is_some());
++		let name = AtspiError::from(zbus::Error::InvalidName("invalid bus name"));
++		assert!(matches!(name, AtspiError::Zbus(zbus::Error::InvalidName(_))));
++	}
++
++	#[cfg(feature = "zbus")]
++	#[test]
++	fn unified_error_preserves_typed_fdo_error() {
++		let error = AtspiError::from(zbus::fdo::Error::UnknownMethod("test".into()));
++		assert!(matches!(error, AtspiError::Zbus(zbus::Error::FDO(_))));
++	}
++}
+diff --git a/atspi-common/src/interface.rs b/atspi-common/src/interface.rs
+--- a/atspi-common/src/interface.rs
++++ b/atspi-common/src/interface.rs
+@@ -10,7 +10,7 @@
+ 	Deserialize, Serialize,
+ };
+ use std::fmt;
+-use zvariant::{Signature, Type};
++use zbus::{Signature, Type};
+ 
+ /// AT-SPI interfaces an accessible object can implement.
+ #[bitflags]
+@@ -229,19 +229,19 @@
+ #[cfg(test)]
+ mod tests {
+ 	use super::{Interface, InterfaceSet};
+-	use zvariant::serialized::Data;
+-	use zvariant::{serialized::Context, to_bytes, LE};
++	use zbus::wire::serialized::Data;
++	use zbus::wire::{serialized::Context, to_bytes, LE};
+ 
+ 	#[test]
+ 	fn serialize_empty_interface_set() {
+-		let ctxt = Context::new_dbus(LE, 0);
++		let ctxt = Context::new(LE, 0);
+ 		let encoded = to_bytes(ctxt, &InterfaceSet::empty()).unwrap();
+ 		assert_eq!(encoded.bytes(), &[0, 0, 0, 0]);
+ 	}
+ 
+ 	#[test]
+ 	fn deserialize_empty_interface_set() {
+-		let ctxt = Context::new_dbus(LE, 0);
++		let ctxt = Context::new(LE, 0);
+ 		let encoded = to_bytes(ctxt, &InterfaceSet::empty()).unwrap();
+ 		let (decoded, _) = encoded.deserialize::<InterfaceSet>().unwrap();
+ 		assert_eq!(decoded, InterfaceSet::empty());
+@@ -249,7 +249,7 @@
+ 
+ 	#[test]
+ 	fn serialize_interface_set_accessible() {
+-		let ctxt = Context::new_dbus(LE, 0);
++		let ctxt = Context::new(LE, 0);
+ 		let encoded = to_bytes(ctxt, &InterfaceSet::new(Interface::Accessible)).unwrap();
+ 		assert_eq!(
+ 			encoded.bytes(),
+@@ -262,7 +262,7 @@
+ 
+ 	#[test]
+ 	fn deserialize_interface_set_accessible() {
+-		let ctxt = Context::new_dbus(LE, 0);
++		let ctxt = Context::new(LE, 0);
+ 		let data = Data::new::<&[u8]>(
+ 			&[
+ 				30, 0, 0, 0, 25, 0, 0, 0, 111, 114, 103, 46, 97, 49, 49, 121, 46, 97, 116, 115,
+@@ -277,7 +277,7 @@
+ 
+ 	#[test]
+ 	fn can_handle_multiple_interfaces() {
+-		let ctxt = Context::new_dbus(LE, 0);
++		let ctxt = Context::new(LE, 0);
+ 		let object =
+ 			InterfaceSet::new(Interface::Accessible | Interface::Action | Interface::Component);
+ 		let encoded = to_bytes(ctxt, &object).unwrap();
+diff --git a/atspi-common/src/state.rs b/atspi-common/src/state.rs
+--- a/atspi-common/src/state.rs
++++ b/atspi-common/src/state.rs
+@@ -5,7 +5,7 @@
+ 	Deserialize, Serialize,
+ };
+ use std::{convert::Infallible, fmt, str::FromStr};
+-use zvariant::{Signature, Type};
++use zbus::{Signature, Type};
+ 
+ /// Used by various interfaces indicating every possible state
+ /// of an accessibility object.
+@@ -558,19 +558,19 @@
+ #[cfg(test)]
+ mod tests {
+ 	use super::{State, StateSet};
+-	use zvariant::serialized::{Context, Data};
+-	use zvariant::{to_bytes, LE};
++	use zbus::wire::serialized::{Context, Data};
++	use zbus::wire::{to_bytes, LE};
+ 
+ 	#[test]
+ 	fn serialize_empty_state_set() {
+-		let ctxt = Context::new_dbus(LE, 0);
++		let ctxt = Context::new(LE, 0);
+ 		let encoded = to_bytes(ctxt, &StateSet::empty()).unwrap();
+ 		assert_eq!(encoded.bytes(), &[8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+ 	}
+ 
+ 	#[test]
+ 	fn deserialize_empty_state_set() {
+-		let ctxt = Context::new_dbus(LE, 0);
++		let ctxt = Context::new(LE, 0);
+ 		let data = Data::new::<&[u8]>(&[8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], ctxt);
+ 		let (decoded, _) = data.deserialize::<StateSet>().unwrap();
+ 		assert_eq!(decoded, StateSet::empty());
+@@ -578,14 +578,14 @@
+ 
+ 	#[test]
+ 	fn serialize_state_set_invalid() {
+-		let ctxt = Context::new_dbus(LE, 0);
++		let ctxt = Context::new(LE, 0);
+ 		let encoded = to_bytes(ctxt, &StateSet::new(State::Invalid)).unwrap();
+ 		assert_eq!(encoded.bytes(), &[8, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+ 	}
+ 
+ 	#[test]
+ 	fn deserialize_state_set_invalid() {
+-		let ctxt = Context::new_dbus(LE, 0);
++		let ctxt = Context::new(LE, 0);
+ 		let data = Data::new::<&[u8]>(&[8, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0], ctxt);
+ 		let (decoded, _) = data.deserialize::<StateSet>().unwrap();
+ 		assert_eq!(decoded, StateSet::new(State::Invalid));
+@@ -593,14 +593,14 @@
+ 
+ 	#[test]
+ 	fn serialize_state_set_manages_descendants() {
+-		let ctxt = Context::new_dbus(LE, 0);
++		let ctxt = Context::new(LE, 0);
+ 		let encoded = to_bytes(ctxt, &StateSet::new(State::ManagesDescendants)).unwrap();
+ 		assert_eq!(encoded.bytes(), &[8, 0, 0, 0, 0, 0, 0, 128, 0, 0, 0, 0]);
+ 	}
+ 
+ 	#[test]
+ 	fn deserialize_state_set_manages_descendants() {
+-		let ctxt = Context::new_dbus(LE, 0);
++		let ctxt = Context::new(LE, 0);
+ 		let data = Data::new::<&[u8]>(&[8, 0, 0, 0, 0, 0, 0, 128, 0, 0, 0, 0], ctxt);
+ 		let (decoded, _) = data.deserialize::<StateSet>().unwrap();
+ 		assert_eq!(decoded, StateSet::new(State::ManagesDescendants));
+@@ -608,14 +608,14 @@
+ 
+ 	#[test]
+ 	fn serialize_state_set_indeterminate() {
+-		let ctxt = Context::new_dbus(LE, 0);
++		let ctxt = Context::new(LE, 0);
+ 		let encoded = to_bytes(ctxt, &StateSet::new(State::Indeterminate)).unwrap();
+ 		assert_eq!(encoded.bytes(), &[8, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
+ 	}
+ 
+ 	#[test]
+ 	fn deserialize_state_set_indeterminate() {
+-		let ctxt = Context::new_dbus(LE, 0);
++		let ctxt = Context::new(LE, 0);
+ 		let data = Data::new::<&[u8]>(&[8, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0], ctxt);
+ 		let (decoded, _) = data.deserialize::<StateSet>().unwrap();
+ 		assert_eq!(decoded, StateSet::new(State::Indeterminate));
+@@ -623,14 +623,14 @@
+ 
+ 	#[test]
+ 	fn serialize_state_set_focusable_focused() {
+-		let ctxt = Context::new_dbus(LE, 0);
++		let ctxt = Context::new(LE, 0);
+ 		let encoded = to_bytes(ctxt, &StateSet::new(State::Focusable | State::Focused)).unwrap();
+ 		assert_eq!(encoded.bytes(), &[8, 0, 0, 0, 0, 24, 0, 0, 0, 0, 0, 0]);
+ 	}
+ 
+ 	#[test]
+ 	fn deserialize_state_set_focusable_focused() {
+-		let ctxt = Context::new_dbus(LE, 0);
++		let ctxt = Context::new(LE, 0);
+ 		let data = Data::new::<&[u8]>(&[8, 0, 0, 0, 0, 24, 0, 0, 0, 0, 0, 0], ctxt);
+ 		let (decoded, _) = data.deserialize::<StateSet>().unwrap();
+ 		assert_eq!(decoded, StateSet::new(State::Focusable | State::Focused));
+@@ -638,7 +638,7 @@
+ 
+ 	#[test]
+ 	fn cannot_deserialize_state_set_invalid_length() {
+-		let ctxt = Context::new_dbus(LE, 0);
++		let ctxt = Context::new(LE, 0);
+ 		let data = Data::new::<&[u8]>(&[4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], ctxt);
+ 		let decode_result = data.deserialize::<StateSet>();
+ 		assert!(decode_result.is_err());
+@@ -646,7 +646,7 @@
+ 
+ 	#[test]
+ 	fn cannot_deserialize_state_set_invalid_flag() {
+-		let ctxt = Context::new_dbus(LE, 0);
++		let ctxt = Context::new(LE, 0);
+ 		let data = Data::new::<&[u8]>(&[8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 32], ctxt);
+ 		let decode_result = data.deserialize::<StateSet>();
+ 		assert!(decode_result.is_err());
+diff --git a/atspi-common/src/action.rs b/atspi-common/src/action.rs
+--- a/atspi-common/src/action.rs
++++ b/atspi-common/src/action.rs
+@@ -1,5 +1,5 @@
+ use serde::{Deserialize, Serialize};
+-use zvariant::Type;
++use zbus::Type;
+ 
+ /// An action which may be triggered through the accessibility API.
+ #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+@@ -17,7 +17,7 @@
+ mod test {
+ 	use super::Action;
+ 	use zbus_lockstep::method_return_signature;
+-	use zvariant::Type;
++	use zbus::Type;
+ 	#[test]
+ 	fn validate_action_signature() {
+ 		// signature is of type `a(sss)`, where `(sss)` is the type we're validating.
+diff --git a/atspi-common/src/cache.rs b/atspi-common/src/cache.rs
+--- a/atspi-common/src/cache.rs
++++ b/atspi-common/src/cache.rs
+@@ -4,7 +4,7 @@
+ use crate::{object_ref::ObjectRefOwned, InterfaceSet, ObjectRef, Role, StateSet};
+ use serde::{Deserialize, Serialize};
+ use zbus_lockstep_macros::validate;
+-use zvariant::Type;
++use zbus::Type;
+ 
+ /// The item type provided by `Cache:Add` signals
+ #[allow(clippy::module_name_repetitions)]
+@@ -117,6 +117,6 @@
+ 	use std::str::FromStr;
+ 	assert_eq!(
+ 		*<LegacyCacheItem as Type>::SIGNATURE,
+-		zbus::zvariant::Signature::from_str("((so)(so)(so)a(so)assusau)").unwrap()
++		zbus::Signature::from_str("((so)(so)(so)a(so)assusau)").unwrap()
+ 	);
+ }
+diff --git a/atspi-common/src/role.rs b/atspi-common/src/role.rs
+--- a/atspi-common/src/role.rs
++++ b/atspi-common/src/role.rs
+@@ -1,5 +1,5 @@
+ use serde::{Deserialize, Serialize};
+-use zvariant::Type;
++use zbus::Type;
+ 
+ use crate::AtspiError;
+ 
+@@ -620,14 +620,14 @@
+ #[cfg(test)]
+ pub mod tests {
+ 	use super::Role;
+-	use zvariant::serialized::Context;
+-	use zvariant::{to_bytes, LE};
++	use zbus::wire::serialized::Context;
++	use zbus::wire::{to_bytes, LE};
+ 
+ 	const HIGHEST_ROLE_VALUE: u32 = 129;
+ 
+ 	#[test]
+ 	fn test_serialization_matches_from_impl() {
+-		let ctxt = Context::new_dbus(LE, 0);
++		let ctxt = Context::new(LE, 0);
+ 
+ 		for role_num in 1..=HIGHEST_ROLE_VALUE {
+ 			let from_role = Role::try_from(role_num)
+diff --git a/atspi-common/src/relation_type.rs b/atspi-common/src/relation_type.rs
+--- a/atspi-common/src/relation_type.rs
++++ b/atspi-common/src/relation_type.rs
+@@ -1,5 +1,5 @@
+ use serde::{Deserialize, Serialize};
+-use zvariant::Type;
++use zbus::Type;
+ 
+ /// Describes a relationship between one object and another.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type, Hash)]
+diff --git a/atspi-common/src/events/traits.rs b/atspi-common/src/events/traits.rs
+--- a/atspi-common/src/events/traits.rs
++++ b/atspi-common/src/events/traits.rs
+@@ -5,10 +5,10 @@
+ use serde::{Deserialize, Serialize};
+ #[cfg(feature = "zbus")]
+ use zbus::message::{Body as DbusBody, Header};
+-use zbus_names::UniqueName;
+-use zvariant::ObjectPath;
++use zbus::names::UniqueName;
++use zbus::ObjectPath;
+ #[cfg(feature = "zbus")]
+-use zvariant::Type;
++use zbus::Type;
+ 
+ /// Describes properties of a specific event _type_.
+ ///
+@@ -163,7 +163,7 @@
+ 		Ok(())
+ 	}
+ 
+-	/// Validate the body signature against the [`zvariant::Signature`] of [`MessageConversion::Body`]
++	/// Validate the body signature against the [`zbus::Signature`] of [`MessageConversion::Body`]
+ 	///
+ 	/// # Errors
+ 	///
+@@ -210,7 +210,7 @@
+ 	///
+ 	/// # Errors
+ 	///
+-	/// It is possible to get a [`type@AtspiError::Zvariant`] error if you do not check the proper
++	/// It is possible to get a [`type@AtspiError::Zbus`] error if you do not check the proper
+ 	/// conditions before calling this.
+ 	fn from_message_unchecked(msg: &zbus::Message, header: &Header) -> Result<Self, AtspiError>
+ 	where
