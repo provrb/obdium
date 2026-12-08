@@ -1,0 +1,11 @@
+[package]
+name = "spin_on"
+version = "0.1.1"
+authors = ["paulkernfeld <me@paulkernfeld.com>"]
+edition = "2018"
+rust-version = "1.85"
+description = "A simple, inefficient Future executor with local maintenance patches"
+license = "Apache-2.0 OR MIT"
+categories = ["asynchronous", "no-std"]
+repository = "https://github.com/paulkernfeld/spin_on"
+publish = false

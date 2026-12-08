@@ -7,8 +7,10 @@ trap 'rm -rf "$tmp"' EXIT
 tree="$tmp/tree.txt"
 
 reject() {
-    if bash "$check" "$1" "$2" >/dev/null 2>&1; then
-        echo "Unexpectedly accepted: $1 $2" >&2
+    local mode=$1
+    shift
+    if bash "$check" "$mode" "$@" >/dev/null 2>&1; then
+        echo "Unexpectedly accepted: $mode $*" >&2
         exit 1
     fi
 }
@@ -38,4 +40,25 @@ reject core "$tree"
 reject native "$tree"
 reject core "$tmp/missing"
 reject native "$tmp/missing"
+# Lockfile checks catch packages from inactive platform and feature graphs.
+lock="$tmp/Cargo.lock"
+printf '%s\n' 'obdium-core-probe v0.1.0' 'slint v1.19.1' > "$tree"
+printf '%s\n' 'version = 4' '[[package]]' 'name = "obdium-core-probe"' \
+    'version = "0.1.0"' '[[package]]' 'name = "slint"' 'version = "1.19.1"' > "$lock"
+bash "$check" native "$tree" "$lock"
+cp "$lock" "$tmp/clean.lock"
+for package in tauri tauri-plugin-shell tauri-runtime-wry wry webkit2gtk-sys webview2-com-sys; do
+    cp "$tmp/clean.lock" "$lock"
+    printf '%s\n' '[[package]]' "name = \"$package\"" 'version = "1.0.0"' >> "$lock"
+    reject native "$tree" "$lock"
+done
+printf '%s\n' 'version = 4' '[[package]]' 'version = "1.0.0"' > "$lock"
+reject native "$tree" "$lock"
+reject native "$tree" "$tmp/missing.lock"
+printf '%s\n' 'obdium-core-probe v0.1.0' > "$tree"
+printf '%s\n' 'version = 4' '[[package]]' 'name = "obdium-core-probe"' \
+    'version = "0.1.0"' > "$lock"
+bash "$check" core "$tree" "$lock"
+printf '%s\n' '[[package]]' 'name = "slint-build"' 'version = "1.19.1"' >> "$lock"
+reject core "$tree" "$lock"
 echo 'Native dependency boundary fixtures passed'
