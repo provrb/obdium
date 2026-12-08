@@ -1,0 +1,1016 @@
+diff --git a/atspi-common/src/object_ref.rs b/atspi-common/src/object_ref.rs
+--- a/atspi-common/src/object_ref.rs
++++ b/atspi-common/src/object_ref.rs
+@@ -2,8 +2,8 @@
+ use serde::{Deserialize, Serialize};
+ use std::hash::{Hash, Hasher};
+ use zbus_lockstep_macros::validate;
+-use zbus_names::{BusName, UniqueName};
+-use zvariant::{ObjectPath, Structure, Type};
++use zbus::names::{BusName, UniqueName};
++use zbus::{ObjectPath, Structure, Type};
+ 
+ const NULL_PATH_STR: &str = "/org/a11y/atspi/null";
+ const NULL_OBJECT_PATH: &ObjectPath<'static> =
+@@ -27,7 +27,7 @@
+ /// Emitted by `RemoveAccessible` and `Available`
+ #[validate(signal: "Available")]
+ #[derive(Clone, Debug, Eq, Type)]
+-#[zvariant(signature = "(so)")]
++#[zbus(signature = "(so)")]
+ pub enum ObjectRef<'o> {
+ 	Null,
+ 	Owned { name: UniqueName<'static>, path: ObjectPath<'static> },
+@@ -46,7 +46,7 @@
+ 	/// # Example
+ 	/// ```rust
+ 	/// use zbus::names::UniqueName;
+-	/// use zbus::zvariant::ObjectPath;
++	/// use zbus::ObjectPath;
+ 	/// use atspi_common::ObjectRef;
+ 	///
+ 	/// let name = UniqueName::from_static_str_unchecked(":1.23");
+@@ -72,7 +72,7 @@
+ 	/// # Example
+ 	/// ```rust
+ 	/// use zbus::names::UniqueName;
+-	/// use zbus::zvariant::ObjectPath;
++	/// use zbus::ObjectPath;
+ 	/// use atspi_common::ObjectRef;
+ 	///
+ 	/// let name = UniqueName::from_static_str_unchecked(":1.23");
+@@ -138,7 +138,7 @@
+ 	/// # Example
+ 	/// ```rust
+ 	/// use zbus::names::UniqueName;
+-	/// use zbus::zvariant::ObjectPath;
++	/// use zbus::ObjectPath;
+ 	/// use atspi_common::ObjectRef;
+ 	///
+ 	/// let name = UniqueName::from_static_str_unchecked(":1.23");
+@@ -163,7 +163,7 @@
+ 	/// # Example
+ 	/// ```rust
+ 	/// use zbus::names::UniqueName;
+-	/// use zbus::zvariant::ObjectPath;
++	/// use zbus::ObjectPath;
+ 	/// use atspi_common::ObjectRef;
+ 	///
+ 	/// let name = UniqueName::from_static_str_unchecked(":1.23");
+@@ -197,7 +197,7 @@
+ 	/// # Example
+ 	/// ```rust
+ 	/// use zbus::names::UniqueName;
+-	/// use zbus::zvariant::ObjectPath;
++	/// use zbus::ObjectPath;
+ 	/// use atspi_common::ObjectRef;
+ 	///
+ 	/// let name = UniqueName::from_static_str_unchecked(":1.23");
+@@ -319,7 +319,7 @@
+ 	/// # Example
+ 	/// ```rust
+ 	/// use zbus::names::UniqueName;
+-	/// use zbus::zvariant::ObjectPath;
++	/// use zbus::ObjectPath;
+ 	/// use atspi_common::ObjectRef;
+ 	///
+ 	/// let name = UniqueName::from_static_str_unchecked(":1.23");
+@@ -344,7 +344,7 @@
+ 	/// # Example
+ 	/// ```rust
+ 	/// use zbus::names::UniqueName;
+-	/// use zbus::zvariant::ObjectPath;
++	/// use zbus::ObjectPath;
+ 	/// use atspi_common::ObjectRef;
+ 	///
+ 	/// let name = UniqueName::from_static_str_unchecked(":1.23");
+@@ -440,10 +440,9 @@
+ 				if path == *NULL_OBJECT_PATH {
+ 					Ok(ObjectRef::Null)
+ 				} else {
+-					assert!(
+-						!name.is_empty(),
+-						"A non-null ObjectRef requires a name and a path but got: (\"\", {path})"
+-					);
++					if name.is_empty() {
++						return Err(serde::de::Error::custom("non-null ObjectRef requires a bus name"));
++					}
+ 					Ok(ObjectRef::Borrowed {
+ 						name: UniqueName::try_from(name).map_err(serde::de::Error::custom)?,
+ 						path,
+@@ -574,45 +573,44 @@
+ 	}
+ }
+ 
+-impl<'v> TryFrom<zvariant::Value<'v>> for ObjectRef<'v> {
+-	type Error = zvariant::Error;
++impl<'v> TryFrom<zbus::Variant<'v>> for ObjectRef<'v> {
++	type Error = zbus::Error;
+ 
+-	fn try_from(value: zvariant::Value<'v>) -> Result<Self, Self::Error> {
++	fn try_from(value: zbus::Variant<'v>) -> Result<Self, Self::Error> {
+ 		// Relies on the generic `Value` to tuple conversion `(UniqueName, ObjectPath)`.
+-		let (name, path): (UniqueName, ObjectPath) = value.try_into()?;
+-		Ok(ObjectRef::new_borrowed(name, path))
++		let (name, path): (zbus::Str, ObjectPath) = value.try_into()?;
++		if path == *NULL_OBJECT_PATH {
++			return Ok(ObjectRef::Null);
++		}
++		Ok(ObjectRef::new_borrowed(UniqueName::try_from(name)?, path))
+ 	}
+ }
+ 
+-impl<'v> TryFrom<zvariant::Value<'v>> for ObjectRefOwned {
+-	type Error = zvariant::Error;
++impl<'v> TryFrom<zbus::Variant<'v>> for ObjectRefOwned {
++	type Error = zbus::Error;
+ 
+-	fn try_from(value: zvariant::Value<'v>) -> Result<Self, Self::Error> {
++	fn try_from(value: zbus::Variant<'v>) -> Result<Self, Self::Error> {
+ 		// Relies on the generic `Value` to tuple conversion `(UniqueName, ObjectPath)`.
+-		let (name, path): (UniqueName, ObjectPath) = value.try_into()?;
+-		Ok(ObjectRef::new_borrowed(name, path).into())
++		Ok(ObjectRef::try_from(value)?.into())
+ 	}
+ }
+ 
+-impl TryFrom<zvariant::OwnedValue> for ObjectRef<'static> {
+-	type Error = zvariant::Error;
+-	fn try_from(value: zvariant::OwnedValue) -> Result<Self, Self::Error> {
+-		let (name, path): (UniqueName<'static>, ObjectPath<'static>) = value.try_into()?;
+-		Ok(ObjectRef::Owned { name, path })
++impl TryFrom<zbus::OwnedVariant> for ObjectRef<'static> {
++	type Error = zbus::Error;
++	fn try_from(value: zbus::OwnedVariant) -> Result<Self, Self::Error> {
++		Ok(ObjectRef::try_from(zbus::Variant::from(value))?.into_owned())
+ 	}
+ }
+ 
+-impl TryFrom<zvariant::OwnedValue> for ObjectRefOwned {
+-	type Error = zvariant::Error;
+-	fn try_from(value: zvariant::OwnedValue) -> Result<Self, Self::Error> {
+-		let (name, path): (UniqueName<'static>, ObjectPath<'static>) = value.try_into()?;
+-		let obj = ObjectRef::Owned { name, path };
+-		Ok(ObjectRefOwned(obj))
++impl TryFrom<zbus::OwnedVariant> for ObjectRefOwned {
++	type Error = zbus::Error;
++	fn try_from(value: zbus::OwnedVariant) -> Result<Self, Self::Error> {
++		Ok(ObjectRef::try_from(value)?.into())
+ 	}
+ }
+ 
+ impl<'reference: 'structure, 'object: 'structure, 'structure> From<&'reference ObjectRef<'object>>
+-	for zvariant::Structure<'structure>
++	for zbus::Structure<'structure>
+ {
+ 	fn from(obj: &'reference ObjectRef<'object>) -> Self {
+ 		match obj {
+@@ -623,7 +621,7 @@
+ 	}
+ }
+ 
+-impl<'o> From<ObjectRef<'o>> for zvariant::Structure<'o> {
++impl<'o> From<ObjectRef<'o>> for zbus::Structure<'o> {
+ 	fn from(obj: ObjectRef<'o>) -> Self {
+ 		match obj {
+ 			ObjectRef::Null => Structure::from(("", NULL_OBJECT_PATH)),
+@@ -634,7 +632,7 @@
+ 	}
+ }
+ 
+-impl From<ObjectRefOwned> for zvariant::Structure<'_> {
++impl From<ObjectRefOwned> for zbus::Structure<'_> {
+ 	fn from(obj: ObjectRefOwned) -> Self {
+ 		let object_ref = obj.into_inner();
+ 		object_ref.into()
+@@ -645,11 +643,10 @@
+ mod tests {
+ 	use std::hash::{DefaultHasher, Hash, Hasher};
+ 
+-	use super::ObjectRef;
++	use super::{ObjectRef, Structure};
+ 	use crate::object_ref::{NULL_OBJECT_PATH, NULL_PATH_STR};
+-	use zbus::zvariant;
+-	use zbus::{names::UniqueName, zvariant::ObjectPath};
+-	use zvariant::{serialized::Context, to_bytes, OwnedValue, Value, LE};
++	use zbus::{names::UniqueName, ObjectPath};
++	use zbus::{OwnedVariant, Variant, wire::{serialized::Context, to_bytes, LE}};
+ 
+ 	const TEST_OBJECT_PATH: &str = "/org/a11y/atspi/path/007";
+ 
+@@ -711,7 +708,7 @@
+ 		let null_object_ref: ObjectRef = ObjectRef::Null;
+ 		assert!(null_object_ref.is_null());
+ 
+-		let ctxt = Context::new_dbus(LE, 0);
++		let ctxt = Context::new(LE, 0);
+ 		let encoded = to_bytes(ctxt, &null_object_ref).unwrap();
+ 
+ 		let (obj, _) = encoded.deserialize::<ObjectRef>().unwrap();
+@@ -728,7 +725,7 @@
+ 
+ 		let object_ref = ObjectRef::new_owned(name, path);
+ 
+-		let ctxt = Context::new_dbus(LE, 0);
++		let ctxt = Context::new(LE, 0);
+ 		let encoded = to_bytes(ctxt, &object_ref).unwrap();
+ 
+ 		let (obj, _) = encoded.deserialize::<ObjectRef>().unwrap();
+@@ -748,7 +745,7 @@
+ 			ObjectPath::from_static_str_unchecked(TEST_OBJECT_PATH),
+ 		);
+ 
+-		let ctxt = Context::new_dbus(LE, 0);
++		let ctxt = Context::new(LE, 0);
+ 		let encoded = to_bytes(ctxt, &object_ref).unwrap();
+ 
+ 		let (obj, _) = encoded.deserialize::<ObjectRef>().unwrap();
+@@ -796,7 +793,7 @@
+ 		let path = ObjectPath::from_static_str_unchecked("/org/a11y/atspi/testpath");
+ 
+ 		let objref = ObjectRef::new_borrowed(name, path);
+-		let value: Value = objref.into();
++		let value: Variant = objref.into();
+ 
+ 		let objref_2: ObjectRef = value.try_into().unwrap();
+ 
+@@ -811,8 +808,8 @@
+ 
+ 		let objref = ObjectRef::new_borrowed(name, path);
+ 
+-		let value: Value = objref.into();
+-		let value: OwnedValue = value.try_into().unwrap();
++		let value: Variant = objref.into();
++		let value: OwnedVariant = value.try_into().unwrap();
+ 		let objref_2: ObjectRef = value.try_into().unwrap();
+ 
+ 		assert_eq!(objref_2.name_as_str(), Some(":0.0"));
+@@ -823,7 +820,7 @@
+ 
+ 	#[test]
+ 	fn must_fail_test_try_from_invalid_value_for_object_ref() {
+-		let value = zvariant::Value::from((42, true));
++		let value = zbus::Variant::from((42, true));
+ 		let obj: Result<ObjectRef, _> = value.try_into();
+ 		assert!(obj.is_err());
+ 	}
+@@ -849,24 +846,23 @@
+ 	fn valid_name_null_path_object_ref() {
+ 		let object_ref = ObjectRef::from_static_str_unchecked("1.23", NULL_PATH_STR);
+ 
+-		let ctxt = Context::new_dbus(LE, 0);
++		let ctxt = Context::new(LE, 0);
+ 		let encoded = to_bytes(ctxt, &object_ref).unwrap();
+ 
+ 		let (obj, _) = encoded.deserialize::<ObjectRef>().unwrap();
+ 		assert!(matches!(obj, ObjectRef::Borrowed { .. }));
+ 	}
+ 
+-	// Check that the Deserialize implementation correctly panics
+ 	#[test]
+-	#[should_panic(
+-		expected = r#"A non-null ObjectRef requires a name and a path but got: ("", /org/a11y/atspi/path/007)"#
+-	)]
+-	fn empty_name_valid_path_object_ref() {
+-		let object_ref = ObjectRef::from_static_str_unchecked("", TEST_OBJECT_PATH);
+-
+-		let ctxt = Context::new_dbus(LE, 0);
+-		let encoded = to_bytes(ctxt, &object_ref).unwrap();
++	fn empty_name_valid_path_returns_error_without_panicking() {
++		let encoded = to_bytes(Context::new(LE, 0), &("", ObjectPath::from_static_str_unchecked(TEST_OBJECT_PATH))).unwrap();
++		assert!(encoded.deserialize::<ObjectRef>().is_err());
++	}
+ 
+-		let (_obj, _) = encoded.deserialize::<ObjectRef>().unwrap();
++	#[test]
++	fn null_reference_variant_round_trip() {
++		let value: Variant = Structure::from(("", ObjectPath::from_static_str_unchecked(NULL_PATH_STR))).into();
++		let decoded: ObjectRef = value.try_into().unwrap();
++		assert_eq!(decoded, ObjectRef::Null);
+ 	}
+ }
+diff --git a/atspi-common/src/events/event_body.rs b/atspi-common/src/events/event_body.rs
+--- a/atspi-common/src/events/event_body.rs
++++ b/atspi-common/src/events/event_body.rs
+@@ -4,7 +4,7 @@
+ 	Deserialize, Serialize,
+ };
+ use zbus_lockstep_macros::validate;
+-use zvariant::{ObjectPath, OwnedValue, Type, Value};
++use zbus::{ObjectPath, OwnedVariant, Type, Variant};
+ 
+ /// Event body as used exclusively by 'Qt' toolkit.
+ ///
+@@ -24,7 +24,7 @@
+ 
+ 	/// Generic `any_data` value described by AT-SPI.
+ 	/// This can be any type.
+-	pub any_data: OwnedValue,
++	pub any_data: OwnedVariant,
+ 
+ 	/// Not in use.
+ 	/// See: [`QtProperties`].
+@@ -45,7 +45,7 @@
+ 	/// None of the types in [`crate::events`] use [`std::os::fd::OwnedFd`].
+ 	/// Events on the AT-SPI bus *could, theoretically* send a file descriptor, but nothing in the current
+ 	/// specification describes that.
+-	/// See [`zvariant::Value::try_clone`] for more information.
++	/// See [`zbus::Variant::try_clone`] for more information.
+ 	fn clone(&self) -> Self {
+ 		let cloned_any_data = self.any_data.try_clone().unwrap_or_else(|err| {
+ 			panic!("Failure cloning 'any_data' field: {err:?}");
+@@ -67,7 +67,7 @@
+ /// `QtProperties` has the appropriate implementations for `Serialize` and `Deserialize`
+ /// to make it serialize as an a valid tuple and valid bytes deserialize as placeholder.
+ #[derive(Debug, Copy, Clone, Deserialize, Type, Default, PartialEq)]
+-#[zvariant(signature = "(so)")]
++#[zbus(signature = "(so)")]
+ pub(crate) struct QtProperties;
+ 
+ impl Serialize for QtProperties {
+@@ -100,7 +100,7 @@
+ /// `Properties` has the appropriate implementations for `Serialize` and `Deserialize`
+ /// to make it serialize as an a valid dictionary and valid bytes deserialize as placeholder.
+ #[derive(Debug, Copy, Clone, Type, Default, Deserialize, PartialEq)]
+-#[zvariant(signature = "a{sv}")]
++#[zbus(signature = "a{sv}")]
+ pub(crate) struct Properties;
+ 
+ impl Serialize for Properties {
+@@ -136,7 +136,7 @@
+ 	/// Generic `any_data` value described by AT-SPI.
+ 	/// This can be any type.
+ 	///
+-	pub any_data: OwnedValue,
++	pub any_data: OwnedVariant,
+ 
+ 	/// Not in use.
+ 	/// See: [`Properties`].
+@@ -168,7 +168,7 @@
+ 	/// None of the types in [`crate::events`] use [`std::os::fd::OwnedFd`].
+ 	/// Events on the AT-SPI bus *could, theoretically* send a file descriptor, but nothing in the current
+ 	/// specification describes that.
+-	/// See [`zvariant::Value::try_clone`] for more information.
++	/// See [`zbus::Variant::try_clone`] for more information.
+ 	fn clone(&self) -> Self {
+ 		let cloned_any_data = self.any_data.try_clone().unwrap_or_else(|err| {
+ 			panic!("Failure cloning 'any_data' field: {err:?}");
+@@ -201,7 +201,7 @@
+ 	/// Generic `any_data` value described by AT-SPI.
+ 	/// This can be any type.
+ 	#[serde(borrow)]
+-	pub any_data: Value<'a>,
++	pub any_data: Variant<'a>,
+ 
+ 	/// Not in use.
+ 	/// See: [`Properties`].
+@@ -215,7 +215,7 @@
+ 			kind: "",
+ 			detail1: 0,
+ 			detail2: 0,
+-			any_data: Value::new(0_u32),
++			any_data: Variant::new(0_u32),
+ 			properties: Properties,
+ 		}
+ 	}
+@@ -231,7 +231,7 @@
+ 	/// 2. the maximum number of open files for the process is exceeded.
+ 	///
+ 	/// Chances are slim because none of the types in [`crate::events`] use [`std::os::fd::OwnedFd`].
+-	/// See [`zvariant::Value::try_clone`] for more information.
++	/// See [`zbus::Variant::try_clone`] for more information.
+ 	pub fn to_fully_owned(&self) -> Result<EventBodyOwned, AtspiError> {
+ 		let owned_any_data = self.any_data.try_to_owned()?;
+ 
+@@ -258,7 +258,7 @@
+ 	/// None of the types in [`crate::events`] use [`std::os::fd::OwnedFd`].
+ 	/// Events on the AT-SPI bus *could, theoretically* send a file descriptor, but nothing in the current
+ 	/// specification describes that.
+-	/// See [`zvariant::Value::try_clone`] for more information.
++	/// See [`zbus::Variant::try_clone`] for more information.
+ 	fn clone(&self) -> Self {
+ 		let cloned_any_data = self.any_data.try_clone().unwrap_or_else(|err| {
+ 			panic!("Failure cloning 'any_data' field: {err:?}");
+@@ -290,7 +290,7 @@
+ 	/// Generic `any_data` value described by AT-SPI.
+ 	/// This can be any type.
+ 	#[serde(borrow)]
+-	pub any_data: Value<'m>,
++	pub any_data: Variant<'m>,
+ 
+ 	/// Not in use.
+ 	/// See: [`QtProperties`].
+@@ -304,7 +304,7 @@
+ 			kind: "",
+ 			detail1: 0,
+ 			detail2: 0,
+-			any_data: Value::new(0_u32),
++			any_data: Variant::new(0_u32),
+ 			properties: QtProperties,
+ 		}
+ 	}
+@@ -323,7 +323,7 @@
+ 	/// None of the types in [`crate::events`] use [`std::os::fd::OwnedFd`].
+ 	/// Events on the AT-SPI bus *could, theoretically* send a file descriptor, but nothing in the current
+ 	/// specification describes that.
+-	/// See [`zvariant::Value::try_clone`] for more information.
++	/// See [`zbus::Variant::try_clone`] for more information.
+ 	fn clone(&self) -> Self {
+ 		let cloned_any_data = self.any_data.try_clone().unwrap_or_else(|err| {
+ 			panic!("Failure cloning 'any_data' field: {err:?}");
+@@ -467,17 +467,17 @@
+ 		}
+ 	}
+ 
+-	/// The `any_data` field as `&Value`.
++	/// The `any_data` field as `&Variant`.
+ 	/// With both variants, this method returns a reference to the `any_data` field.
+ 	#[must_use]
+-	pub fn any_data(&'a self) -> &'a Value<'a> {
++	pub fn any_data(&'a self) -> &'a Variant<'a> {
+ 		match self {
+ 			Self::Owned(owned) => &owned.any_data,
+ 			Self::Borrowed(borrowed) => &borrowed.any_data,
+ 		}
+ 	}
+ 
+-	/// Take or convert the `any_data` field as `OwnedValue`.
++	/// Take or convert the `any_data` field as `OwnedVariant`.
+ 	/// With the owned variant, this method takes the `any_data` field and replaces it with a default value.
+ 	/// As `Value` does not have a default value, we will replace with `0_u32`, a nbon-allocating value.
+ 	///
+@@ -490,7 +490,7 @@
+ 	/// None of the types in [`crate::events`] use [`std::os::fd::OwnedFd`].
+ 	/// Events on the AT-SPI bus *could, theoretically* send a file descriptor, but nothing in the current
+ 	/// specification describes that.
+-	pub fn take_any_data(&mut self) -> OwnedValue {
++	pub fn take_any_data(&mut self) -> OwnedVariant {
+ 		match self {
+ 			Self::Owned(owned) => std::mem::replace(&mut owned.any_data, 0_u32.into()),
+ 			Self::Borrowed(borrowed) => borrowed.any_data.try_to_owned().expect("cloning 'any_data' field should not fail because we do not expect it to hold an fd"),
+@@ -499,7 +499,7 @@
+ }
+ 
+ impl Type for EventBody<'_> {
+-	const SIGNATURE: &'static zvariant::Signature = EventBodyOwned::SIGNATURE;
++	const SIGNATURE: &'static zbus::Signature = EventBodyOwned::SIGNATURE;
+ }
+ 
+ impl<'de> Deserialize<'de> for EventBody<'de> {
+@@ -625,8 +625,8 @@
+ 	use super::*;
+ 	use crate::ObjectRef;
+ 	use std::collections::HashMap;
+-	use zvariant::{serialized::Context, LE};
+-	use zvariant::{Array, ObjectPath, Value};
++	use zbus::wire::{serialized::Context, LE};
++	use zbus::{Array, ObjectPath, Variant};
+ 
+ 	#[test]
+ 	fn owned_event_body_clone() {
+@@ -688,7 +688,7 @@
+ 		assert_eq!(event.kind, "");
+ 		assert_eq!(event.detail1, 0);
+ 		assert_eq!(event.detail2, 0);
+-		assert_eq!(event.any_data, Value::new(0_u32));
++		assert_eq!(event.any_data, Variant::new(0_u32));
+ 	}
+ 
+ 	#[test]
+@@ -698,7 +698,7 @@
+ 		assert_eq!(event.kind, "");
+ 		assert_eq!(event.detail1, 0);
+ 		assert_eq!(event.detail2, 0);
+-		assert_eq!(event.any_data, Value::new(0_u32));
++		assert_eq!(event.any_data, Variant::new(0_u32));
+ 		assert_eq!(event.properties, QtProperties);
+ 	}
+ 
+@@ -728,8 +728,8 @@
+ 	fn event_body_deserialize_as_owned() {
+ 		let event = EventBodyOwned::default();
+ 
+-		let ctxt = Context::new_dbus(LE, 0);
+-		let bytes = zvariant::to_bytes::<EventBodyOwned>(ctxt, &event).unwrap();
++		let ctxt = Context::new(LE, 0);
++		let bytes = zbus::wire::to_bytes::<EventBodyOwned>(ctxt, &event).unwrap();
+ 
+ 		let (deserialized, _) = bytes.deserialize::<EventBodyOwned>().unwrap();
+ 
+@@ -740,8 +740,8 @@
+ 	fn owned_event_body_deserialize_as_borrowed() {
+ 		let event = EventBodyOwned::default();
+ 
+-		let ctxt = Context::new_dbus(LE, 0);
+-		let bytes = zvariant::to_bytes::<EventBodyOwned>(ctxt, &event).unwrap();
++		let ctxt = Context::new(LE, 0);
++		let bytes = zbus::wire::to_bytes::<EventBodyOwned>(ctxt, &event).unwrap();
+ 
+ 		let (deserialized, _) = bytes.deserialize::<EventBodyBorrowed>().unwrap();
+ 
+@@ -756,8 +756,8 @@
+ 	fn qt_owned_event_body_deserialize_as_borrowed() {
+ 		let event = EventBodyQtOwned::default();
+ 
+-		let ctxt = Context::new_dbus(LE, 0);
+-		let bytes = zvariant::to_bytes::<EventBodyQtOwned>(ctxt, &event).unwrap();
++		let ctxt = Context::new(LE, 0);
++		let bytes = zbus::wire::to_bytes::<EventBodyQtOwned>(ctxt, &event).unwrap();
+ 
+ 		let (deserialized, _) = bytes.deserialize::<EventBodyBorrowed>().unwrap();
+ 
+@@ -772,8 +772,8 @@
+ 	fn event_body_default_deserialize_as_event_body() {
+ 		let event = EventBody::default();
+ 
+-		let ctxt = Context::new_dbus(LE, 0);
+-		let bytes = zvariant::to_bytes::<EventBody>(ctxt, &event).unwrap();
++		let ctxt = Context::new(LE, 0);
++		let bytes = zbus::wire::to_bytes::<EventBody>(ctxt, &event).unwrap();
+ 
+ 		let (deserialized, _) = bytes.deserialize::<EventBody>().unwrap();
+ 
+@@ -784,8 +784,8 @@
+ 	fn event_body_owned_default_deserialize_as_event_body() {
+ 		let event = EventBodyOwned::default();
+ 
+-		let ctxt = Context::new_dbus(LE, 0);
+-		let bytes = zvariant::to_bytes::<EventBodyOwned>(ctxt, &event).unwrap();
++		let ctxt = Context::new(LE, 0);
++		let bytes = zbus::wire::to_bytes::<EventBodyOwned>(ctxt, &event).unwrap();
+ 
+ 		let (deserialized, _) = bytes.deserialize::<EventBody>().unwrap();
+ 
+@@ -798,18 +798,18 @@
+ 	#[test]
+ 	fn complex_body_deserialize_as_event_body() {
+ 		let boots = Array::from(vec!["these", "boots", "are", "made", "for", "walking"]);
+-		let boots = Value::from(boots);
++		let boots = Variant::from(boots);
+ 		let event = (
+ 			"object:state-changed:focused",
+ 			1,
+ 			2,
+ 			boots.clone(),
+-			HashMap::from([("key", Value::from(55_u32)), ("key2", Value::from(56_u32))]),
++			HashMap::from([("key", Variant::from(55_u32)), ("key2", Variant::from(56_u32))]),
+ 		);
+ 
+-		let ctxt = Context::new_dbus(LE, 0);
++		let ctxt = Context::new(LE, 0);
+ 		let bytes =
+-			zvariant::to_bytes::<(&str, i32, i32, Value, HashMap<&str, Value>)>(ctxt, &event)
++			zbus::wire::to_bytes::<(&str, i32, i32, Variant, HashMap<&str, Variant>)>(ctxt, &event)
+ 				.unwrap();
+ 
+ 		let (deserialized, _) = bytes.deserialize::<EventBody>().unwrap();
+@@ -823,18 +823,18 @@
+ 	#[test]
+ 	fn complex_body_deserialize_as_owned_event_body() {
+ 		let boots = Array::from(vec!["these", "boots", "are", "made", "for", "walking"]);
+-		let boots = Value::from(boots);
++		let boots = Variant::from(boots);
+ 		let event = (
+ 			"object:state-changed:focused",
+ 			1,
+ 			2,
+ 			boots.clone(),
+-			HashMap::from([("key", Value::from(55_u32)), ("key2", Value::from(56_u32))]),
++			HashMap::from([("key", Variant::from(55_u32)), ("key2", Variant::from(56_u32))]),
+ 		);
+ 
+-		let ctxt = Context::new_dbus(LE, 0);
++		let ctxt = Context::new(LE, 0);
+ 		let bytes =
+-			zvariant::to_bytes::<(&str, i32, i32, Value, HashMap<&str, Value>)>(ctxt, &event)
++			zbus::wire::to_bytes::<(&str, i32, i32, Variant, HashMap<&str, Variant>)>(ctxt, &event)
+ 				.unwrap();
+ 
+ 		let (deserialized, _) = bytes.deserialize::<EventBodyOwned>().unwrap();
+@@ -848,7 +848,7 @@
+ 	#[test]
+ 	fn complex_qt_body_as_bytes_deserialize_as_event_body() {
+ 		let boots = Array::from(vec!["these", "boots", "are", "made", "for", "walking"]);
+-		let boots = Value::from(boots);
++		let boots = Variant::from(boots);
+ 		let event = (
+ 			"and that is what they'll do",
+ 			1,
+@@ -857,8 +857,8 @@
+ 			(":0.0", ObjectPath::from_static_str_unchecked("/")),
+ 		);
+ 
+-		let ctxt = Context::new_dbus(LE, 0);
+-		let bytes = zvariant::to_bytes::<(&str, i32, i32, Value, (&str, ObjectPath))>(ctxt, &event)
++		let ctxt = Context::new(LE, 0);
++		let bytes = zbus::wire::to_bytes::<(&str, i32, i32, Variant, (&str, ObjectPath))>(ctxt, &event)
+ 			.unwrap();
+ 
+ 		let (deserialized, _) = bytes.deserialize::<EventBody>().unwrap();
+@@ -872,7 +872,7 @@
+ 	#[test]
+ 	fn complex_qt_body_as_message_deserialize_as_event_body() {
+ 		let boots = Array::from(vec!["these", "boots", "are", "made", "for", "walking"]);
+-		let boots = Value::from(boots);
++		let boots = Variant::from(boots);
+ 		let event = (
+ 			"and that is what they'll do",
+ 			1,
+@@ -882,12 +882,11 @@
+ 		);
+ 
+ 		let msg = zbus::Message::signal("/", "org.a11y.atspi.Object", "StateChange")
+-			.unwrap()
+ 			.build(&event)
+ 			.unwrap();
+ 
+ 		let body = msg.body();
+-		let deserialized = body.deserialize_unchecked::<EventBody>().unwrap();
++		let deserialized = body.deserialize_ignore_signature::<EventBody>().unwrap();
+ 
+ 		assert_eq!(deserialized.kind(), "and that is what they'll do");
+ 		assert_eq!(deserialized.detail1(), 1);
+@@ -898,7 +897,7 @@
+ 	#[test]
+ 	fn illegal_body_as_bytes_deserialize_as_event_body() {
+ 		let boots = Array::from(vec!["these", "boots", "are", "made", "for", "walking"]);
+-		let boots = Value::from(boots);
++		let boots = Variant::from(boots);
+ 		let event = (
+ 			"and that is what they'll do",
+ 			1,
+@@ -908,8 +907,8 @@
+ 			(":0.0", ObjectPath::from_static_str_unchecked("/")),
+ 		);
+ 
+-		let ctxt = Context::new_dbus(LE, 0);
+-		let bytes = zvariant::to_bytes::<(&str, i32, i32, u32, Value<'_>, (&str, ObjectPath<'_>))>(
++		let ctxt = Context::new(LE, 0);
++		let bytes = zbus::wire::to_bytes::<(&str, i32, i32, u32, Variant<'_>, (&str, ObjectPath<'_>))>(
+ 			ctxt, &event,
+ 		)
+ 		.unwrap();
+@@ -920,18 +919,18 @@
+ 	#[test]
+ 	fn complex_body_deserialize_as_borrowed_event_body() {
+ 		let boots = Array::from(vec!["these", "boots", "are", "made", "for", "walking"]);
+-		let boots = Value::from(boots);
++		let boots = Variant::from(boots);
+ 		let event = (
+ 			"object:state-changed:focused",
+ 			1,
+ 			2,
+ 			boots.clone(),
+-			HashMap::from([("key", Value::from(55_u32)), ("key2", Value::from(56_u32))]),
++			HashMap::from([("key", Variant::from(55_u32)), ("key2", Variant::from(56_u32))]),
+ 		);
+ 
+-		let ctxt = Context::new_dbus(LE, 0);
++		let ctxt = Context::new(LE, 0);
+ 		let bytes =
+-			zvariant::to_bytes::<(&str, i32, i32, Value, HashMap<&str, Value>)>(ctxt, &event)
++			zbus::wire::to_bytes::<(&str, i32, i32, Variant, HashMap<&str, Variant>)>(ctxt, &event)
+ 				.unwrap();
+ 
+ 		let (deserialized, _) = bytes.deserialize::<EventBodyBorrowed>().unwrap();
+@@ -945,17 +944,16 @@
+ 	#[test]
+ 	fn deserialize_message_from_complex_message_data() {
+ 		let boots = Array::from(vec!["these", "boots", "are", "made", "for", "walking"]);
+-		let boots = Value::from(boots);
++		let boots = Variant::from(boots);
+ 		let body = (
+ 			"object:state-changed:focused",
+ 			1,
+ 			2,
+ 			boots.clone(),
+-			HashMap::from([("key", Value::from(55_u32)), ("key2", Value::from(56_u32))]),
++			HashMap::from([("key", Variant::from(55_u32)), ("key2", Variant::from(56_u32))]),
+ 		);
+ 
+ 		let message = zbus::Message::signal("/", "org.a11y.atspi.Object", "StateChange")
+-			.unwrap()
+ 			.build(&body)
+ 			.unwrap();
+ 
+@@ -974,7 +972,6 @@
+ 		let body = "hello";
+ 
+ 		let message = zbus::Message::signal("/bus/driver/zeenix", "org.Zbus", "TicketCheck")
+-			.unwrap()
+ 			.build(&body)
+ 			.unwrap();
+ 
+@@ -986,12 +983,12 @@
+ 
+ 	#[test]
+ 	fn test_valid_hashmap_of_string_value_deserializes_as_properties() {
+-		let val = Value::from(0_u32);
++		let val = Variant::from(0_u32);
+ 		let key = "test";
+ 		let map = HashMap::from([(key, val)]);
+ 
+-		let ctxt = Context::new_dbus(LE, 0);
+-		let bytes = zvariant::to_bytes::<HashMap<&str, Value>>(ctxt, &map).unwrap();
++		let ctxt = Context::new(LE, 0);
++		let bytes = zbus::wire::to_bytes::<HashMap<&str, Variant>>(ctxt, &map).unwrap();
+ 
+ 		let (properties, _) = bytes.deserialize::<Properties>().unwrap();
+ 
+@@ -1002,8 +999,8 @@
+ 	fn test_object_ref_deserializes_as_qt_properties() {
+ 		let object_ref = ObjectRef::default();
+ 
+-		let ctxt = Context::new_dbus(LE, 0);
+-		let bytes = zvariant::to_bytes::<ObjectRef>(ctxt, &object_ref).unwrap();
++		let ctxt = Context::new(LE, 0);
++		let bytes = zbus::wire::to_bytes::<ObjectRef>(ctxt, &object_ref).unwrap();
+ 
+ 		let (qt_props, _) = bytes.deserialize::<QtProperties>().unwrap();
+ 
+@@ -1013,10 +1010,10 @@
+ 	#[test]
+ 	fn test_properties_serializes_as_valid_hashmap() {
+ 		let properties = Properties;
+-		let ctxt = Context::new_dbus(LE, 0);
+-		let bytes = zvariant::to_bytes::<Properties>(ctxt, &properties).unwrap();
++		let ctxt = Context::new(LE, 0);
++		let bytes = zbus::wire::to_bytes::<Properties>(ctxt, &properties).unwrap();
+ 
+-		let (map, _) = bytes.deserialize::<HashMap<&str, Value>>().unwrap();
++		let (map, _) = bytes.deserialize::<HashMap<&str, Variant>>().unwrap();
+ 
+ 		assert_eq!(map, HashMap::new());
+ 	}
+@@ -1024,8 +1021,8 @@
+ 	#[test]
+ 	fn test_qt_properties_serializes_as_valid_string_objpath_tuple() {
+ 		let qt_properties = QtProperties;
+-		let ctxt = Context::new_dbus(LE, 0);
+-		let bytes = zvariant::to_bytes::<QtProperties>(ctxt, &qt_properties).unwrap();
++		let ctxt = Context::new(LE, 0);
++		let bytes = zbus::wire::to_bytes::<QtProperties>(ctxt, &qt_properties).unwrap();
+ 
+ 		let (tuple, _) = bytes.deserialize::<(&str, ObjectPath)>().unwrap();
+ 
+@@ -1035,8 +1032,8 @@
+ 	#[test]
+ 	fn test_qt_properties_serializes_as_valid_object_ref() {
+ 		let qt_properties = QtProperties;
+-		let ctxt = Context::new_dbus(LE, 0);
+-		let bytes = zvariant::to_bytes::<QtProperties>(ctxt, &qt_properties).unwrap();
++		let ctxt = Context::new(LE, 0);
++		let bytes = zbus::wire::to_bytes::<QtProperties>(ctxt, &qt_properties).unwrap();
+ 
+ 		let (objectref, _) = bytes.deserialize::<ObjectRef>().unwrap();
+ 
+@@ -1047,12 +1044,12 @@
+ 	#[cfg(test)]
+ 	mod signatures {
+ 		use crate::events::EventBodyQtOwned;
+-		use zvariant::{signature::Fields, Signature, Type};
++		use zbus::{wire::signature::Fields, Signature, Type};
+ 
+ 		#[test]
+ 		fn test_event_body_signature_equals_borrowed_event_body_signature() {
+ 			use super::*;
+-			use zvariant::Type;
++			use zbus::Type;
+ 
+ 			let borrowed = EventBodyBorrowed::SIGNATURE;
+ 			let owned = EventBodyOwned::SIGNATURE;
+diff --git a/atspi-common/src/object_match.rs b/atspi-common/src/object_match.rs
+--- a/atspi-common/src/object_match.rs
++++ b/atspi-common/src/object_match.rs
+@@ -1,7 +1,7 @@
+ use std::{borrow::Borrow, collections::HashMap, marker::PhantomData};
+ 
+ use serde::{Deserialize, Serialize};
+-use zvariant::{Signature, Type};
++use zbus::{Signature, Type};
+ 
+ use crate::{Interface, InterfaceSet, Role, State, StateSet};
+ 
+diff --git a/atspi-common/src/macros.rs b/atspi-common/src/macros.rs
+--- a/atspi-common/src/macros.rs
++++ b/atspi-common/src/macros.rs
+@@ -23,14 +23,14 @@
+ macro_rules! impl_event_properties {
+ 	($type:ty) => {
+ 		impl crate::EventProperties for $type {
+-			fn sender(&self) -> zbus_names::UniqueName<'_> {
++			fn sender(&self) -> zbus::names::UniqueName<'_> {
+ 				self.item
+ 					.name()
+ 					.expect("Events are received with valid ObjetRef")
+ 					.as_ref()
+ 			}
+ 
+-			fn path(&self) -> zvariant::ObjectPath<'_> {
++			fn path(&self) -> zbus::ObjectPath<'_> {
+ 				self.item.path().as_ref()
+ 			}
+ 		}
+@@ -247,8 +247,8 @@
+ ///         event.path(),
+ ///         StateChangedEvent::DBUS_INTERFACE,
+ ///         StateChangedEvent::DBUS_MEMBER,
+-///     )?
+-///     .sender(event.sender())?
++///     )
++///     .sender(event.sender())
+ ///     .build(&event.body())?)
+ ///  }
+ /// }
+@@ -264,8 +264,8 @@
+ 					event.path(),
+ 					<$type as DBusInterface>::DBUS_INTERFACE,
+ 					<$type as DBusMember>::DBUS_MEMBER,
+-				)?
+-				.sender(event.sender().to_string())?
++				)
++				.sender(event.sender().to_string())
+ 				.build(&event.body())?)
+ 			}
+ 		}
+@@ -307,7 +307,7 @@
+ 			fn try_from(msg: &'msg zbus::Message) -> Result<Self, Self::Error> {
+ 				use crate::events::{EventBody, EventBodyQtBorrowed};
+ 				use crate::events::traits::{MessageConversion, MessageConversionExt};
+-				use zvariant::Type;
++				use zbus::Type;
+ 				use crate::ObjectRef;
+ 
+ 				let hdr = msg.header();
+@@ -369,9 +369,7 @@
+ 				event_struct.path().as_str(),
+ 				<$type as crate::events::DBusMember>::DBUS_MEMBER,
+ 			)
+-			.unwrap()
+ 			.sender(event_struct.sender().as_str())
+-			.unwrap()
+ 			.build(&(body,))
+ 			.unwrap();
+ 			let header = body2.header();
+@@ -415,8 +413,8 @@
+ 	    let possible_names: Vec<String> = xml.interfaces().iter().map(|int| int.name().as_str().to_string()).collect();
+         panic!("{} has interface name {}, but it was not found in the list of interfaces defined in the XML: {:?}", std::any::type_name::<$type>(), <$type>::DBUS_INTERFACE, possible_names);
+       };
+-        let Some(_member) = interface.signals().iter().find(|mem| mem.name() == <$type>::DBUS_MEMBER) else {
+-        let possible_names: Vec<String> = interface.signals().iter().map(|mem| mem.name().as_str().to_string()).collect();
++        let Some(_member) = interface.signals().find(|mem| mem.name() == <$type>::DBUS_MEMBER) else {
++        let possible_names: Vec<String> = interface.signals().map(|mem| mem.name().as_str().to_string()).collect();
+         panic!("{} has interface name {} and member name {}, but it was not found in the list of members defined in the corresponding interface in the XML: {:?}", std::any::type_name::<$type>(), <$type>::DBUS_INTERFACE, <$type>::DBUS_MEMBER, possible_names);
+       };
+ 		}
+@@ -441,9 +439,7 @@
+         ev.interface(),
+         ev.member(),
+       )
+-        .unwrap()
+         .sender(":0.0")
+-        .unwrap()
+-        .build(&(qt,))
++        .build(&qt)
+         .unwrap();
+           <$type>::try_from(&msg).expect("Should be able to use an EventBodyQtOwned for any type whose BusProperties::Body = EventBodyOwned");
+@@ -464,9 +460,7 @@
+         ev.interface(),
+         ev.member(),
+       )
+-        .unwrap()
+         .sender(":0.0")
+-        .unwrap()
+-        .build(&(qt,))
++        .build(&qt)
+         .unwrap();
+         assert_matches!(Event::try_from(&msg), Ok(_));
+@@ -518,9 +512,7 @@
+ 				"org.a11y.atspi.technically.valid",
+ 				"MadeUpMember",
+ 			)
+-			.unwrap()
+ 			.sender(":0.0")
+-			.unwrap()
+ 			.build(&())
+ 			.unwrap();
+ 			let event = <$type>::try_from(&fake_msg);
+@@ -537,9 +529,7 @@
+ 				"org.a11y.atspi.technically.valid",
+ 				"MadeUpMember",
+ 			)
+-			.unwrap()
+ 			.sender(":0.0")
+-			.unwrap()
+ 			.build(&<$type>::default().body())
+ 			.unwrap();
+ 			let hdr = fake_msg.header();
+@@ -555,9 +545,7 @@
+ 				<$type as crate::events::DBusInterface>::DBUS_INTERFACE,
+ 				"MadeUpMember",
+ 			)
+-			.unwrap()
+ 			.sender(":0.0")
+-			.unwrap()
+ 			.build(&())
+ 			.unwrap();
+ 			let event = <$type>::try_from(&fake_msg);
+@@ -572,9 +560,7 @@
+ 				<$type as crate::events::DBusInterface>::DBUS_INTERFACE,
+ 				<$type as crate::events::DBusMember>::DBUS_MEMBER,
+ 			)
+-			.unwrap()
+ 			.sender(":0.0")
+-			.unwrap()
+ 			.build(&())
+ 			.unwrap();
+ 			let event = <$type>::try_from(&fake_msg);
+@@ -591,9 +577,7 @@
+ 				<$type as crate::events::DBusInterface>::DBUS_INTERFACE,
+ 				<$type as crate::events::DBusMember>::DBUS_MEMBER,
+ 			)
+-			.unwrap()
+ 			.sender(":0.0")
+-			.unwrap()
+ 			.build(&invalid_body)
+ 			.unwrap();
+ 			let event = <$type>::try_from(&fake_msg);
+@@ -609,9 +593,7 @@
+ 				"org.a11y.atspi.accessible.technically.valid",
+ 				"FakeMember",
+ 			)
+-			.unwrap()
+ 			.sender(":0.0")
+-			.unwrap()
+ 			.build(&<$type>::default().body())
+ 			.unwrap();
+ 			let event = <$type>::try_from(&fake_msg);
+@@ -628,9 +610,7 @@
+ 				"org.a11y.atspi.accessible.technically.valid",
+ 				<$type as crate::events::DBusMember>::DBUS_MEMBER,
+ 			)
+-			.unwrap()
+ 			.sender(":0.0")
+-			.unwrap()
+ 			.build(&<$type>::default().body())
+ 			.unwrap();
+ 			let event = <$type>::try_from(&fake_msg);
+@@ -646,9 +626,7 @@
+ 				<$type as crate::events::DBusInterface>::DBUS_INTERFACE,
+ 				"MadeUpMember",
+ 			)
+-			.unwrap()
+ 			.sender(":0.0")
+-			.unwrap()
+ 			.build(&<$type>::default().body())
+ 			.unwrap();
+ 			let event = <$type>::try_from(&fake_msg);
+@@ -721,9 +699,7 @@
+ 				"org.a11y.atspi.technically.valid.lol",
+ 				<$ufet as crate::events::DBusMember>::DBUS_MEMBER,
+ 			)
+-			.unwrap()
+ 			.sender(":0.0")
+-			.unwrap()
+ 			.build(&<$ufet>::default().body())
+ 			.unwrap();
+ 
+@@ -754,9 +730,7 @@
+ 					<$ufet as crate::events::DBusInterface>::DBUS_INTERFACE,
+ 					"FakeFunctionLol",
+ 				)
+-				.unwrap()
+ 				.sender(":0.0")
+-				.unwrap()
+ 				.build(&<$ufet>::default().body())
+ 				.unwrap();
+ 				// As above, the `msg.try_into()?` is provided through the `impl_from_dbus_message` macro.
+@@ -771,9 +745,7 @@
+ 					"org.a11y.atspi.technically.allowed",
+ 					"FakeFunctionLol",
+ 				)
+-				.unwrap()
+ 				.sender(":0.0")
+-				.unwrap()
+ 				.build(&<$ufet>::default().body())
+ 				.unwrap();
+ 				// As above, the `msg.try_into()?` is provided through the `impl_from_dbus_message` macro.
+@@ -791,9 +763,7 @@
+ 					<$ufet as crate::events::DBusInterface>::DBUS_INTERFACE,
+ 					<$ufet as crate::events::DBusMember>::DBUS_MEMBER,
+ 				)
+-				.unwrap()
+ 				.sender(":0.0")
+-				.unwrap()
+ 				.build(&<$ufet>::default().body())
+ 				.unwrap();
+ 				// As above, the `msg.try_into()?` is provided through the `impl_from_dbus_message` macro.
+@@ -968,7 +938,7 @@
+ 		#[cfg(feature = "zbus")]
+ 		impl<'msg> crate::events::MessageConversionExt<'msg, crate::events::EventBody<'msg>> for $target_type {
+ 			fn try_from_message(msg: &'msg zbus::Message, header: &Header) -> Result<Self, AtspiError> {
+-				use zvariant::Type;
++				use zbus::Type;
+ 				use crate::events::traits::MessageConversion;
+ 				Self::validate_interface(header)?;
+ 				Self::validate_member(header)?;
