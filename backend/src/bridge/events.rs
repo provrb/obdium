@@ -313,6 +313,19 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
                 loop {
                     std::thread::sleep(Duration::from_secs(1));
                     let mut obd = obd_clone.lock().unwrap_or_else(|p| p.into_inner());
+
+                    // DISCONNECT takes the connection away (before it locks
+                    // it) and reports that itself. Reporting it again here
+                    // would show a second, "could not connect", notification.
+                    let still_active = ACTIVE_OBD
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .as_ref()
+                        .is_some_and(|active| Arc::ptr_eq(active, &obd_clone));
+                    if !still_active {
+                        break;
+                    }
+
                     if !obd.is_connected() {
                         do_send_connection_status(
                             &window_arc_clone,
