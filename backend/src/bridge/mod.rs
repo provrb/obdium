@@ -2,6 +2,7 @@ pub mod ai;
 pub mod events;
 pub mod mcp;
 pub mod mcp_clients;
+pub mod spaces;
 
 use obdium::OBD;
 use once_cell::sync::Lazy;

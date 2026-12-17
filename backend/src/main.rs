@@ -144,6 +144,7 @@ fn main() {
             let app_data_dir = app.path().app_data_dir()?;
             APP_DATA_DIR.get_or_init(|| app_data_dir.clone());
             std::fs::create_dir_all(&app_data_dir)?;
+            app.manage(bridge::spaces::Spaces::open(app_data_dir.join("spaces")));
             let db_path = vpic_db_path().unwrap();
             let xz_path = app
                 .path()
@@ -183,6 +184,19 @@ fn main() {
 
             Ok(())
         })
+        .invoke_handler(tauri::generate_handler![
+            bridge::spaces::spaces_library,
+            bridge::spaces::spaces_load,
+            bridge::spaces::spaces_create,
+            bridge::spaces::spaces_save,
+            bridge::spaces::spaces_delete,
+            bridge::spaces::spaces_restore,
+            bridge::spaces::spaces_set_pinned,
+            bridge::spaces::spaces_mark_opened,
+            bridge::spaces::spaces_export_review,
+            bridge::spaces::spaces_export,
+            bridge::spaces::spaces_import,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

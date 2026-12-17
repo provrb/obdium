@@ -1,0 +1,479 @@
+{
+  "SpaceDocument": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "SpaceDocument",
+    "type": "object",
+    "properties": {
+      "format": {
+        "description": "Always `obdium.space`.",
+        "type": "string"
+      },
+      "formatVersion": {
+        "type": "integer",
+        "format": "uint32",
+        "minimum": 0
+      },
+      "id": {
+        "description": "Regenerated on import, so two copies never collide.",
+        "type": "string"
+      },
+      "revision": {
+        "description": "Bumped on every save. A save naming an older revision is refused\ninstead of overwriting a newer one (the editor and an agent at once).",
+        "type": "integer",
+        "format": "uint64",
+        "minimum": 0,
+        "default": 0
+      },
+      "meta": {
+        "$ref": "#/$defs/Meta"
+      },
+      "layout": {
+        "$ref": "#/$defs/Layout"
+      },
+      "widgets": {
+        "description": "By widget id; each has exactly one layout item with the same id.",
+        "type": "object",
+        "additionalProperties": {
+          "$ref": "#/$defs/WidgetDoc"
+        }
+      }
+    },
+    "required": [
+      "format",
+      "formatVersion",
+      "id",
+      "meta",
+      "layout",
+      "widgets"
+    ],
+    "$defs": {
+      "Meta": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "description": "A name from the app's curated icon set, never a path or URL.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accent": {
+            "$ref": "#/$defs/Accent",
+            "default": "grey"
+          },
+          "author": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "license": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "description": "RFC 3339.",
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "RFC 3339.",
+            "type": "string"
+          },
+          "template": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/TemplateRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "Accent": {
+        "description": "A named colour. Documents never carry raw colour values: the app maps\neach name to a dark and a light value.",
+        "type": "string",
+        "enum": [
+          "grey",
+          "blue",
+          "green",
+          "amber",
+          "red",
+          "violet",
+          "teal",
+          "pink"
+        ]
+      },
+      "TemplateRef": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ]
+      },
+      "Layout": {
+        "type": "object",
+        "properties": {
+          "columns": {
+            "description": "Always 12. Narrow windows derive a 6-column layout at runtime and\nnever save it.",
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/LayoutItem"
+            }
+          }
+        },
+        "required": [
+          "columns",
+          "items"
+        ]
+      },
+      "LayoutItem": {
+        "type": "object",
+        "properties": {
+          "i": {
+            "description": "The widget's id.",
+            "type": "string"
+          },
+          "x": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "y": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "w": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "h": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "i",
+          "x",
+          "y",
+          "w",
+          "h"
+        ]
+      },
+      "WidgetDoc": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "description": "A kind from the widget catalog. Unknown kinds (from a newer app) are\nkept as they are and shown as an inert placeholder.",
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "bindings": {
+            "description": "Slot name to source ids. For a single-value slot the ids are\ncandidates in order: the first one the vehicle supports is used.",
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "default": {}
+          },
+          "config": {
+            "description": "Checked against the kind's config type (see `widgets`).",
+            "default": {}
+          }
+        },
+        "required": [
+          "kind",
+          "version"
+        ]
+      }
+    }
+  },
+  "LibraryIndex": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "LibraryIndex",
+    "type": "object",
+    "properties": {
+      "version": {
+        "type": "integer",
+        "format": "uint32",
+        "minimum": 0
+      },
+      "spaces": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/IndexEntry"
+        }
+      },
+      "trash": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/TrashEntry"
+        },
+        "default": []
+      }
+    },
+    "required": [
+      "version",
+      "spaces"
+    ],
+    "$defs": {
+      "IndexEntry": {
+        "description": "What the sidebar, palette and library read: about 200 bytes a Space,\nnever a document.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "accent": {
+            "$ref": "#/$defs/Accent"
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revision": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "widgetCount": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "layout": {
+            "description": "Widget rectangles and kinds, to draw a preview with no data in it.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/IndexRect"
+            }
+          },
+          "readOnly": {
+            "description": "Made by a newer OBDium: opens read-only.",
+            "type": "boolean",
+            "default": false
+          },
+          "pinned": {
+            "type": "boolean",
+            "default": false
+          },
+          "openedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "accent",
+          "revision",
+          "updatedAt",
+          "widgetCount",
+          "layout"
+        ]
+      },
+      "Accent": {
+        "description": "A named colour. Documents never carry raw colour values: the app maps\neach name to a dark and a light value.",
+        "type": "string",
+        "enum": [
+          "grey",
+          "blue",
+          "green",
+          "amber",
+          "red",
+          "violet",
+          "teal",
+          "pink"
+        ]
+      },
+      "IndexRect": {
+        "type": "object",
+        "properties": {
+          "x": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "y": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "w": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "h": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "w",
+          "h",
+          "kind"
+        ]
+      },
+      "TrashEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "deletedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "deletedAt"
+        ]
+      }
+    }
+  },
+  "Report": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Report",
+    "type": "object",
+    "properties": {
+      "issues": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/Issue"
+        }
+      }
+    },
+    "required": [
+      "issues"
+    ],
+    "$defs": {
+      "Issue": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "description": "JSON pointer to the field, like `/widgets/w1/bindings/value/0`.",
+            "type": "string"
+          },
+          "code": {
+            "$ref": "#/$defs/IssueCode"
+          },
+          "severity": {
+            "$ref": "#/$defs/Severity"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "code",
+          "severity",
+          "message"
+        ]
+      },
+      "IssueCode": {
+        "type": "string",
+        "enum": [
+          "wrong_format",
+          "wrong_format_version",
+          "invalid_id",
+          "invalid_name",
+          "too_long",
+          "invalid_icon",
+          "invalid_time",
+          "wrong_columns",
+          "too_many_widgets",
+          "invalid_widget_id",
+          "layout_unknown_widget",
+          "duplicate_layout_item",
+          "widget_without_layout",
+          "out_of_grid",
+          "size_below_min",
+          "size_above_max",
+          "overlap",
+          "unknown_widget",
+          "newer_widget_version",
+          "unknown_slot",
+          "too_many_bindings",
+          "missing_binding",
+          "malformed_source",
+          "source_not_supported_yet",
+          "service_not_allowed",
+          "ecu_not_allowed",
+          "wrong_source_kind",
+          "invalid_config"
+        ]
+      },
+      "Severity": {
+        "type": "string",
+        "enum": [
+          "error",
+          "warning"
+        ]
+      }
+    }
+  }
+}

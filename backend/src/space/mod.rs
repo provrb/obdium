@@ -58,3 +58,37 @@ pub mod limits {
     /// Far beyond any real layout; stops absurd coordinates.
     pub const MAX_ROW: u32 = 2_000;
 }
+
+/// The JSON schemas the frontend's TypeScript types follow, written to
+/// `frontend/src/spaces/schema.json`. Rust is the authority: a test fails
+/// when the file is out of date (`OBDIUM_WRITE_SCHEMA=1 cargo test` rewrites
+/// it), and a frontend test checks the TypeScript types against the file.
+pub fn frontend_schema() -> serde_json::Value {
+    serde_json::json!({
+        "SpaceDocument": schemars::schema_for!(SpaceDocument),
+        "LibraryIndex": schemars::schema_for!(store::LibraryIndex),
+        "Report": schemars::schema_for!(Report),
+    })
+}
+
+#[cfg(test)]
+mod schema_file {
+    #[test]
+    fn frontend_schema_is_up_to_date() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../frontend/src/spaces/schema.json");
+        let expected = serde_json::to_string_pretty(&super::frontend_schema()).unwrap() + "\n";
+        if std::env::var_os("OBDIUM_WRITE_SCHEMA").is_some() {
+            std::fs::write(&path, &expected).unwrap();
+            return;
+        }
+        let actual = std::fs::read_to_string(&path)
+            .unwrap_or_default()
+            .replace("\r\n", "\n");
+        assert!(
+            actual == expected,
+            "frontend/src/spaces/schema.json is out of date. Run `OBDIUM_WRITE_SCHEMA=1 cargo test frontend_schema` \
+             in backend/, then update frontend/src/spaces/types.ts to match."
+        );
+    }
+}

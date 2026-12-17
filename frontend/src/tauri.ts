@@ -6,6 +6,7 @@
 // prototype (frontend/prototype) swaps in a mock bridge so the same screens
 // run in a plain browser.
 
+import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { emit as tauriEmit, listen as tauriListen } from "@tauri-apps/api/event";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
@@ -23,6 +24,8 @@ export interface Bridge {
   save(options: SaveOptions): Promise<string | null>;
   writeFile(path: string, bytes: Uint8Array): Promise<void>;
   open(url: string): Promise<void>;
+  /** A backend command with one answer (only Spaces use these so far). */
+  invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
 }
 
 const tauriBridge: Bridge = {
@@ -31,6 +34,7 @@ const tauriBridge: Bridge = {
   save: (options) => save(options),
   writeFile: (path, bytes) => writeFile(path, bytes),
   open: (url) => open(url),
+  invoke: (command, args) => tauriInvoke(command, args),
 };
 
 let bridge: Bridge = tauriBridge;
@@ -62,6 +66,11 @@ export function writeText(path: string, text: string): Promise<void> {
 /** Opens a web page in the user's browser, not the app window. */
 export function openInBrowser(url: string | undefined): void {
   if (url) bridge.open(url).catch((error) => console.error("open:", error));
+}
+
+/** Calls a backend command. Rejects with whatever the backend refused with. */
+export function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  return bridge.invoke<T>(command, args);
 }
 
 export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

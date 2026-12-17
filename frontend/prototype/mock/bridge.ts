@@ -140,5 +140,10 @@ export function createMockBridge(start: LinkState): Bridge {
     async open(url) {
       window.open(url, "_blank", "noopener");
     },
+    async invoke(command) {
+      // The prototype keeps its Spaces in memory (prototype/shell/library.ts)
+      // and doesn't call the backend's Space commands.
+      throw { code: "unavailable", message: `${command}: not in the prototype` };
+    },
   };
 }
