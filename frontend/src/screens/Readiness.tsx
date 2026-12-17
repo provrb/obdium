@@ -26,6 +26,14 @@ function statusOf(test: Test): Status {
   return test.complete ? "ready" : "not-ready";
 }
 
+// On screen; caps come from pid-list.css. STATUS_LABELS is what search and
+// the export use.
+const STATUS_TEXT: Record<Status, string> = {
+  ready: "Ready",
+  "not-ready": "Not ready",
+  unsupported: "Not supported",
+};
+
 const STATUS_LABELS: Record<Status, string> = {
   ready: "READY",
   "not-ready": "NOT READY",
@@ -100,7 +108,7 @@ export function Readiness() {
       <div className="button-row">
         <button
           id="readiness-test-refresh"
-          className="btn"
+          className="btn primary"
           onClick={() => {
             if (!isConnected()) {
               setEmptyText("CONNECT TO A VEHICLE FIRST, THEN REFRESH.");
@@ -109,10 +117,10 @@ export function Readiness() {
             emit("get-readiness-tests");
           }}
         >
-          REFRESH
+          Refresh
         </button>
         <button id="readiness-test-export" className="btn" disabled={tests.length === 0} onClick={() => exportTests(tests)}>
-          EXPORT
+          Export
         </button>
       </div>
       <div className="readiness-progress" id="readiness-progress" style={supported.length === 0 ? { display: "none" } : undefined}>
@@ -134,8 +142,8 @@ export function Readiness() {
               className={`readiness-row ${status}`}
               style={rowText(test).includes(query) ? undefined : { display: "none" }}
             >
-              <span className="readiness-row-name">{test.name.toUpperCase()}</span>
-              <span className="readiness-row-tag">{STATUS_LABELS[status]}</span>
+              <span className="readiness-row-name">{test.name}</span>
+              <span className="readiness-row-tag">{STATUS_TEXT[status]}</span>
             </div>
           );
         })}

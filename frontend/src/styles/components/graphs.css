@@ -23,6 +23,7 @@
 
 .graph-readings-hint {
   margin: 0 8px 6px 8px;
+  text-transform: uppercase;
   color: #49454f;
   font-weight: 600;
   font-size: 0.7rem;
@@ -75,6 +76,7 @@
 
 .graph-reading-name {
   flex: 1 1 auto;
+  text-transform: uppercase;
   min-width: 0;
   color: #a8a2b0;
   font-weight: 600;
@@ -86,6 +88,7 @@
 
 .graph-reading-value {
   flex: 0 0 auto;
+  text-transform: uppercase;
   color: #615c68;
   font-weight: 600;
   font-size: 0.75rem;

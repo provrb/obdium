@@ -107,11 +107,11 @@ export function Connect() {
       </div>
 
       <div className="button-row">
-        <button className="btn connect" id="btn-connect" disabled={s.connectDisabled} onClick={connectWithChoices}>
-          CONNECT
+        <button className="btn connect primary" id="btn-connect" disabled={s.connectDisabled} onClick={connectWithChoices}>
+          Connect
         </button>
         <button className="btn disconnect" id="btn-disconnect" disabled={!s.connected} onClick={disconnectElm}>
-          DISCONNECT
+          Disconnect
         </button>
       </div>
 

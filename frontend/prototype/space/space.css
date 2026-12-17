@@ -1,0 +1,707 @@
+/* An open Space: widgets, edit mode and the widget picker. Same rules as
+   the rest of the app (shell.css, "layout rules"): 10 px corners on
+   containers, 6 px on controls, Inter, sentence case, flat fills, no
+   decoration. Colour only where it means something about the data. */
+
+.sp-toolbar {
+  align-items: center;
+}
+.sp-toolbar-end {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+.btn.icon {
+  width: 30px;
+  padding: 0 !important;
+  justify-content: center;
+}
+.sp-budget {
+  margin-left: 6px;
+  color: var(--faint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.sp-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: 6px;
+  color: var(--quiet);
+  font-size: 12.5px;
+}
+.sp-link i,
+.wd-state i,
+.wd-status i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--faint);
+}
+.sp-link.good i,
+.wd-state.good i,
+.wd-status.good i {
+  background: var(--good);
+}
+.sp-link.warn i,
+.wd-state.warn i,
+.wd-status.warn i {
+  background: var(--warn);
+}
+.sp-empty .btn {
+  margin-top: 10px;
+}
+
+/* ------------------------------------------------------------- canvas */
+
+.sp-canvas {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 8px;
+}
+.sp-guides {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 8px;
+  pointer-events: none;
+}
+.sp-guides i {
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.018);
+  outline: 1px dashed rgb(255 255 255 / 0.04);
+  outline-offset: -1px;
+}
+.sp-canvas.dragging,
+.sp-canvas.dragging .wd {
+  cursor: grabbing !important;
+  user-select: none;
+}
+
+/* ------------------------------------------------------------- widget */
+
+.wd {
+  position: relative;
+  container-type: size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 10px 12px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font: 13px/1.4 var(--ui);
+  font-feature-settings: "cv11", "ss01";
+  color: var(--text);
+  overflow: hidden;
+}
+.wd.editable {
+  cursor: grab;
+}
+.wd.editable:hover {
+  border-color: var(--line-2);
+}
+.wd.selected {
+  border-color: #55505c;
+}
+.wd.dragged {
+  z-index: 2;
+  background: var(--hover);
+  border-color: var(--blue);
+}
+
+.wd-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+  color: var(--quiet);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.wd-title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.wd-state {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  color: var(--faint);
+  font-size: 11.5px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.wd-state.warn {
+  color: var(--warn);
+}
+.wd-foot {
+  margin-top: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--faint);
+  font-size: 11px;
+}
+.wd-why {
+  margin: auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+}
+.wd-why b {
+  font-weight: 500;
+  font-size: 13px;
+}
+.wd-why span {
+  color: var(--quiet);
+  font-size: 12px;
+}
+
+/* Value */
+.wd-value {
+  margin-top: auto;
+}
+.wd-number {
+  font-weight: 600;
+  font-size: clamp(22px, 26cqh, 56px);
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.wd-number small {
+  margin-left: 5px;
+  color: var(--quiet);
+  font-size: 0.45em;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.stale .wd-number {
+  opacity: 0.45;
+}
+.wd-minmax {
+  display: flex;
+  gap: 12px;
+  margin-top: 6px;
+  color: var(--quiet);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.wd-minmax b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Gauge */
+.wd-gauge {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin-top: 4px;
+}
+.wd-gauge svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.wd-gauge-track,
+.wd-gauge-fill {
+  fill: none;
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+.wd-gauge-track {
+  stroke: var(--line-2);
+}
+.wd-gauge-fill {
+  stroke: var(--blue);
+}
+.wd-gauge.stale .wd-gauge-fill {
+  opacity: 0.45;
+}
+.wd-gauge-end {
+  fill: var(--faint);
+  font: 6.5px var(--ui);
+}
+.wd-gauge-read {
+  position: absolute;
+  inset: 0 0 8% 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.wd-gauge-read .wd-number {
+  font-size: clamp(18px, 16cqh, 44px);
+}
+.wd-gauge-read small {
+  margin-top: 3px;
+  color: var(--quiet);
+  font-size: 12px;
+}
+.wd-gauge-why {
+  color: var(--quiet);
+  font-size: 12px;
+}
+
+/* Graph */
+.wd-window {
+  margin-left: auto;
+  flex: none;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid transparent !important;
+  border-radius: 6px;
+  color: var(--faint) !important;
+  font-size: 11.5px !important;
+  font-weight: 400;
+}
+.wd-window:not(:disabled):hover {
+  border-color: var(--line-2) !important;
+  color: var(--quiet) !important;
+}
+.wd-window:disabled {
+  cursor: default !important;
+}
+.wd-plot {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin-top: 8px;
+}
+.wd-plot svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+.wd-grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.wd-line {
+  fill: none;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.wd-axis {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-end;
+  color: var(--faint);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.wd-axis span {
+  padding: 0 2px;
+  background: var(--raised);
+  border-radius: 3px;
+}
+.wd-plot-why {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+.wd-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin-top: 6px;
+  color: var(--quiet);
+  font-size: 11.5px;
+}
+.wd-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.wd-legend i {
+  width: 10px;
+  height: 2px;
+  border-radius: 1px;
+  flex: none;
+}
+.wd-legend b {
+  color: var(--text);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.wd-legend .off b {
+  color: var(--faint);
+  font-weight: 400;
+}
+
+/* Status */
+.wd-status {
+  margin: auto 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: clamp(15px, 18cqh, 22px);
+  font-weight: 600;
+}
+.wd-status i {
+  width: 8px;
+  height: 8px;
+}
+
+/* Notes */
+.wd-notes {
+  flex: 1;
+  min-height: 0;
+  margin: 6px -6px -4px;
+  padding: 4px 6px;
+  overflow: auto;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: 13px/1.5 var(--ui);
+  white-space: pre-wrap;
+  resize: none;
+  outline: none;
+}
+textarea.wd-notes:hover {
+  border-color: var(--line);
+}
+textarea.wd-notes:focus {
+  border-color: var(--line-2);
+}
+.wd-notes::placeholder,
+.wd-placeholder {
+  color: var(--faint);
+}
+
+/* Trouble codes */
+.wd-codes {
+  flex: 1;
+  min-height: 0;
+  margin-top: 6px;
+  overflow: auto;
+}
+.wd-code {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  height: 34px;
+  border-bottom: 1px solid var(--line);
+}
+.wd-code:last-child {
+  border-bottom: none;
+}
+.wd-code b {
+  font: 500 12.5px var(--mono);
+}
+.wd-code span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--quiet);
+  font-size: 12.5px;
+}
+.wd-code em {
+  font-style: normal;
+  font-size: 11.5px;
+  color: var(--faint);
+}
+.wd-code em.stored,
+.wd-code em.permanent {
+  color: var(--bad);
+}
+.wd-code em.pending {
+  color: var(--warn);
+}
+
+/* ---------------------------------------------------------- edit mode */
+
+.wd-tools {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  background: var(--raised);
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+.wd-tools button {
+  width: 24px;
+  height: 24px;
+  display: grid !important;
+  place-items: center;
+  border-radius: 5px;
+  color: var(--quiet) !important;
+}
+.wd-tools button:hover {
+  background: var(--hover) !important;
+  color: var(--text) !important;
+}
+.wd.editable:hover .wd-tools,
+.wd.selected .wd-tools,
+.wd-tools:focus-within {
+  opacity: 1;
+}
+/* The tools sit where the state and window controls are. */
+.wd.editable:hover .wd-head > :not(.wd-title),
+.wd.selected .wd-head > :not(.wd-title) {
+  visibility: hidden;
+}
+.wd-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 18px;
+  height: 18px;
+  cursor: nwse-resize;
+}
+.wd-resize::after {
+  content: "";
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid var(--faint);
+  border-bottom: 1.5px solid var(--faint);
+  border-radius: 0 0 2px 0;
+}
+.wd.editable:hover .wd-resize::after,
+.wd.selected .wd-resize::after {
+  border-color: var(--quiet);
+}
+
+/* ------------------------------------------------------------- picker */
+
+.pk-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 10vh;
+  background: rgb(0 0 0 / 0.55);
+}
+.pk {
+  width: min(720px, 92vw);
+  max-height: 78vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  box-shadow: 0 20px 48px rgb(0 0 0 / 0.5);
+  font: 13px/1.4 var(--ui);
+  font-feature-settings: "cv11", "ss01";
+  color: var(--text);
+}
+.pk button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+}
+.pk :focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+.pk-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 10px 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.pk-head b {
+  font-size: 14px;
+  font-weight: 600;
+}
+.pk-close {
+  width: 28px;
+  height: 28px;
+  display: grid !important;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--quiet) !important;
+}
+.pk-close:hover {
+  background: var(--hover) !important;
+}
+.pk-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.pk-kinds {
+  width: 230px;
+  flex: none;
+  padding: 8px;
+  overflow: auto;
+  border-right: 1px solid var(--line);
+}
+.pk-kinds button {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 6px;
+}
+.pk-kinds button:hover,
+.pk-kinds button.on {
+  background: var(--hover) !important;
+}
+.pk-kinds b {
+  display: block;
+  font-weight: 500;
+}
+.pk-kinds span {
+  display: block;
+  margin-top: 2px;
+  color: var(--faint);
+  font-size: 12px;
+}
+.pk-sources {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+}
+.pk-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  color: var(--faint);
+}
+.pk-search:focus-within {
+  border-color: #4a4650;
+}
+.pk-search input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--text);
+  font: 13px var(--ui);
+}
+.pk-search input::placeholder {
+  color: var(--faint);
+}
+.pk-list {
+  flex: 1;
+  min-height: 240px;
+  max-height: 50vh;
+  margin-top: 8px;
+  overflow: auto;
+}
+.pk-source {
+  display: flex !important;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px !important;
+  border-radius: 6px;
+}
+.pk-source:hover,
+.pk-source.on {
+  background: var(--hover) !important;
+}
+.pk-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pk-name em {
+  margin-left: 8px;
+  padding: 0 6px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  color: var(--faint);
+  font-size: 11px;
+  font-style: normal;
+}
+.pk-tech {
+  color: var(--faint);
+  font: 11.5px var(--mono);
+}
+.pk-state {
+  width: 118px;
+  text-align: right;
+  color: var(--quiet);
+  font-size: 11.5px;
+}
+.pk-state.off {
+  color: var(--faint);
+}
+.pk-check {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  font: 600 10px var(--ui);
+  font-style: normal;
+}
+.pk-source.on .pk-check {
+  background: var(--marker);
+  border-color: var(--marker);
+  color: #121212;
+}
+.pk-none {
+  padding: 24px 12px;
+  color: var(--faint);
+  text-align: center;
+}
+.pk-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+}
+.pk-foot span {
+  margin-right: auto;
+  color: var(--faint);
+  font-size: 12px;
+}
+.pk-kinds button.on {
+  box-shadow: inset 2px 0 0 var(--text);
+}
+.pk-search input:focus-visible {
+  outline: none;
+}
+.wd-why.shared span {
+  color: var(--faint);
+}

@@ -120,6 +120,7 @@
 
 .agent-small-btn {
   flex: 0 0 auto;
+  text-transform: uppercase;
   height: 28px;
   padding: 0 12px;
   background-color: #2a2a2a;

@@ -13,16 +13,22 @@ export type ScreenId =
   | "graphs"
   | "agent"
   | "terminal"
-  | "settings";
+  | "settings"
+  // Not screens of the 1:1 port: the Spaces prototype's pages.
+  | "space"
+  | "library";
 
 /** Screens the header can search, and what the box says on each. */
 export const SEARCH_PLACEHOLDERS: Partial<Record<ScreenId, string>> = {
-  dashboard: "SEARCH READINGS",
-  "view-dtcs": "SEARCH TROUBLE CODES",
-  vin: "SEARCH VEHICLE DETAILS",
-  graphs: "SEARCH LIVE DATA",
-  "readiness-tests": "SEARCH MONITORS",
-  edit: "SEARCH PIDS BY NAME OR CODE",
+  // Shown in caps by forms.css.
+  dashboard: "Search readings",
+  "view-dtcs": "Search trouble codes",
+  vin: "Search vehicle details",
+  graphs: "Search live data",
+  "readiness-tests": "Search monitors",
+  edit: "Search PIDs by name or code",
+  // The Spaces prototype's library.
+  library: "Search Spaces",
 };
 
 export const ui = createStore({

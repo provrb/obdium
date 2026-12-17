@@ -21,6 +21,7 @@
 }
 
 .pid-filter {
+  text-transform: uppercase;
   height: 28px;
   padding: 0 10px;
   background-color: transparent;
@@ -279,6 +280,7 @@
 .pid-row-name,
 .readiness-row-name {
   flex: 1 1 auto;
+  text-transform: uppercase;
   min-width: 0;
   color: #f3f3f2;
   font-weight: 600;
@@ -299,6 +301,7 @@
 .pid-row-tag,
 .readiness-row-tag {
   flex: 0 0 104px;
+  text-transform: uppercase;
   text-align: right;
   font-size: 11px;
   font-weight: 700;
@@ -353,6 +356,7 @@
 
 .pid-row-remove {
   margin-left: auto;
+  text-transform: uppercase;
   height: 26px;
   padding: 0 12px;
   background-color: #2a2a2a;

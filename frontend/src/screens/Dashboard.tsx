@@ -22,10 +22,10 @@ export function Dashboard() {
       <div className="connection-details">MONITOR REAL-TIME VEHICLE OBD VALUES</div>
       <div className="button-row" style={{ marginBottom: 20 }}>
         <div className="btn" id="obd-pause" style={quietButton} onClick={togglePaused}>
-          {paused ? "RESUME" : "PAUSE"}
+          {paused ? "Resume" : "Pause"}
         </div>
         <div className="btn" id="obd-clear" style={quietButton} onClick={clearCards}>
-          CLEAR
+          Clear
         </div>
       </div>
 

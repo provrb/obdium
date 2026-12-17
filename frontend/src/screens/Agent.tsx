@@ -31,11 +31,11 @@ export function Agent() {
         <div className="agent-setup">
           <div className="agent-heading">SERVER</div>
           <div className="agent-server-row">
-            <button className="btn connect agent-server-btn" id="agent-start" disabled={s.running || s.starting} onClick={startServer}>
-              START SERVER
+            <button className="btn connect agent-server-btn primary" id="agent-start" disabled={s.running || s.starting} onClick={startServer}>
+              Start server
             </button>
             <button className="btn disconnect agent-server-btn" id="agent-stop" disabled={!s.running || s.stopping} onClick={stopServer}>
-              STOP SERVER
+              Stop server
             </button>
           </div>
 
@@ -96,23 +96,23 @@ function ClientRow({ client, busy, pendingEnabled }: { client: McpClient; busy: 
 }
 
 function OtherAgentRow() {
-  const [label, setLabel] = useState("COPY URL");
+  const [label, setLabel] = useState("Copy URL");
 
   return (
     <div className="agent-client">
       <span className="agent-client-dot"></span>
-      <span className="agent-client-name">ANY OTHER AGENT</span>
+      <span className="agent-client-name">Any other agent</span>
       <span className="agent-client-note"></span>
       <button
         className="agent-small-btn"
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(serverUrl());
-            setLabel("COPIED");
+            setLabel("Copied");
           } catch {
-            setLabel("COPY FAILED");
+            setLabel("Copy failed");
           }
-          setTimeout(() => setLabel("COPY URL"), 1200);
+          setTimeout(() => setLabel("Copy URL"), 1200);
         }}
       >
         {label}
@@ -151,7 +151,7 @@ function ActivityFeed({ activity }: { activity: Map<string | number, Activity> }
       <div className="agent-feed-header">
         <div className="agent-heading">ACTIVITY</div>
         <button className="agent-small-btn" id="agent-clear" onClick={clearActivity}>
-          CLEAR
+          Clear
         </button>
       </div>
       <div className="agent-activity" id="agent-activity" ref={list} onScroll={() => (pinned.current = atBottom())}>

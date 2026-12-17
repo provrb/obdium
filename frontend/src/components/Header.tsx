@@ -37,7 +37,7 @@ export function Header() {
   );
 }
 
-function SearchBox() {
+export function SearchBox() {
   const screen = useStore(ui, (s) => s.screen);
   const text = useStore(ui, (s) => s.searchText);
   const matches = useStore(ui, (s) => s.matches);
@@ -49,7 +49,7 @@ function SearchBox() {
 
   let count = "";
   if (query !== "" && typeof matches === "number") {
-    count = matches === 0 ? "NO MATCHES" : `${matches} ${matches === 1 ? "MATCH" : "MATCHES"}`;
+    count = matches === 0 ? "No matches" : `${matches} ${matches === 1 ? "match" : "matches"}`;
   }
 
   useEffect(() => {

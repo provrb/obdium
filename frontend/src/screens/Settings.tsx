@@ -152,7 +152,7 @@ export function Settings() {
                 settings.set({ logFilePath: path });
               }}
             >
-              CHOOSE A FILE
+              Choose a file
             </label>
             <label className="settings-label">LOG FILE PATH</label>
           </div>
@@ -287,8 +287,8 @@ function AiSettings() {
             if (event.key === "Enter") saveKey();
           }}
         />
-        <button className="btn" id="ai-key-save" onClick={saveKey}>
-          SAVE KEY
+        <button className="btn primary" id="ai-key-save" onClick={saveKey}>
+          Save key
         </button>
         <button
           className="btn"
@@ -296,10 +296,10 @@ function AiSettings() {
           disabled={!(api && provider.ready)}
           onClick={() => emit("clear-api-key", { provider: currentProvider().id })}
         >
-          REMOVE
+          Remove
         </button>
         <button className="btn" id="ai-key-get" onClick={() => openInBrowser(currentProvider().keyUrl)}>
-          GET A KEY
+          Get a key
         </button>
       </div>
       <div className={statusClass} id="ai-key-status">

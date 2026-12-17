@@ -59,18 +59,18 @@ export function Vin() {
       <div className="connection-details">INPUT VIN TO RETRIEVE SPECIFIC VEHICLE DETAILS</div>
       <div className="button-row" style={{ marginBottom: 20 }}>
         <button id="vin-export" disabled={!decoded} className="btn" style={quietButton} onClick={() => exportDetails(details)}>
-          EXPORT
+          Export
         </button>
         <button
           id="vin-decode-start"
-          className="btn"
+          className="btn primary"
           style={quietButton}
           onClick={() => {
             const query = vin.trim();
             if (query !== "") emit("decode-vin", query);
           }}
         >
-          DECODE
+          Decode
         </button>
         <input className="vin-input" type="text" placeholder="Enter VIN" value={vin} onChange={(e) => setVin(e.target.value)} />
       </div>

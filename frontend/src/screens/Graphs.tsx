@@ -96,9 +96,9 @@ export function Graphs() {
 
   let hint: string;
   if (hintOverride) hint = hintOverride;
-  else if (readings.size === 0) hint = "CONNECT TO A VEHICLE TO SEE ITS LIVE DATA";
-  else if (graphs.length >= MAX_GRAPHS) hint = "DRAG A READING ONTO A GRAPH TO REPLACE IT";
-  else hint = "CLICK A READING TO GRAPH IT";
+  else if (readings.size === 0) hint = "Connect to a vehicle to see its live data";
+  else if (graphs.length >= MAX_GRAPHS) hint = "Drag a reading onto a graph to replace it";
+  else hint = "Click a reading to graph it";
 
   const graphOf = (name: string) => graphsRef.current.find((graph) => graph.reading === name);
 
@@ -136,7 +136,7 @@ export function Graphs() {
   const toggleReading = (name: string) => {
     const graph = graphOf(name);
     if (graph) closeGraph(graph.id);
-    else if (!openGraph(name)) setHintOverride("FOUR GRAPHS ARE OPEN. CLOSE ONE, OR DRAG THIS ONTO ONE");
+    else if (!openGraph(name)) setHintOverride("Four graphs are open. Close one, or drag this onto one");
   };
 
   // A press on a reading is a click (open or close its graph) unless the
@@ -204,7 +204,7 @@ export function Graphs() {
         replaceGraph(Number(card.dataset.graphId), name);
       } else if (overArea && !graphOf(name)) {
         // Dropped on empty space: open it as a new graph if there is room.
-        if (!openGraph(name)) setHintOverride("FOUR GRAPHS ARE OPEN. DROP IT ON ONE TO REPLACE IT");
+        if (!openGraph(name)) setHintOverride("Four graphs are open. Drop it on one to replace it");
       }
     };
 
@@ -277,9 +277,9 @@ export function Graphs() {
                   style={reading.name.includes(query) ? undefined : { display: "none" }}
                   onPointerDown={(event) => startPress(event, reading.name)}
                 >
-                  <span className="graph-reading-name">{reading.name}</span>
+                  <span className="graph-reading-name">{reading.label}</span>
                   <span className="graph-reading-value">
-                    {reading.value === null ? "N/A" : `${formatValue(reading.value)} ${reading.unit}`.trim()}
+                    {reading.value === null ? "N/A" : `${formatValue(reading.value)} ${reading.unitLabel}`.trim()}
                   </span>
                 </li>
               );

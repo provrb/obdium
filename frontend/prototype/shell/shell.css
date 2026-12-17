@@ -1,0 +1,1299 @@
+/* The proposed shell and the Spaces area.
+
+   Three looks, on purpose:
+   - Sidebar, palette and Spaces pages (nv-, sp-): the new look. Inter,
+     sentence case, hairline outlines. Token names are the docs site's.
+   - The app's existing screens: untouched, caps Montserrat.
+   - The Live data cards: their own design, scaled down (end of file). */
+
+:root {
+  --page: #121212;
+  --panel: #0f0f0f;
+  --raised: #151515;
+  --hover: #1d1d1d;
+  --line: #262626;
+  --line-2: #333333;
+  --text: #f7f3ff;
+  --quiet: #a8a2b0;
+  --faint: #6a6572;
+  --marker: #f3f3f2;
+  --good: #6fcf97;
+  --warn: #e0b15a;
+  --bad: #ec7b72;
+  --blue: #5aa2e6;
+  --ui: "Inter Variable", "Segoe UI", system-ui, sans-serif;
+  --brand: "Montserrat", sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
+.nv-side,
+.nv-palette,
+.sp-page {
+  font-family: var(--ui);
+  font-size: 13px;
+  line-height: 1.4;
+  font-feature-settings: "cv11", "ss01";
+  color: var(--text);
+}
+
+.nv-side button,
+.nv-palette button,
+.sp-page button:not(.btn) {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+}
+
+.nv-side :focus-visible,
+.sp-page :focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+
+.nv-scroll,
+.sp-page,
+.nv-palette-list {
+  scrollbar-width: thin;
+  scrollbar-color: #2e2c31 transparent;
+}
+
+/* ------------------------------------------------------------ sidebar */
+
+.nv-side {
+  grid-column: 1;
+  grid-row: 1;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+
+.nv-veh {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 8px 10px 4px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 8px;
+}
+
+.nv-veh-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+.nv-veh-main:hover,
+.nv-veh.on .nv-veh-main {
+  background: var(--hover) !important;
+}
+
+.nv-veh-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--quiet);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nv-veh-name {
+  margin-top: 6px;
+  font: 700 15px/1.25 var(--brand);
+  letter-spacing: 0.01em;
+  /* Wraps rather than cutting the car's name off; two lines at most. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.nv-veh-vin {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The app's globe icon, used as a mask so each state can recolour it. */
+.nv-globe {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  background: var(--faint);
+  -webkit-mask: url("/assets/icons/connected.png") center / contain no-repeat;
+  mask: url("/assets/icons/connected.png") center / contain no-repeat;
+}
+.nv-globe.vehicle {
+  background: var(--good);
+}
+.nv-globe.adapter {
+  background: var(--warn);
+}
+.nv-globe.demo {
+  background: var(--blue);
+}
+.nv-icon .nv-globe {
+  width: 17px;
+  height: 17px;
+}
+
+.nv-icon {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--quiet) !important;
+  position: relative;
+}
+.nv-icon:hover,
+.nv-icon.on {
+  background: var(--hover) !important;
+  color: var(--text) !important;
+}
+.nv-collapse {
+  margin-top: 2px;
+  color: var(--faint) !important;
+}
+
+.nv-search {
+  margin: 0 10px 6px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  border: 1px solid var(--line-2) !important;
+  border-radius: 6px;
+  color: var(--faint) !important;
+}
+.nv-search:hover {
+  color: var(--quiet) !important;
+  border-color: #444 !important;
+}
+
+.nv-side kbd,
+.nv-palette kbd {
+  margin-left: auto;
+  font: 500 10.5px var(--ui);
+  color: var(--faint);
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+.nv-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 8px 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.nv-row {
+  width: 100%;
+  height: 30px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--quiet) !important;
+  white-space: nowrap;
+}
+.nv-row svg {
+  flex: none;
+  color: var(--faint);
+}
+.nv-row:hover {
+  background: var(--hover) !important;
+  color: var(--text) !important;
+}
+.nv-row.on {
+  background: var(--hover) !important;
+  color: var(--text) !important;
+  font-weight: 600;
+}
+.nv-row.on svg {
+  color: var(--text);
+}
+
+.nv-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nv-count {
+  font-size: 11px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.nv-running {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--good);
+}
+.nv-icon .nv-running {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+.nv-running.warn {
+  background: var(--warn);
+}
+
+/* Spaces under "Spaces", on a 1 px hierarchy line with the open one marked on it. */
+.nv-tree {
+  margin: 2px 0 4px 16px;
+  border-left: 1px solid var(--line-2);
+  flex: none;
+}
+.nv-row.nv-sub {
+  height: 27px;
+  margin-left: -1px;
+  padding-left: 14px;
+  border-left: 1px solid transparent;
+  border-radius: 0 6px 6px 0;
+}
+.nv-row.nv-sub.on {
+  border-left-color: var(--text);
+  background: none !important;
+}
+.nv-row.nv-space {
+  padding-right: 2px;
+  gap: 2px;
+}
+.nv-space-open {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  color: inherit !important;
+}
+.nv-row.nv-new {
+  color: var(--quiet) !important;
+  margin-bottom: 2px;
+}
+.nv-tree-label {
+  font-size: 11px;
+  color: var(--faint);
+  padding: 8px 0 2px 15px;
+}
+.nv-row.nv-more {
+  color: var(--faint) !important;
+}
+
+.nv-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--faint);
+}
+.nv-dot.none {
+  background: transparent;
+}
+
+.nv-sec {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 6px 4px 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--faint) !important;
+}
+.nv-sec svg {
+  transition: transform 150ms ease-out;
+}
+.nv-sec.closed svg {
+  transform: rotate(-90deg);
+}
+.nv-sec:hover {
+  color: var(--quiet) !important;
+}
+
+.nv-resize {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 2;
+}
+.nv-resize:hover,
+.nv-resize:active {
+  background: linear-gradient(to right, transparent 2px, var(--line-2) 2px, var(--line-2) 4px, transparent 4px);
+}
+
+/* Collapsed: today's rail. */
+.nv-side.rail {
+  align-items: center;
+  gap: 4px;
+  padding-bottom: 10px;
+}
+.nv-veh-rail {
+  width: 100%;
+  display: grid;
+  justify-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 4px;
+}
+.nv-rail-line {
+  width: 22px;
+  height: 1px;
+  background: var(--line);
+  margin: 4px 0;
+}
+
+/* ---------------------------------------------------------- build tag */
+
+/* The interface build, at the end of the list (not a footer: it scrolls
+   with the list). Quiet until hovered; click copies it for bug reports. */
+.nv-build {
+  margin-top: auto;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 18px 8px 12px !important;
+  font: 500 10.5px/1.3 var(--mono) !important;
+  letter-spacing: 0.01em;
+  color: var(--faint) !important;
+  transition: color 150ms ease-out;
+}
+.nv-build-id {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nv-build-detail {
+  color: #4d4954;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nv-build:hover {
+  color: var(--quiet) !important;
+}
+.nv-build:hover .nv-build-detail {
+  color: var(--faint);
+}
+/* ------------------------------------------------- top-right search */
+
+/* The search box, top right on every searchable screen (sized and styled
+   under "layout rules"). */
+.nv-main {
+  position: relative;
+}
+.nv-search-slot {
+  position: absolute;
+  right: 15px;
+  z-index: 1;
+}
+.nv-search-slot .search-container {
+  width: 100%;
+}
+
+/* ----------------------------------------------------------- buttons */
+
+/* The Spaces button is the app's button, on every screen: outlined, Inter,
+   sentence case; .primary is the one filled button for a screen's main
+   action. !important because the screens size and colour .btn by ID
+   (dtcs.css, pid-list.css, agent.css) and inline (Live data, VIN). Margins
+   stay the screens' own. */
+.btn {
+  width: auto !important;
+  min-width: 0 !important;
+  height: 30px !important;
+  padding: 0 12px !important;
+  gap: 6px;
+  border: 1px solid var(--line-2) !important;
+  border-radius: 6px !important;
+  background: transparent !important;
+  color: var(--text) !important;
+  font: 500 13px/1 var(--ui) !important;
+  font-feature-settings: "cv11", "ss01";
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+  white-space: nowrap;
+  transition:
+    background-color 150ms ease-out,
+    border-color 150ms ease-out;
+}
+.btn:hover:not(:disabled) {
+  background: var(--hover) !important;
+  border-color: #444 !important;
+}
+.btn.primary {
+  background: var(--marker) !important;
+  border-color: var(--marker) !important;
+  color: #121212 !important;
+}
+.btn.primary:hover:not(:disabled) {
+  background: #ffffff !important;
+  border-color: #ffffff !important;
+}
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.btn:disabled:not(.primary) {
+  color: var(--quiet) !important;
+}
+.btn:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+/* Hold to clear: the fill grows inside the outline. */
+.btn .btn-hold-fill {
+  background-color: #2c2c2c;
+}
+
+/* ----------------------------------------------------------- palette */
+
+.nv-palette-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgb(0 0 0 / 0.45);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 12vh;
+  animation: nv-fade 120ms ease-out;
+}
+
+.nv-palette {
+  width: min(600px, calc(100vw - 32px));
+  max-height: min(460px, 76vh);
+  display: flex;
+  flex-direction: column;
+  background: var(--raised);
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  box-shadow: 0 24px 64px rgb(0 0 0 / 0.55);
+  overflow: hidden;
+  animation: nv-rise 150ms ease-out;
+}
+
+.nv-palette-input {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  height: 48px;
+  border-bottom: 1px solid var(--line);
+  color: var(--faint);
+}
+.nv-palette-input input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--text);
+  font: 400 14.5px var(--ui);
+}
+.nv-palette-input input::placeholder {
+  color: var(--faint);
+}
+
+.nv-palette-list {
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.nv-palette-group {
+  font-size: 11px;
+  color: var(--faint);
+  padding: 6px 10px 4px;
+}
+
+.nv-palette-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: var(--quiet);
+  cursor: pointer;
+}
+.nv-palette-item.on {
+  background: var(--hover);
+  color: var(--text);
+}
+.nv-palette-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nv-palette-hint {
+  flex: 1;
+  min-width: 0;
+  color: var(--faint);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nv-palette-kind {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--faint);
+}
+.nv-palette-enter {
+  color: var(--faint);
+  flex: none;
+}
+.nv-palette-empty {
+  padding: 18px 10px;
+  color: var(--faint);
+}
+.nv-palette-foot {
+  display: flex;
+  gap: 16px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--line);
+  font-size: 11.5px;
+  color: var(--faint);
+}
+.nv-palette-foot kbd {
+  margin: 0 3px 0 0;
+}
+
+@keyframes nv-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes nv-rise {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+/* ------------------------------------------------------- Spaces area */
+
+.sp-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.sp-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 28px;
+  scrollbar-width: thin;
+  scrollbar-color: #2e2c31 transparent;
+}
+.sp-body > h2:first-child {
+  margin-top: 0;
+}
+
+/* Title and subtitle sit on the same lines as the other screens'
+   .screen-label (top 0, 29 px line) and .connection-details (48 to 67). */
+.sp-page h1 {
+  margin: 0;
+  font: 600 24px/29px var(--ui);
+  letter-spacing: -0.015em;
+}
+.sp-page h2 {
+  margin: 24px 0 10px;
+  font: 500 12px var(--ui);
+  color: var(--faint);
+}
+
+.sp-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 12px;
+}
+.sp-head p {
+  margin: -1px 0 0;
+  color: var(--faint);
+  font-size: 13px;
+  line-height: 19px;
+}
+.sp-toolbar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.sp-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Cards: a preview of the layout on top, name and details underneath. */
+.sp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px;
+}
+
+.sp-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--raised) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 10px;
+  /* No overflow: hidden, or the "⋯" menu is clipped; the preview rounds itself. */
+  transition:
+    border-color 150ms ease-out,
+    background 150ms ease-out;
+}
+.sp-card:hover,
+.sp-card:focus-within {
+  border-color: #3a3640 !important;
+}
+.sp-card-hit {
+  position: absolute !important;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+}
+.sp-card-hit:focus-visible {
+  outline-offset: -1px;
+}
+.sp-card.template {
+  text-align: left;
+}
+/* The Space to continue: the whole row, preview on the left. */
+.sp-card.large {
+  grid-column: 1 / -1;
+  flex-direction: row;
+}
+.sp-card.large .sp-card-preview {
+  flex: none;
+  width: min(46%, 360px);
+  height: 150px;
+  border-bottom: none;
+  border-right: 1px solid var(--line);
+  border-radius: 9px 0 0 9px;
+}
+.sp-card.large .sp-card-foot {
+  flex: 1;
+  padding: 18px 20px;
+}
+.sp-eyebrow {
+  margin-bottom: 4px;
+}
+
+.sp-card-preview {
+  height: 116px;
+  border-radius: 9px 9px 0 0;
+  padding: 10px 12px 0;
+  color: var(--text);
+  position: relative;
+  border-bottom: 1px solid var(--line);
+  background: #131313;
+  overflow: hidden;
+}
+.sp-preview {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.sp-blank {
+  height: calc(100% - 10px);
+  display: grid;
+  place-items: center;
+  color: var(--faint);
+  border: 1px dashed var(--line-2);
+  border-radius: 6px;
+}
+
+.sp-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px 11px;
+  min-width: 0;
+}
+.sp-card-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sp-card-text b {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sp-card.large .sp-card-text b {
+  font-size: 16px;
+}
+.sp-card-text span {
+  font-size: 11.5px;
+  color: var(--faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sp-card.template .sp-card-text span {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+/* "⋯" on a Space: shows on hover or focus. */
+.sp-menu {
+  position: relative;
+  z-index: 2;
+  flex: none;
+}
+.sp-menu-button {
+  width: 24px;
+  height: 24px;
+  display: grid !important;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--faint) !important;
+  opacity: 0;
+}
+.sp-menu-button:hover {
+  background: var(--hover) !important;
+  color: var(--text) !important;
+}
+.sp-card:hover .sp-menu-button,
+.sp-row:hover .sp-menu-button,
+.nv-space:hover .sp-menu-button,
+.sp-menu.open .sp-menu-button,
+.sp-menu-button:focus-visible {
+  opacity: 1;
+}
+.sp-menu-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  min-width: 140px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  background: var(--raised);
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+  font: 13px var(--ui);
+}
+.sp-menu-list button {
+  height: 30px;
+  padding: 0 10px !important;
+  border-radius: 6px;
+  color: var(--quiet) !important;
+  background: none;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+.sp-menu-list button:hover,
+.sp-menu-list button:focus-visible {
+  background: var(--hover) !important;
+  color: var(--text) !important;
+  outline: none;
+}
+.sp-menu-list.up {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+.sp-menu-list .danger {
+  color: var(--bad) !important;
+}
+.sp-rename {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  background: #0f0f0f;
+  border: 1px solid #4a4650;
+  border-radius: 6px;
+  outline: none;
+  color: var(--text);
+  font: 500 13px var(--ui);
+}
+
+/* ------------------------------------------------------------- lists */
+
+/* One list for the whole app: the Spaces library (past 40 Spaces), PIDs,
+   Readiness and the Graphs readings. A hairline frame, 38 px rows split by
+   hairlines, the name in Inter 500, details quiet on the right. Colours on
+   a row only where they mean something (supported, ready, custom). */
+.sp-rows,
+.pid-list,
+.readiness-list,
+.graph-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 0 !important;
+  padding: 0 !important;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: none !important;
+  font: 13px var(--ui);
+  font-feature-settings: "cv11", "ss01";
+}
+/* No rows, no frame (the screen's own empty message says why). */
+.pid-list:empty,
+.readiness-list:empty {
+  border: none;
+}
+/* Only as tall as the rows, scrolling when there are more than fit. */
+.pid-list,
+.readiness-list {
+  flex: 0 1 auto !important;
+}
+.graph-sidebar {
+  overflow: hidden;
+}
+
+.sp-row,
+.pid-row,
+.readiness-row,
+.graph-reading {
+  flex: none;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0 !important;
+  background: none;
+}
+.sp-row:last-child,
+.pid-row:last-child,
+.readiness-row:last-child {
+  border-bottom: none;
+}
+
+/* The row's line: a whole row, or the clickable top of an expandable one. */
+.sp-row,
+.pid-row-main,
+.readiness-row,
+.graph-reading {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px !important;
+  padding: 0 12px !important;
+  border-radius: 0 !important;
+  color: var(--quiet);
+}
+.sp-row:hover,
+.pid-row-main:hover,
+.graph-reading:hover {
+  background: var(--hover) !important;
+}
+/* The Spaces list doesn't clip (its "⋯" menus open past it), so its
+   corners round themselves. */
+.sp-row:first-child {
+  border-radius: 9px 9px 0 0 !important;
+}
+.sp-row:last-child {
+  border-radius: 0 0 9px 9px !important;
+}
+
+.sp-row-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+.sp-row-name b,
+.pid-row-name,
+.readiness-row-name,
+.graph-reading-name {
+  min-width: 0;
+  font: 500 13px var(--ui) !important;
+  letter-spacing: 0;
+  text-transform: none !important;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sp-row-meta,
+.pid-row-tag,
+.readiness-row-tag,
+.graph-reading-value {
+  flex: none;
+  font: 400 12px var(--ui) !important;
+  text-transform: none !important;
+  color: var(--faint);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.sp-row-meta {
+  width: 80px;
+}
+.sp-row-meta.wide {
+  width: 130px;
+}
+.pid-row-code {
+  font: 12px var(--mono) !important;
+  color: var(--faint) !important;
+}
+
+/* PIDs: the details under an opened row. */
+.pid-row.expanded .pid-row-main {
+  background: var(--hover);
+}
+.pid-row-details {
+  padding: 10px 12px 12px !important;
+  border-top: 1px solid var(--line);
+}
+.pid-detail-label {
+  font: 500 11.5px var(--ui) !important;
+  color: var(--faint) !important;
+}
+.pid-detail-value {
+  font: 12.5px var(--mono) !important;
+  color: var(--text) !important;
+}
+.pid-row-remove {
+  height: 28px !important;
+  padding: 0 10px !important;
+  border: 1px solid var(--line-2) !important;
+  border-radius: 6px !important;
+  background: none !important;
+  color: var(--text) !important;
+  font: 500 12.5px var(--ui) !important;
+  text-transform: none !important;
+}
+.pid-row-remove:hover {
+  background: var(--hover) !important;
+  border-color: #444 !important;
+}
+
+/* Graphs: the hint is the list's header line. */
+.graph-readings-hint {
+  margin: 0 !important;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  font: 12px var(--ui) !important;
+  text-transform: none !important;
+  color: var(--faint) !important;
+}
+.graph-readings {
+  padding: 0;
+}
+.graph-reading.graphed {
+  background: var(--hover) !important;
+  box-shadow: inset 2px 0 0 var(--text);
+}
+.graph-reading.graphed .graph-reading-value {
+  color: var(--quiet) !important;
+}
+
+.sp-note {
+  font-size: 12px;
+  color: var(--faint);
+  padding: 10px 2px;
+}
+
+/* Welcome: what a Space is, one button, then templates. */
+.sp-welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 72px 0 24px;
+}
+.sp-welcome h1 {
+  font-size: 26px;
+}
+.sp-welcome p {
+  margin: 10px 0 22px;
+  max-width: 44ch;
+  color: var(--quiet);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.sp-rise {
+  animation: sp-rise 360ms ease-out both;
+}
+@keyframes sp-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.sp-empty {
+  margin-top: 40px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: var(--faint);
+}
+.sp-empty b {
+  color: var(--text);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+/* ------------------------------------------------------ layout rules */
+
+/* One rhythm and one set of corners for every screen, old and new:
+   - title at the top, subtitle under it, buttons 12 px below, content
+     14 px below the buttons;
+   - 10 px corners on anything that holds content (cards, graphs, lists,
+     panels, dialogs, notifications), 6 px on anything you click or type in
+     (buttons, fields, search, filters, dropdowns). */
+
+/* Buttons own no margin; rows and toolbars do the spacing. */
+.btn {
+  margin-top: 0 !important;
+}
+.button-row,
+.pid-toolbar {
+  align-items: center;
+  margin-bottom: 14px !important;
+}
+#dashboard .grid,
+#vin-container {
+  margin-top: 0 !important;
+}
+#connect-settings .button-row {
+  margin-top: 12px;
+  margin-bottom: 0 !important;
+}
+#connect-settings .text-hint {
+  margin-top: 10px !important;
+}
+
+/* Containers: 10 px. */
+.card,
+.graph-card,
+.graph-empty,
+.terminal-output,
+.agent-activity,
+.dtc-modal,
+.notification {
+  border-radius: 10px !important;
+}
+.card,
+.graph-card,
+.terminal-output,
+.agent-activity {
+  border: 1px solid var(--line) !important;
+}
+.graph-card.drop-target {
+  border-color: var(--blue) !important;
+}
+.dtc-modal {
+  border-color: var(--line-2) !important;
+}
+
+/* Controls: 6 px. */
+.pid-filter,
+.dropdown-toggle,
+.dropdown-locked-content,
+.vin-input,
+.vin-input-container,
+.terminal-input,
+.search-clear,
+.graph-card-close,
+.agent-entry,
+.agent-entry-detail,
+.graph-drag-chip {
+  border-radius: 6px !important;
+}
+.dropdown-menu {
+  border-radius: 0 0 6px 6px !important;
+}
+
+/* Filters beside the buttons: the same height and type, quieter. */
+.pid-filter {
+  height: 30px !important;
+  padding: 0 10px !important;
+  font: 500 13px var(--ui) !important;
+  text-transform: none !important;
+  color: var(--faint) !important;
+}
+.pid-filter:hover {
+  background: var(--hover) !important;
+  color: var(--quiet) !important;
+}
+.pid-filter.active {
+  background: var(--hover) !important;
+  color: var(--text) !important;
+}
+.pid-filter-count {
+  font-weight: 400;
+  color: var(--faint) !important;
+}
+
+/* Small buttons inside rows and panels: the app's button, 26 px tall. */
+.agent-small-btn,
+.dtc-small-btn {
+  height: 26px !important;
+  padding: 0 10px !important;
+  border: 1px solid var(--line-2) !important;
+  border-radius: 6px !important;
+  background: none !important;
+  color: var(--text) !important;
+  font: 500 12.5px var(--ui) !important;
+  text-transform: none !important;
+}
+.agent-small-btn:hover,
+.dtc-small-btn:hover {
+  background: var(--hover) !important;
+  border-color: #444 !important;
+}
+
+/* The agents are a list like the others. */
+.agent-clients {
+  gap: 0 !important;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.agent-client {
+  height: 38px !important;
+  padding: 0 10px 0 12px !important;
+  border-radius: 0 !important;
+  background: none !important;
+  border-bottom: 1px solid var(--line);
+}
+.agent-client:last-child {
+  border-bottom: none;
+}
+.agent-client-name {
+  font: 500 13px var(--ui) !important;
+}
+
+/* Terminal: output and input are two boxes, so they need a gap; the input
+   is a field like the others. */
+#terminal .terminal-output {
+  flex: 1 1 auto;
+  height: auto !important;
+  min-height: 0;
+  margin-bottom: 8px;
+}
+#terminal .terminal-input {
+  flex: none;
+  height: 32px !important;
+  border: 1px solid var(--line-2) !important;
+}
+
+/* The top-right search: the same field everywhere, level with the title. */
+.nv-search-slot {
+  /* 18 to 48: centred on the title, and clear of the subtitle line (48)
+     when a long subtitle runs under it on a narrow window. */
+  top: 18px !important;
+  /* As wide as it can be without reaching the longest title (Trouble codes,
+     about 440 px), up to 440 px; never under 280 px. */
+  width: clamp(280px, 100% - 480px, 440px) !important;
+}
+.nv-search-slot .search-container {
+  height: 30px !important;
+  padding: 0 4px 0 10px !important;
+  gap: 8px !important;
+  background: none !important;
+  border: 1px solid var(--line-2) !important;
+  border-radius: 6px !important;
+}
+.nv-search-slot .search-container:focus-within {
+  border-color: #4a4650 !important;
+}
+.nv-search-slot .search {
+  font: 13px var(--ui) !important;
+  font-feature-settings: "cv11", "ss01";
+  color: var(--text) !important;
+}
+.nv-search-slot .search::placeholder {
+  text-transform: none;
+  color: var(--faint);
+}
+.nv-search-slot .search-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--faint);
+}
+.nv-search-slot .search-count {
+  font: 12px var(--ui) !important;
+  text-transform: none !important;
+  color: var(--faint) !important;
+}
+.nv-search-slot .search-clear {
+  width: 22px;
+  height: 22px;
+  font-size: 16px;
+}
+
+/* ------------------------------------------------- Live data cards */
+
+/* Same design, scaled down to sit with the sidebar. */
+#dashboard .grid {
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 12px;
+}
+#dashboard .card {
+  padding: 20px 20px;
+  gap: 7px;
+}
+#dashboard .card h3 {
+  font-size: 0.8rem;
+}
+#dashboard .card .value {
+  font-size: 2.5rem;
+}
+#dashboard .card .unit {
+  font-size: 1.05rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nv-palette-backdrop,
+  .nv-palette,
+  .nv-sec svg,
+  .sp-rise {
+    animation: none;
+    transition: none;
+  }
+}

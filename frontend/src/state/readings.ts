@@ -13,8 +13,11 @@ export interface Card {
 }
 
 export interface Reading {
-  /** Upper case, as the Graphs screen shows it. */
+  /** Upper case: the key graphs and search use. */
   name: string;
+  /** The name and unit as the backend sent them, for display. */
+  label: string;
+  unitLabel: string;
   /** Null when the vehicle sent no data for it. */
   value: number | null;
   unit: string;
@@ -66,7 +69,13 @@ function updateGraphReading(payload: CardPayload) {
   if (!readings.has(name) && !hasData) return;
 
   const next = new Map(readings);
-  next.set(name, { name, value: hasData ? payload.value : null, unit: hasData ? unit : "" });
+  next.set(name, {
+    name,
+    label: payload.name.trim(),
+    unitLabel: hasData ? (payload.unit ?? "").trim() : "",
+    value: hasData ? payload.value : null,
+    unit: hasData ? unit : "",
+  });
   graphReadings.set({ readings: next });
 }
 

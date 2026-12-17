@@ -49,6 +49,7 @@
 }
 
 .search::placeholder {
+  text-transform: uppercase;
   color: #49454f;
   opacity: 1;
 }
@@ -56,6 +57,7 @@
 /* How many items match, shown while there is something typed */
 .search-count {
   flex: 0 0 auto;
+  text-transform: uppercase;
   color: #615c68;
   font-weight: 700;
   font-size: 11px;

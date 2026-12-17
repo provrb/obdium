@@ -128,13 +128,14 @@ function entries(indexPids: IndexPid[], customPids: CustomPid[]): Entry[] {
 const searchText = (entry: Entry) => `${entry.name} ${entry.mode}${entry.pid}`.toUpperCase();
 
 const FILTERS: { filter: Filter; label: string }[] = [
-  { filter: "all", label: "ALL" },
-  { filter: "supported", label: "SUPPORTED" },
-  { filter: "unsupported", label: "NOT SUPPORTED" },
-  { filter: "custom", label: "CUSTOM" },
+  { filter: "all", label: "All" },
+  { filter: "supported", label: "Supported" },
+  { filter: "unsupported", label: "Not supported" },
+  { filter: "custom", label: "Custom" },
 ];
 
-const TAGS: Record<Kind, string> = { supported: "SUPPORTED", unsupported: "NOT SUPPORTED", custom: "CUSTOM" };
+// Shown in caps by pid-list.css.
+const TAGS: Record<Kind, string> = { supported: "Supported", unsupported: "Not supported", custom: "Custom" };
 
 export function Pids() {
   const { indexPids, customPids } = useStore(pids, (s) => s);
@@ -189,7 +190,7 @@ export function Pids() {
 
       <div className="pid-toolbar">
         <button className="btn" id="pid-add" disabled={formOpen} onClick={() => setFormOpen(true)}>
-          ADD PID
+          Add PID
         </button>
         <div className="pid-filters">
           {FILTERS.map(({ filter: f, label }) => (
@@ -215,7 +216,7 @@ export function Pids() {
             style={shows(entry) ? undefined : { display: "none" }}
           >
             <div className="pid-row-main" onClick={() => toggleRow(entry.key)}>
-              <span className="pid-row-name">{entry.name.toUpperCase()}</span>
+              <span className="pid-row-name">{entry.name}</span>
               <span className="pid-row-code">{`${entry.mode} ${entry.pid}`.toUpperCase()}</span>
               <span className="pid-row-tag">{TAGS[entry.kind]}</span>
             </div>
@@ -237,7 +238,7 @@ export function Pids() {
                     removeCustomPid(entry.name);
                   }}
                 >
-                  REMOVE
+                  Remove
                 </button>
               )}
             </div>
@@ -398,10 +399,10 @@ function PidForm({ customPids, onClose }: { customPids: CustomPid[]; onClose: ()
             `READY. OBDIUM WILL SEND ${values.mode}${values.pid} EVERY SECOND AND SHOW THE RESULT ON THE OBD OVERVIEW.`}
         </div>
         <button type="button" className="btn" id="pid-form-cancel" onClick={onClose}>
-          CANCEL
+          Cancel
         </button>
-        <button type="submit" className="btn" id="pid-form-track" disabled={problem !== null}>
-          TRACK PID
+        <button type="submit" className="btn primary" id="pid-form-track" disabled={problem !== null}>
+          Track PID
         </button>
       </div>
     </form>

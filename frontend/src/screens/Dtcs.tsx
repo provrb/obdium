@@ -38,10 +38,10 @@ import { emit, openInBrowser } from "../tauri";
 import { Screen } from "./Screen";
 
 const FILTERS = [
-  { filter: "all", label: "ALL" },
-  { filter: "STORED", label: "STORED" },
-  { filter: "PENDING", label: "PENDING" },
-  { filter: "PERMANENT", label: "PERMANENT" },
+  { filter: "all", label: "All" },
+  { filter: "STORED", label: "Stored" },
+  { filter: "PENDING", label: "Pending" },
+  { filter: "PERMANENT", label: "Permanent" },
 ] as const;
 
 function codeMeta(dtc: Dtc) {
@@ -91,14 +91,14 @@ export function Dtcs() {
       </div>
 
       <div className="pid-toolbar dtc-toolbar">
-        <button className="btn" id="dtc-scan-button" disabled={s.scanning} onClick={scan}>
-          {s.scanning ? "SCANNING…" : "SCAN"}
+        <button className="btn primary" id="dtc-scan-button" disabled={s.scanning} onClick={scan}>
+          {s.scanning ? "Scanning…" : "Scan"}
         </button>
         <HoldButton className="btn dtc-hold" id="dtc-clear-button" title="Hold to clear codes" fillId="btn-hold-fill" onActivate={clearDtcs}>
-          <span>CLEAR</span>
+          <span>Clear</span>
         </HoldButton>
         <button className="btn" id="dtc-log-file" disabled={s.codes.length === 0} onClick={() => exportDtcs(false)}>
-          EXPORT
+          Export
         </button>
         <div className="pid-filters" id="dtc-filters">
           {FILTERS.map(({ filter, label }) => (
@@ -288,13 +288,13 @@ function ExplanationArea({ dtc, popupCode }: { dtc: Dtc; popupCode: string | nul
       {error && popupCode !== code && <p className="dtc-error">{error}</p>}
       <div className="dtc-explain-row">
         <button
-          className="btn dtc-primary"
+          className="btn dtc-primary primary"
           onClick={(event) => {
             event.stopPropagation();
             explain(code);
           }}
         >
-          EXPLAIN
+          Explain
         </button>
         <span className="dtc-explain-note">
           {`What it means on ${car ? `your ${car}` : "your car"}, likely causes, and what to check first.` +
@@ -394,7 +394,7 @@ function ExplanationView({ dtc, shown, writing = false }: { dtc: Dtc; shown: Sho
               explain(dtc.name, true);
             }}
           >
-            EXPLAIN AGAIN
+            Explain again
           </button>
         </div>
       )}
@@ -486,10 +486,10 @@ function KeySetup({ code }: { code: string }) {
     // Opens the key page in the user's browser, not the app window.
     actions.push(
       <button key="get" className="btn" onClick={() => openInBrowser(provider.keyUrl)}>
-        GET A KEY
+        Get a key
       </button>,
-      <button key="save" className="btn" onClick={saveKey}>
-        SAVE AND EXPLAIN
+      <button key="save" className="btn primary" onClick={saveKey}>
+        Save and explain
       </button>,
     );
   } else if (provider.needsSignIn) {
@@ -500,23 +500,23 @@ function KeySetup({ code }: { code: string }) {
     } else {
       text = `${provider.name} is installed but not signed in. Sign in once in your browser and OBDium will explain ${code} straight away.`;
       actions.push(
-        <button key="signin" className="btn" onClick={() => signInAndExplain(code)}>
-          SIGN IN AND EXPLAIN
+        <button key="signin" className="btn primary" onClick={() => signInAndExplain(code)}>
+          Sign in and explain
         </button>,
       );
     }
   } else if (provider.ready) {
     text = `${provider.name} is installed. OBDium runs it in the background with your existing sign-in, in an empty folder with no access to your files.`;
     actions.push(
-      <button key="explain" className="btn" onClick={() => explain(code)}>
-        EXPLAIN
+      <button key="explain" className="btn primary" onClick={() => explain(code)}>
+        Explain
       </button>,
     );
   } else {
     text = `${provider.name} isn't installed on this computer. Install it and sign in, then check again.`;
     actions.push(
-      <button key="check" className="btn" onClick={() => emit("get-ai-status")}>
-        CHECK AGAIN
+      <button key="check" className="btn primary" onClick={() => emit("get-ai-status")}>
+        Check again
       </button>,
     );
   }
@@ -555,7 +555,7 @@ function KeySetup({ code }: { code: string }) {
       <div className="dtc-key-footer">
         <div className="dtc-key-hint">{showError ? error : ""}</div>
         <button className="btn" onClick={closeSetup}>
-          CANCEL
+          Cancel
         </button>
         {actions}
       </div>

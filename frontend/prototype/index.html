@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>OBDium navigation prototype</title>
+    <!-- Viewer for the design prototype. Shows app.html in a frame the size
+         of the real window (1200 x 700, from tauri.conf.json) or a larger
+         screen (1440 x 900), scaled down only if this window is smaller.
+         All data is made up: there is no adapter or vehicle behind it. -->
+    <style>
+      body {
+        margin: 0;
+        background: #050505;
+        color: #ddd;
+        font: 600 12px system-ui, sans-serif;
+        overflow: hidden;
+      }
+      .bar {
+        height: 44px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0 12px;
+        white-space: nowrap;
+      }
+      .bar button {
+        background: #1c1c1c;
+        color: #999;
+        border: none;
+        border-radius: 4px;
+        padding: 6px 10px;
+        font: inherit;
+        cursor: pointer;
+      }
+      .bar button.on {
+        background: #eee;
+        color: #111;
+      }
+      .bar .label {
+        color: #666;
+        margin: 0 2px 0 12px;
+      }
+      .bar .label:first-child {
+        margin-left: 0;
+      }
+      .bar .fill {
+        flex: 1;
+      }
+      .bar .note {
+        color: #666;
+        font-weight: 500;
+      }
+      .stage {
+        position: absolute;
+        top: 44px;
+        left: 0;
+        right: 0;
+        bottom: 0;
+      }
+      iframe {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        border: 1px solid #2a2a2a;
+        background: #121212;
+        transform-origin: center;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="bar">
+      <span class="label">Link</span>
+      <button data-link="not-connected">Not connected</button>
+      <button data-link="adapter-only">Adapter only</button>
+      <button data-link="connected">Connected</button>
+      <button data-link="demo">Demo</button>
+      <span class="label">Spaces</span>
+      <button data-spaces="0">0</button>
+      <button data-spaces="1">1</button>
+      <button data-spaces="3">3</button>
+      <button data-spaces="12">12</button>
+      <button data-spaces="150">150</button>
+      <button data-spaces="500">500</button>
+      <span class="label">Window</span>
+      <button data-size="1200x700">1200 × 700</button>
+      <button data-size="1440x900">1440 × 900</button>
+      <span class="fill"></span>
+      <span class="note">Example data · Ctrl K · Ctrl B</span>
+    </div>
+    <div class="stage"><iframe id="frame" title="OBDium prototype"></iframe></div>
+    <script>
+      const params = new URLSearchParams(location.search);
+      const state = {
+        link: params.get("link") || "connected",
+        spaces: params.get("spaces") || "12",
+        size: params.get("size") || "1200x700",
+      };
+      const frame = document.getElementById("frame");
+
+      function show() {
+        const query = `link=${state.link}&spaces=${state.spaces}`;
+        frame.src = `app.html?${query}`;
+        history.replaceState(null, "", `?${query}&size=${state.size}`);
+        for (const key of ["link", "spaces", "size"]) {
+          document.querySelectorAll(`[data-${key}]`).forEach((b) => b.classList.toggle("on", b.dataset[key] === state[key]));
+        }
+        fit();
+      }
+
+      function fit() {
+        const [width, height] = state.size.split("x").map(Number);
+        const stage = document.querySelector(".stage");
+        const scale = Math.min(1, (stage.clientWidth - 16) / width, (stage.clientHeight - 16) / height);
+        frame.style.width = `${width}px`;
+        frame.style.height = `${height}px`;
+        frame.style.transform = `translate(-50%, -50%) scale(${scale})`;
+      }
+
+      for (const key of ["link", "spaces", "size"]) {
+        document.querySelectorAll(`[data-${key}]`).forEach((b) =>
+          b.addEventListener("click", () => {
+            state[key] = b.dataset[key];
+            show();
+          }),
+        );
+      }
+      window.addEventListener("resize", fit);
+      show();
+    </script>
+  </body>
+</html>
