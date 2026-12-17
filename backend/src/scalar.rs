@@ -152,6 +152,9 @@ impl Add for Scalar {
     }
 }
 
+/// 1 km = 1000 m / 0.3048 m per ft.
+const FEET_PER_KILOMETER: f32 = 3280.84;
+
 impl Scalar {
     pub fn convert(&self, target_unit: Unit) -> Option<Self> {
         use Unit::*;
@@ -169,12 +172,16 @@ impl Scalar {
                 Some(Scalar::new(self.value * 1.609, target_unit, None))
             }
 
-            (Kilometers, Feet) => Some(Scalar::new(self.value * 83281.0, Feet, None)),
-            (Feet, Kilometers) => Some(Scalar::new(self.value / 83281.0, Kilometers, None)),
+            (Kilometers, Feet) => Some(Scalar::new(self.value * FEET_PER_KILOMETER, Feet, None)),
+            (Feet, Kilometers) => Some(Scalar::new(
+                self.value / FEET_PER_KILOMETER,
+                Kilometers,
+                None,
+            )),
 
             // Temperature
             (Celsius, Fahrenheit) => Some(Scalar::new((self.value * 1.8) + 32.0, Fahrenheit, None)),
-            (Fahrenheit, Celsius) => Some(Scalar::new((self.value - 32.0) * 1.8, Celsius, None)),
+            (Fahrenheit, Celsius) => Some(Scalar::new((self.value - 32.0) / 1.8, Celsius, None)),
 
             // Time
             (Seconds, Minutes) => Some(Scalar::new(self.value / 60.0, Minutes, None)),
@@ -305,5 +312,43 @@ impl UnitPreferences {
     }
     pub fn set_flow_rate(&mut self, new: Unit) {
         self.flow_rate = new;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn converted(value: f32, from: Unit, to: Unit) -> f32 {
+        Scalar::new(value, from, None).convert(to).unwrap().value
+    }
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 0.01
+    }
+
+    #[test]
+    fn fahrenheit_to_celsius() {
+        assert!(close(
+            converted(212.0, Unit::Fahrenheit, Unit::Celsius),
+            100.0
+        ));
+        assert!(close(converted(32.0, Unit::Fahrenheit, Unit::Celsius), 0.0));
+        assert!(close(
+            converted(-40.0, Unit::Fahrenheit, Unit::Celsius),
+            -40.0
+        ));
+    }
+
+    #[test]
+    fn celsius_round_trips_through_fahrenheit() {
+        let f = converted(88.0, Unit::Celsius, Unit::Fahrenheit);
+        assert!(close(converted(f, Unit::Fahrenheit, Unit::Celsius), 88.0));
+    }
+
+    #[test]
+    fn kilometers_to_feet() {
+        assert!(close(converted(1.0, Unit::Kilometers, Unit::Feet), 3280.84));
+        assert!(close(converted(3280.84, Unit::Feet, Unit::Kilometers), 1.0));
     }
 }

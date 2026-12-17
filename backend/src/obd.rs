@@ -261,6 +261,8 @@ pub struct OBD {
     pub(crate) requests_path: String,
     pub(crate) record_requests: bool,
     pub(crate) replay_requests: bool,
+    /// The recorded requests file, read once for replaying (see `replay.rs`).
+    pub(crate) recorded_replies: Option<crate::replay::RecordedReplies>,
 
     pub(crate) unit_preferences: UnitPreferences,
 

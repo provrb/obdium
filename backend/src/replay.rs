@@ -1,4 +1,4 @@
-use std::fs;
+use std::{collections::HashMap, fs};
 
 use crate::{
     cmd::{Command, CommandType},
@@ -8,8 +8,40 @@ use crate::{
 use rand::seq::IndexedRandom;
 use serde_json::{json, Value};
 
+/// One reply saved by `save_request`.
+pub(crate) struct RecordedReply {
+    pid_command: bool,
+    response: String,
+}
+
+/// Every saved reply, grouped by the request it answered.
+pub(crate) type RecordedReplies = HashMap<String, Vec<RecordedReply>>;
+
+fn load_recorded_replies(path: &str) -> RecordedReplies {
+    let entries: Vec<Value> = fs::read_to_string(path)
+        .ok()
+        .and_then(|contents| serde_json::from_str(&contents).ok())
+        .unwrap_or_default();
+
+    let mut replies = RecordedReplies::new();
+    for entry in entries {
+        let Some(request) = entry["request"].as_str() else {
+            continue;
+        };
+        replies
+            .entry(request.to_string())
+            .or_default()
+            .push(RecordedReply {
+                pid_command: entry["request_type"] == json!(CommandType::PIDCommand),
+                response: entry["response"].as_str().unwrap_or_default().to_string(),
+            });
+    }
+    replies
+}
+
 impl OBD {
     pub fn record_requests(&mut self, state: bool, path: String) {
+        self.recorded_replies = None;
         if state {
             self.requests_path = path;
 
@@ -34,6 +66,9 @@ impl OBD {
     }
 
     pub fn replay_requests(&mut self, state: bool) {
+        // Read the file again on the next request, in case it changed.
+        self.recorded_replies = None;
+
         // stop recording when replaying
         if state {
             self.reset_played_flags();
@@ -68,46 +103,28 @@ impl OBD {
         fs::write(&self.requests_path, pretty).expect("failed to write requests file");
     }
 
-    pub(crate) fn get_recorded_response(&self, request: &Command) -> Response {
-        let contents_json: Vec<Value> = {
-            let contents = match fs::read_to_string(&self.requests_path) {
-                Ok(contents) => contents,
-                Err(_) => return Response::no_data(),
-            };
+    /// A reply to `request` from the recorded requests file, picked at
+    /// random when there are several. The file is read once and kept in
+    /// memory until replaying or recording is switched again.
+    pub(crate) fn get_recorded_response(&mut self, request: &Command) -> Response {
+        let replies = self
+            .recorded_replies
+            .get_or_insert_with(|| load_recorded_replies(&self.requests_path));
 
-            if contents.trim().is_empty() {
-                vec![]
-            } else {
-                serde_json::from_str(&contents).unwrap_or_else(|_| vec![])
-            }
+        let Some(reply) = replies
+            .get(&request.as_string())
+            .and_then(|replies| replies.choose(&mut rand::rng()))
+        else {
+            return Response::no_data();
         };
 
-        if contents_json.is_empty() {
-            return Response::no_data();
+        let (pid_command, escaped_response) = (reply.pid_command, reply.response.clone());
+        if pid_command {
+            return self
+                .parse_pid_response(&escaped_response)
+                .unwrap_or(Response::no_data());
         }
-
-        let mut related_requests = Vec::new();
-        for value in contents_json.iter() {
-            if value["request"] == request.as_string() {
-                related_requests.push(value);
-            }
-        }
-
-        if related_requests.is_empty() {
-            return Response::no_data();
-        }
-
-        // Randomly select response to use from related_requests
-        if let Some(value) = related_requests.choose(&mut rand::rng()) {
-            let escaped_response = value["response"].as_str().unwrap_or_default();
-            if value["request_type"] == json!(CommandType::PIDCommand) {
-                return self
-                    .parse_pid_response(escaped_response)
-                    .unwrap_or(Response::no_data());
-            }
-            return Response::new(escaped_response.to_string(), escaped_response.to_string());
-        }
-        Response::no_data()
+        Response::new(escaped_response.clone(), escaped_response)
     }
 
     fn reset_played_flags(&self) {
@@ -130,5 +147,35 @@ impl OBD {
             serde_json::to_string_pretty(&contents_json).expect("failed pretty'ing string");
 
         fs::write(&self.requests_path, pretty).expect("failed to write requests file");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scalar::Unit;
+
+    #[test]
+    fn replays_from_memory_after_reading_the_file_once() {
+        let path = std::env::temp_dir().join(format!("obdium-replay-{}.json", std::process::id()));
+        fs::write(
+            &path,
+            r#"[{"request":"010C","request_type":"PIDCommand","response":"7E8 04 41 0C 1A F8 \n\n"}]"#,
+        )
+        .unwrap();
+
+        let mut obd = OBD::new();
+        obd.requests_path = path.to_string_lossy().into_owned();
+        obd.replay_requests(true);
+
+        // 0x1AF8 / 4
+        assert_eq!(obd.rpm().value, 1726.0);
+
+        // Still answered once the file is gone: it was only read once.
+        fs::remove_file(&path).unwrap();
+        assert_eq!(obd.rpm().value, 1726.0);
+
+        // A request that was never recorded has no data.
+        assert_eq!(obd.coolant_temp().unit, Unit::NoData);
     }
 }

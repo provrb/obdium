@@ -9,7 +9,8 @@
     "resources": [
       "./data/vpic.sqlite.xz",
       "./data/code-descriptions.sqlite",
-      "./data/model-pids.sqlite"
+      "./data/model-pids.sqlite",
+      "./data/requests.json"
     ],
     "icon": [
       "icons/32x32.png",

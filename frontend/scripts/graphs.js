@@ -38,9 +38,11 @@ const readings = new Map();
 // { reading, card, chart, startTime, lastLabel, parts }
 const graphs = [];
 
+// The backend already rounds each reading to the decimals its unit is worth
+// (two for volts, three for ratios), so show them all.
 function formatValue(value) {
   if (value === null || value === undefined || Number.isNaN(value)) return "";
-  return Number(value).toLocaleString(undefined, { maximumFractionDigits: 1 });
+  return Number(value).toLocaleString(undefined, { maximumFractionDigits: 3 });
 }
 
 function hexToRgba(hex, alpha) {

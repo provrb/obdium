@@ -17,9 +17,8 @@ use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::{async_runtime::spawn, WebviewWindow};
+use tauri::WebviewWindow;
 use tauri::{Emitter, Listener};
-use tokio::time::sleep;
 
 // "Listen" events
 //
@@ -305,14 +304,15 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
             // Live tracking data
             track_data(&window_arc, &obd);
 
-            // spawn thread to keep checking if obd disconnects
+            // Keep checking whether the connection dropped. A thread rather
+            // than an async task: the check can do a blocking serial read.
             let window_arc_clone = Arc::clone(&window_arc);
             let obd_clone = Arc::clone(&obd);
-            spawn(async move {
+            std::thread::spawn(move || {
                 let mut was_responding = true;
                 loop {
-                    sleep(Duration::from_secs(1)).await;
-                    let mut obd = obd_clone.lock().unwrap();
+                    std::thread::sleep(Duration::from_secs(1));
+                    let mut obd = obd_clone.lock().unwrap_or_else(|p| p.into_inner());
                     if !obd.is_connected() {
                         do_send_connection_status(
                             &window_arc_clone,
@@ -573,10 +573,11 @@ pub fn do_send_command_output(window: &Arc<WebviewWindow>, msg: String) {
 pub fn do_send_vehicle_details(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
     let obd = Arc::clone(obd);
     let window = Arc::clone(window);
-    spawn(async move {
+    // A thread rather than an async task: it sleeps and reads the serial port.
+    std::thread::spawn(move || {
         PAUSE_OBD_COUNT.fetch_add(1, Ordering::Relaxed);
         std::thread::sleep(Duration::from_millis(4000));
-        let mut obd = obd.lock().unwrap();
+        let mut obd = obd.lock().unwrap_or_else(|p| p.into_inner());
 
         // send the vin and vehicle details to the frontend
         match obd.get_vin() {
