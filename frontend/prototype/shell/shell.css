@@ -1227,9 +1227,25 @@
   /* 18 to 48: centred on the title, and clear of the subtitle line (48)
      when a long subtitle runs under it on a narrow window. */
   top: 18px !important;
-  /* As wide as it can be without reaching the longest title (Trouble codes,
-     about 440 px), up to 440 px; never under 280 px. */
-  width: clamp(280px, 100% - 480px, 440px) !important;
+  width: var(--search-w) !important;
+}
+/* The search's width, measured against the main area: as wide as it can be
+   while the longest title (Trouble codes, about 445 px) still fits beside
+   it on one line, up to 440 px; never under 240 px. */
+.nv-main {
+  container-type: inline-size;
+}
+.nv-main > * {
+  --search-w: clamp(240px, 100cqw - 500px, 440px);
+}
+/* Titles and their summary lines stop 24 px short of the search and wrap,
+   rather than running under it (a long readiness summary, or the Trouble
+   codes title on a narrow window). They end where the search does, 15 px
+   from the right, so the room to leave is the search's width plus the gap. */
+.nv-main:has(> .nv-search-slot) > .screen > .screen-label,
+.nv-main:has(> .nv-search-slot) > .screen > .connection-details,
+.nv-main:has(> .nv-search-slot) .sp-head {
+  padding-right: calc(var(--search-w) + 24px);
 }
 .nv-search-slot .search-container {
   height: 30px !important;
