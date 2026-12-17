@@ -194,18 +194,23 @@ Instructions on how to download the source code and build the application manual
    1. **Install Rust**  
       Download and install from [rust-lang.org](https://www.rust-lang.org/tools/install).
 
-   2. **Install Tauri**
+   2. **Install Node.js**  
+      Version 20.19 or newer, from [nodejs.org](https://nodejs.org). The interface is built with Vite, React and TypeScript.
+
+   3. **Install Tauri**
 
       ```sh
       cargo install tauri-cli --version "^2.0.0"
       ```
 
-   3. **Clone the repository**
+   4. **Clone the repository**
 
       ```sh
       git clone https://github.com/provrb/obdium.git
-      cd obdium
+      cd obdium/backend
       ```
+
+   Tauri installs the interface's packages and builds it for you, so there is no separate `npm` step.
 
    With this you can:
 
@@ -231,6 +236,8 @@ Instructions on how to download the source code and build the application manual
       ```sh
       cargo tauri dev --no-watch
       ```
+
+      This also starts the interface's dev server, so changes under `frontend/src` show up straight away. Run `npm install` in `frontend` once first.
 
 </details>
 

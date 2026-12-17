@@ -1,0 +1,7 @@
+/* React renders into #root, but the layout (see `body` in styles.css) is a
+   grid whose cells are the sidebar, the main area and the status bars.
+   `display: contents` keeps #root out of the layout so they stay the
+   body's grid items, as they were before the port. */
+#root {
+  display: contents;
+}

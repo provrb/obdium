@@ -1,0 +1,114 @@
+// Preferences, saved in localStorage under "userSettings" exactly as the
+// previous frontend saved them, so existing users keep theirs.
+
+import { createStore } from "../lib/store";
+import { emit } from "../tauri";
+
+export interface UnitPreferences {
+  speed: string;
+  distance: string;
+  temperature: string;
+  torque: string;
+  pressure: string;
+  flowRate: string;
+}
+
+export interface ConnectionConfig {
+  serialPort: string;
+  baudRate: string | number;
+  protocol: number;
+}
+
+export interface UserSettings {
+  saveDtcs: boolean;
+  autoCheckCodes: boolean;
+  autoConnect: boolean;
+  hideNotifications: boolean;
+  connectionConfig: ConnectionConfig;
+  showPartialVin: boolean;
+  deleteLogsOnExit: boolean;
+  hideAi: boolean;
+  unitPreferences: UnitPreferences;
+}
+
+const SETTINGS_KEY = "userSettings";
+
+const defaults: UserSettings = {
+  saveDtcs: false,
+  autoCheckCodes: false,
+  autoConnect: false,
+  hideNotifications: false,
+  connectionConfig: { protocol: 0, baudRate: "0", serialPort: "0" },
+  showPartialVin: false,
+  deleteLogsOnExit: false,
+  hideAi: false,
+  unitPreferences: {
+    speed: "KilometersPerHour",
+    distance: "Kilometers",
+    temperature: "Celsius",
+    torque: "NewtonMeters",
+    pressure: "KiloPascal",
+    flowRate: "LitresPerHour",
+  },
+};
+
+function load(): UserSettings {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "null");
+    if (saved && typeof saved === "object") {
+      const unitPreferences = { ...defaults.unitPreferences, ...saved.unitPreferences };
+      // Earlier versions saved KPA as "Kilopascal", which the backend's unit
+      // names don't include, so every unit preference was rejected.
+      if (unitPreferences.pressure === "Kilopascal") unitPreferences.pressure = "KiloPascal";
+      return {
+        ...defaults,
+        ...saved,
+        connectionConfig: saved.connectionConfig ?? defaults.connectionConfig,
+        unitPreferences,
+        hideAi: Boolean(saved.hideAi),
+      };
+    }
+  } catch {
+    // Unreadable settings: start from the defaults.
+  }
+  return structuredClone(defaults);
+}
+
+export const settings = createStore({
+  values: load(),
+  /** Where recorded responses are saved; chosen on the Preferences screen. */
+  logFilePath: "",
+});
+
+function persist() {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings.get().values));
+  } catch {
+    // Without storage, settings last until the app closes.
+  }
+}
+
+export function updateSettings(patch: Partial<UserSettings>) {
+  settings.set(({ values }) => ({ values: { ...values, ...patch } }));
+  persist();
+  if ("hideAi" in patch) applyHideAi(Boolean(patch.hideAi));
+}
+
+export function saveUnitPreference(unitType: keyof UnitPreferences, unit: string) {
+  const unitPreferences = { ...settings.get().values.unitPreferences, [unitType]: unit };
+  updateSettings({ unitPreferences });
+  emit("set-unit-preferences", unitPreferences);
+}
+
+// Hides everything AI: code explanations on the Trouble Codes screen, their
+// settings, and the Agent (MCP) screen (see body.no-ai in dtcs.css).
+function applyHideAi(hidden: boolean) {
+  document.body.classList.toggle("no-ai", hidden);
+  // An MCP server left running would have no screen to stop it from.
+  if (hidden) emit("mcp-stop");
+}
+
+/** Applies what must take effect when the app starts. */
+export function applyStartupSettings() {
+  if (settings.get().values.hideAi) applyHideAi(true);
+}
