@@ -15,14 +15,14 @@
 
 .sidebar-button-img {
   margin-left: 3px;
-  color: #49454f;
+  color: var(--fainter);
 }
 
 .sidebar-button::after {
   content: attr(data-tooltip);
   position: absolute;
   left: 50px;
-  background: #151515;
+  background: var(--raised);
   color: #eee;
   font-size: 12px;
   padding: 4px 8px;
@@ -43,7 +43,7 @@
   top: 0;
   bottom: 0;
   width: 3px;
-  background-color: #f3f3f2;
+  background-color: var(--marker);
   font-family: "Montserrat", sans-serif;
 }
 
@@ -53,9 +53,9 @@
 }
 
 .sidebar-button:hover svg {
-  stroke: #f3f3f2;
+  stroke: var(--marker);
 }
 
 .sidebar-button.active-button svg {
-  stroke: #f3f3f2;
+  stroke: var(--marker);
 }

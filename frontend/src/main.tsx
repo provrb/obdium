@@ -7,6 +7,7 @@ import { emit } from "./tauri";
 
 // The stylesheets are the ones the app had before the port, unchanged
 // except for where fonts.css finds the font files.
+import "./styles/tokens.css";
 import "./styles/styles.css";
 import "./styles/layout.css";
 import "./styles/scrollbar.css";

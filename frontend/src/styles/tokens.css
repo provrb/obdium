@@ -1,0 +1,47 @@
+/* Colour tokens: every screen takes its colours from here, so a theme (a
+   light one, issue #67) is a second set of these values rather than edits
+   across every stylesheet.
+
+   These are the shipped app's colours, unchanged. The design prototype
+   (prototype/shell/shell.css) sets some of the same names to the new look's
+   values, which is how its screens preview that look. Colours used only
+   once are still written in place in their stylesheet. */
+
+:root {
+  /* Surfaces, darkest first. */
+  --panel: #0f0f0f;
+  --page: #121212;
+  --raised: #151515;
+  --raised-2: #1b1b1b;
+  --hover: #1d1d1d;
+  --raised-3: #1f1f1f;
+  --hover-2: #2a2a2a;
+  --pressed: #2b2b2b;
+  --scroll-thumb: #29272c;
+
+  /* Lines. */
+  --line-soft: #202020;
+  --line-faint: #242424;
+  --line: #262626;
+  --line-2: #333333;
+  --rule: #494949;
+
+  /* Text, brightest first. */
+  --text: #f7f3ff;
+  --text-body: #f0e9f9;
+  --marker: #f3f3f2;
+  --text-cool: #d4dadf;
+  --text-soft: #c9c3d1;
+  --quiet: #a8a2b0;
+  --muted: #9a94a3;
+  --dim: #8a8491;
+  --faint: #615c68;
+  --fainter: #49454f;
+
+  /* Meaning. */
+  --good: #6fcf97;
+  --warn: #e0b15a;
+  --bad: #eb6b6b;
+  --blue: #3b8ed6;
+  --note: #c9b38a;
+}

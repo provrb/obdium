@@ -3,14 +3,14 @@
    an explanation for this car, laid out as plain sections. */
 
 #view-dtcs {
-  --dtc-stored: #eb6b6b;
-  --dtc-pending: #e0b15a;
-  --dtc-permanent: #a8a2b0;
-  --dtc-ok: #6fcf97;
-  --dtc-accent: #3b8ed6;
-  --dtc-text: #d4dadf;
-  --dtc-muted: #9a94a3;
-  --dtc-faint: #615c68;
+  --dtc-stored: var(--bad);
+  --dtc-pending: var(--warn);
+  --dtc-permanent: var(--quiet);
+  --dtc-ok: var(--good);
+  --dtc-accent: var(--blue);
+  --dtc-text: var(--text-cool);
+  --dtc-muted: var(--muted);
+  --dtc-faint: var(--faint);
 }
 
 /* ---------------------------------------------------------------- toolbar */
@@ -18,13 +18,13 @@
 #view-dtcs .dtc-toolbar .btn {
   width: 105px;
   margin-top: 0;
-  background-color: #1f1f1f;
+  background-color: var(--raised-3);
   font-family: "Montserrat", sans-serif;
   font-size: 0.85rem;
 }
 
 #view-dtcs .dtc-toolbar .btn:hover:not(:disabled) {
-  background-color: #262626;
+  background-color: var(--line);
 }
 
 #view-dtcs .dtc-hold {
@@ -52,14 +52,14 @@
   width: 10px;
 }
 .dtc-list::-webkit-scrollbar-thumb {
-  background-color: #262626;
-  border: 3px solid #121212;
+  background-color: var(--line);
+  border: 3px solid var(--page);
   border-radius: 10px;
 }
 
 .dtc-empty {
   padding: 14px 2px;
-  color: #49454f;
+  color: var(--fainter);
   font-weight: 600;
   font-size: 0.8rem;
 }
@@ -74,7 +74,7 @@
   /* where the description starts: head padding, letter, code and gaps */
   --dtc-indent: 186px;
   flex: 0 0 auto;
-  background-color: #151515;
+  background-color: var(--raised);
   border-radius: 4px;
   transition: background 0.2s;
 }
@@ -109,7 +109,7 @@
   font-size: 2.3rem;
   font-weight: 900;
   line-height: 1;
-  color: #f7f3ff;
+  color: var(--text);
 }
 
 .dtc-code-box {
@@ -122,7 +122,7 @@
 .dtc-code {
   font-size: 1.15rem;
   font-weight: 700;
-  color: #f7f3ff;
+  color: var(--text);
   font-variant-numeric: tabular-nums;
 }
 
@@ -137,7 +137,7 @@
   background: none;
   border: none;
   border-radius: 4px;
-  color: #49454f;
+  color: var(--fainter);
   cursor: pointer;
   transition:
     background 0.2s,
@@ -145,8 +145,8 @@
 }
 
 .dtc-copy:hover {
-  background-color: #262626;
-  color: #f7f3ff;
+  background-color: var(--line);
+  color: var(--text);
 }
 
 .dtc-copy.copied {
@@ -212,8 +212,8 @@
   flex: 0 0 8px;
   width: 8px;
   height: 8px;
-  border-right: 2px solid #49454f;
-  border-bottom: 2px solid #49454f;
+  border-right: 2px solid var(--fainter);
+  border-bottom: 2px solid var(--fainter);
   transform: rotate(45deg) translateY(-3px);
   transition: transform 0.2s;
 }
@@ -240,7 +240,7 @@
 }
 
 .dtc-facts-note {
-  color: #c9b38a;
+  color: var(--note);
 }
 
 .dtc-error {
@@ -269,7 +269,7 @@
 .dtc-freeze-item {
   padding: 6px 10px;
   border-radius: 4px;
-  background-color: #1b1b1b;
+  background-color: var(--raised-2);
 }
 
 .dtc-freeze-item dt {
@@ -300,13 +300,13 @@
   height: 30px;
   margin-top: 0;
   padding: 0 16px;
-  background-color: #1f1f1f;
+  background-color: var(--raised-3);
   font-family: "Montserrat", sans-serif;
   font-size: 0.8rem;
 }
 
 #view-dtcs .btn.dtc-primary:hover {
-  background-color: #262626;
+  background-color: var(--line);
 }
 
 .dtc-explain-note {
@@ -355,8 +355,8 @@
   width: 560px;
   max-width: 100%;
   padding: 18px 20px;
-  background-color: #151515;
-  border: 1px solid #242424;
+  background-color: var(--raised);
+  border: 1px solid var(--line-faint);
   border-radius: 5px;
   display: flex;
   flex-direction: column;
@@ -365,7 +365,7 @@
 }
 
 .dtc-modal-title {
-  color: #f7f3ff;
+  color: var(--text);
   font-size: 1.2rem;
   font-weight: 700;
 }
@@ -413,7 +413,7 @@
 }
 
 .dtc-key-label {
-  color: #f3f3f2;
+  color: var(--marker);
   font-weight: 700;
   font-size: 0.8rem;
 }
@@ -444,14 +444,14 @@
   min-width: 105px;
   margin-top: 0;
   padding: 0 14px;
-  background-color: #1f1f1f;
+  background-color: var(--raised-3);
   font-family: "Montserrat", sans-serif;
   font-size: 0.8rem;
   white-space: nowrap;
 }
 
 #view-dtcs .dtc-key-footer .btn:hover {
-  background-color: #262626;
+  background-color: var(--line);
 }
 
 /* Small secondary buttons, as on the Agent screen (COPY URL, CLEAR) */
@@ -460,10 +460,10 @@
   flex: 0 0 auto;
   height: 24px;
   padding: 0 10px;
-  background-color: #2a2a2a;
+  background-color: var(--hover-2);
   border: none;
   border-radius: 4px;
-  color: #f7f3ff;
+  color: var(--text);
   font-family: "Montserrat", sans-serif;
   font-weight: 700;
   font-size: 0.7rem;
@@ -473,7 +473,7 @@
 }
 
 .dtc-small-btn:hover {
-  background-color: #333333;
+  background-color: var(--line-2);
 }
 
 /* ------------------------------------------------------------- explaining */
@@ -491,7 +491,7 @@
   height: 3px;
   max-width: 320px;
   border-radius: 2px;
-  background-color: #1f1f1f;
+  background-color: var(--raised-3);
   overflow: hidden;
 }
 
@@ -524,7 +524,7 @@
 
 .dtc-section-title {
   margin: 0 0 4px 0;
-  color: #8a8491;
+  color: var(--dim);
   font-size: 0.72rem;
   font-weight: 700;
 }
@@ -560,7 +560,7 @@
 }
 
 .dtc-list-numbered li::marker {
-  color: #49454f;
+  color: var(--fainter);
 }
 
 .dtc-cause {
@@ -570,7 +570,7 @@
 
 .dtc-caution {
   margin: 0;
-  color: #c9b38a;
+  color: var(--note);
   font-size: 0.85rem;
 }
 
@@ -587,7 +587,7 @@
   gap: 12px;
   flex-wrap: wrap;
   padding-top: 10px;
-  border-top: 1px solid #1f1f1f;
+  border-top: 1px solid var(--raised-3);
   color: var(--dtc-faint);
   font-size: 0.78rem;
 }
@@ -602,7 +602,7 @@
 }
 
 .ai-settings-text {
-  color: #8a8491;
+  color: var(--dim);
   font-size: 0.8rem;
   line-height: 1.55;
 }
@@ -620,43 +620,43 @@
   padding: 0 0 2px 0;
   background-color: transparent;
   border: none;
-  border-bottom: 2px solid #494949;
+  border-bottom: 2px solid var(--rule);
   outline: none;
-  color: #f7f3ff;
+  color: var(--text);
   font-family: "Montserrat", sans-serif;
   font-weight: 600;
   font-size: 14px;
 }
 
 .ai-key-input::placeholder {
-  color: #49454f;
+  color: var(--fainter);
   opacity: 1;
 }
 
 .ai-key-input:focus {
-  border-bottom-color: #3b8ed6;
+  border-bottom-color: var(--blue);
 }
 
 #settings .ai-key-row .btn {
   width: 110px;
   height: 32px;
   margin-top: 0;
-  background-color: #1f1f1f;
+  background-color: var(--raised-3);
   font-family: "Montserrat", sans-serif;
   font-size: 0.8rem;
 }
 
 .ai-key-status {
-  color: #615c68;
+  color: var(--faint);
   font-size: 0.78rem;
 }
 
 .ai-key-status.ok {
-  color: #6fcf97;
+  color: var(--good);
 }
 
 .ai-key-status.error {
-  color: #eb6b6b;
+  color: var(--bad);
 }
 
 /* AI service picker (Settings and the inline setup): the app's dropdown,
@@ -689,16 +689,16 @@
 /* In the setup panel the dropdown takes the buttons' colour */
 .dtc-key-setup .dropdown-toggle,
 .dtc-key-setup .dropdown-menu {
-  background-color: #1f1f1f;
+  background-color: var(--raised-3);
 }
 
 .dtc-key-setup .dropdown-toggle,
 .dtc-key-setup .dropdown-menu li {
-  color: #8a8491;
+  color: var(--dim);
 }
 
 .dtc-key-setup .dropdown-menu li:hover {
-  background-color: #151515;
+  background-color: var(--raised);
 }
 
 /* "Hide AI features" in Settings: no code explanation settings and no

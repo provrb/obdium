@@ -27,7 +27,7 @@
   background-color: transparent;
   border: none;
   border-radius: 4px;
-  color: #615c68;
+  color: var(--faint);
   font-family: "Montserrat", sans-serif;
   font-weight: 700;
   font-size: 0.75rem;
@@ -36,35 +36,35 @@
 }
 
 .pid-filter:hover {
-  background-color: #1d1d1d;
+  background-color: var(--hover);
 }
 
 .pid-filter.active {
-  background-color: #1f1f1f;
-  color: #f3f3f2;
+  background-color: var(--raised-3);
+  color: var(--marker);
 }
 
 .pid-filter-count {
   margin-left: 4px;
-  color: #49454f;
+  color: var(--fainter);
   font-variant-numeric: tabular-nums;
 }
 
 .pid-filter.active .pid-filter-count {
-  color: #8a8491;
+  color: var(--dim);
 }
 
 #edit .btn,
 #readiness-tests .btn {
   width: 105px;
   margin-top: 0;
-  background-color: #1f1f1f;
+  background-color: var(--raised-3);
   font-family: "Montserrat", sans-serif;
 }
 
 #edit .btn:hover,
 #readiness-tests .btn:hover {
-  background-color: #1d1d1d;
+  background-color: var(--hover);
 }
 
 /* ------------------------------------------------------- custom PID form */
@@ -72,7 +72,7 @@
 .pid-form {
   margin-bottom: 14px;
   padding: 14px 16px;
-  background-color: #151515;
+  background-color: var(--raised);
   border-radius: 12px;
 }
 
@@ -91,7 +91,7 @@
 
 .pid-form-field label,
 .pid-form-field .pid-form-label {
-  color: #f3f3f2;
+  color: var(--marker);
   font-weight: 700;
   font-size: 0.8rem;
 }
@@ -101,9 +101,9 @@
   padding: 0 0 2px 0;
   background-color: transparent;
   border: none;
-  border-bottom: 2px solid #494949;
+  border-bottom: 2px solid var(--rule);
   outline: none;
-  color: #f7f3ff;
+  color: var(--text);
   font-family: "Montserrat", sans-serif;
   font-weight: 600;
   font-size: 14px;
@@ -111,12 +111,12 @@
 }
 
 .pid-form-field input::placeholder {
-  color: #49454f;
+  color: var(--fainter);
   opacity: 1;
 }
 
 .pid-form-field input:focus {
-  border-bottom-color: #3b8ed6;
+  border-bottom-color: var(--blue);
 }
 
 .pid-form-field.name input {
@@ -141,7 +141,7 @@
 .pid-form-field .dropdown-toggle {
   height: 30px;
   padding-top: 0;
-  background-color: #1b1b1b;
+  background-color: var(--raised-2);
   font-size: 13px;
   display: flex;
   align-items: center;
@@ -157,7 +157,7 @@
 .pid-form-field .dropdown-menu {
   max-height: 190px;
   overflow-y: auto;
-  background-color: #1b1b1b;
+  background-color: var(--raised-2);
 }
 
 .pid-form-field .dropdown-menu::-webkit-scrollbar {
@@ -169,13 +169,13 @@
 }
 
 .pid-form-field .dropdown-menu::-webkit-scrollbar-thumb {
-  background-color: #333333;
-  border: 3px solid #1b1b1b;
+  background-color: var(--line-2);
+  border: 3px solid var(--raised-2);
   border-radius: 10px;
 }
 
 .pid-form-field .dropdown-menu::-webkit-scrollbar-thumb:hover {
-  background-color: #49454f;
+  background-color: var(--fainter);
 }
 
 /* The command the form will send, worked out from MODE and PID */
@@ -183,7 +183,7 @@
   height: 30px;
   display: flex;
   align-items: center;
-  color: #8a8491;
+  color: var(--dim);
   font-family: monospace;
   font-size: 0.95rem;
 }
@@ -198,14 +198,14 @@
 .pid-form-hint {
   flex: 1 1 auto;
   min-width: 0;
-  color: #615c68;
+  color: var(--faint);
   font-weight: 600;
   font-size: 0.7rem;
 }
 
 .pid-form-footer .btn:disabled {
-  background-color: #1b1b1b;
-  color: #49454f;
+  background-color: var(--raised-2);
+  color: var(--fainter);
 }
 
 /* -------------------------------------------------------------- the lists */
@@ -233,20 +233,20 @@
 
 .pid-list::-webkit-scrollbar-thumb,
 .readiness-list::-webkit-scrollbar-thumb {
-  background-color: #262626;
-  border: 3px solid #121212;
+  background-color: var(--line);
+  border: 3px solid var(--page);
   border-radius: 10px;
 }
 
 .pid-list::-webkit-scrollbar-thumb:hover,
 .readiness-list::-webkit-scrollbar-thumb:hover {
-  background-color: #333333;
+  background-color: var(--line-2);
 }
 
 .pid-empty,
 .readiness-empty {
   padding: 14px 2px;
-  color: #49454f;
+  color: var(--fainter);
   font-weight: 600;
   font-size: 0.8rem;
 }
@@ -254,7 +254,7 @@
 .pid-row,
 .readiness-row {
   flex: 0 0 auto;
-  background-color: #151515;
+  background-color: var(--raised);
   border-radius: 4px;
 }
 
@@ -274,7 +274,7 @@
 }
 
 .pid-row-main:hover {
-  background-color: #1d1d1d;
+  background-color: var(--hover);
 }
 
 .pid-row-name,
@@ -282,7 +282,7 @@
   flex: 1 1 auto;
   text-transform: uppercase;
   min-width: 0;
-  color: #f3f3f2;
+  color: var(--marker);
   font-weight: 600;
   font-size: 0.9rem;
   white-space: nowrap;
@@ -293,7 +293,7 @@
 /* The request that reads this PID, e.g. "01 0C" */
 .pid-row-code {
   flex: 0 0 auto;
-  color: #615c68;
+  color: var(--faint);
   font-family: monospace;
   font-size: 0.85rem;
 }
@@ -305,26 +305,26 @@
   text-align: right;
   font-size: 11px;
   font-weight: 700;
-  color: #49454f;
+  color: var(--fainter);
 }
 
 .pid-row.supported .pid-row-tag,
 .readiness-row.ready .readiness-row-tag {
-  color: #6fcf97;
+  color: var(--good);
 }
 
 .pid-row.custom .pid-row-tag {
-  color: #3b8ed6;
+  color: var(--blue);
 }
 
 .readiness-row.not-ready .readiness-row-tag {
-  color: #f3f3f2;
+  color: var(--marker);
 }
 
 /* What the vehicle does not have is still listed, but steps back */
 .pid-row.unsupported .pid-row-name,
 .readiness-row.unsupported .readiness-row-name {
-  color: #615c68;
+  color: var(--faint);
 }
 
 /* A PID's details, shown when its row is clicked */
@@ -343,13 +343,13 @@
 
 .pid-detail-label {
   margin-bottom: 3px;
-  color: #615c68;
+  color: var(--faint);
   font-weight: 700;
   font-size: 0.7rem;
 }
 
 .pid-detail-value {
-  color: #f3f3f2;
+  color: var(--marker);
   font-family: monospace;
   font-size: 0.9rem;
 }
@@ -359,10 +359,10 @@
   text-transform: uppercase;
   height: 26px;
   padding: 0 12px;
-  background-color: #2a2a2a;
+  background-color: var(--hover-2);
   border: none;
   border-radius: 4px;
-  color: #f7f3ff;
+  color: var(--text);
   font-family: "Montserrat", sans-serif;
   font-weight: 700;
   font-size: 0.75rem;
@@ -370,7 +370,7 @@
 }
 
 .pid-row-remove:hover {
-  background-color: #1d1d1d;
+  background-color: var(--hover);
 }
 
 /* ---------------------------------------------------------------- readiness */
@@ -380,8 +380,8 @@
 }
 
 #readiness-tests .btn:disabled {
-  background-color: #1b1b1b;
-  color: #49454f;
+  background-color: var(--raised-2);
+  color: var(--fainter);
 }
 
 /* How many of the vehicle's monitors are ready, as a bar */
@@ -390,7 +390,7 @@
   flex: 0 0 auto;
   height: 4px;
   margin-bottom: 14px;
-  background-color: #1f1f1f;
+  background-color: var(--raised-3);
   border-radius: 2px;
   overflow: hidden;
 }
@@ -398,7 +398,7 @@
 .readiness-progress-fill {
   height: 100%;
   width: 0;
-  background-color: #3b8ed6;
+  background-color: var(--blue);
   border-radius: 2px;
   transition: width 0.3s ease;
 }

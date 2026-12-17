@@ -40,7 +40,7 @@
   font-size: 18px;
   font-weight: 700;
   text-transform: uppercase;
-  color: #f3f3f2;
+  color: var(--marker);
 }
 
 /* Server: start/stop buttons and the write switch */
@@ -80,7 +80,7 @@
   gap: 12px;
   height: 36px;
   padding: 0 10px 0 14px;
-  background-color: #151515;
+  background-color: var(--raised);
   border-radius: 4px;
 }
 
@@ -89,17 +89,17 @@
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background-color: #2b2b2b;
+  background-color: var(--pressed);
 }
 
 .agent-client.connected .agent-client-dot {
-  background-color: #6fcf97;
+  background-color: var(--good);
 }
 
 .agent-client-name {
   flex: 1 1 auto;
   min-width: 0;
-  color: #f3f3f2;
+  color: var(--marker);
   font-weight: 600;
   font-size: 0.95rem;
   white-space: nowrap;
@@ -109,13 +109,13 @@
 
 .agent-client-note {
   flex: 0 0 auto;
-  color: #49454f;
+  color: var(--fainter);
   font-weight: 600;
   font-size: 0.75rem;
 }
 
 .agent-client.missing .agent-client-name {
-  color: #49454f;
+  color: var(--fainter);
 }
 
 .agent-small-btn {
@@ -123,10 +123,10 @@
   text-transform: uppercase;
   height: 28px;
   padding: 0 12px;
-  background-color: #2a2a2a;
+  background-color: var(--hover-2);
   border: none;
   border-radius: 4px;
-  color: #f7f3ff;
+  color: var(--text);
   font-weight: 700;
   font-size: 0.75rem;
   cursor: pointer;
@@ -134,12 +134,12 @@
 }
 
 .agent-small-btn:hover {
-  background-color: #1d1d1d;
+  background-color: var(--hover);
 }
 
 .agent-small-btn:disabled {
-  background-color: #1b1b1b;
-  color: #49454f;
+  background-color: var(--raised-2);
+  color: var(--fainter);
   cursor: not-allowed;
 }
 
@@ -171,8 +171,8 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  background-color: #151515;
-  border: 1px solid #202020;
+  background-color: var(--raised);
+  border: 1px solid var(--line-soft);
   border-radius: 3px;
   padding: 6px;
 }
@@ -185,20 +185,20 @@
 
 .agent-setup::-webkit-scrollbar-track,
 .agent-activity::-webkit-scrollbar-track {
-  background: #0f0f0f;
+  background: var(--panel);
   border-radius: 10px;
 }
 
 .agent-setup::-webkit-scrollbar-thumb,
 .agent-activity::-webkit-scrollbar-thumb {
-  background-color: #29272c;
+  background-color: var(--scroll-thumb);
   border-radius: 10px;
-  border: 2px solid #0f0f0f;
+  border: 2px solid var(--panel);
 }
 
 .agent-empty {
   padding: 14px 10px;
-  color: #49454f;
+  color: var(--fainter);
   font-weight: 600;
   font-size: 0.8rem;
 }
@@ -210,7 +210,7 @@
 }
 
 .agent-entry:hover {
-  background-color: #1b1b1b;
+  background-color: var(--raised-2);
 }
 
 .agent-entry-summary {
@@ -224,19 +224,19 @@
 
 .agent-entry-time {
   flex: 0 0 auto;
-  color: #49454f;
+  color: var(--fainter);
 }
 
 .agent-entry-tool {
   flex: 0 0 auto;
-  color: #f7f3ff;
+  color: var(--text);
   font-weight: 700;
 }
 
 .agent-entry-args {
   flex: 1 1 auto;
   min-width: 0;
-  color: #8a8491;
+  color: var(--dim);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -249,25 +249,25 @@
   font-size: 0.7rem;
   padding: 2px 7px;
   border-radius: 3px;
-  background-color: #202020;
-  color: #8a8491;
+  background-color: var(--line-soft);
+  color: var(--dim);
 }
 
 .agent-entry.ok .agent-entry-state {
-  color: #6fcf97;
+  color: var(--good);
 }
 
 .agent-entry.failed .agent-entry-state {
-  color: #eb6b6b;
+  color: var(--bad);
 }
 
 .agent-entry-detail {
   display: none;
   margin-top: 7px;
   padding: 9px 10px;
-  background-color: #0f0f0f;
+  background-color: var(--panel);
   border-radius: 3px;
-  color: #c9c3d1;
+  color: var(--text-soft);
   font-family: monospace;
   font-size: 0.8rem;
   white-space: pre-wrap;
@@ -290,11 +290,11 @@
   width: 11px;
   height: 11px;
   border-radius: 50%;
-  border: 2px solid #0f0f0f;
-  background-color: #49454f;
+  border: 2px solid var(--panel);
+  background-color: var(--fainter);
   pointer-events: none;
 }
 
 .agent-badge.running {
-  background-color: #6fcf97;
+  background-color: var(--good);
 }

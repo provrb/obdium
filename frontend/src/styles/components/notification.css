@@ -1,14 +1,14 @@
 .notification {
   position: relative;
-  background-color: #151515;
-  color: #d4dadf;
+  background-color: var(--raised);
+  color: var(--text-cool);
   border-radius: 5px;
   /* Grow with the message (connection errors can run to a few lines) */
   min-height: 120px;
   box-sizing: border-box;
   padding-bottom: 14px;
   width: 350px;
-  border: 1px solid #242424;
+  border: 1px solid var(--line-faint);
   opacity: 1;
   transform: translateY(0);
   transition:
@@ -27,14 +27,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-bottom: 1px solid #242424;
+  border-bottom: 1px solid var(--line-faint);
 }
 
 .notification-title {
   font-size: 1rem;
   padding-top: 7px;
   padding-left: 12px;
-  color: #f7f3ff;
+  color: var(--text);
   font-weight: 500;
   display: flex;
   align-items: center;
@@ -46,7 +46,7 @@
   padding-top: 3px;
   padding-left: 12px;
   padding-right: 12px;
-  color: #f7f3ff;
+  color: var(--text);
   font-weight: 400;
   overflow-wrap: anywhere;
   /* Very long messages are cut at 6 lines; hover shows the full text */
@@ -71,7 +71,7 @@
 .notification-close svg {
   width: 12px;
   height: 12px;
-  color: #d4dadf;
+  color: var(--text-cool);
   transition: fill 0.2s;
 }
 

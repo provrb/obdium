@@ -6,8 +6,8 @@
 
 body {
   font-family: "Montserrat", sans-serif;
-  background-color: #121212;
-  color: #f0e9f9;
+  background-color: var(--page);
+  color: var(--text-body);
   /* Sidebar and main area on the first row; the status bars (freeze frame,
      demo mode) get rows of their own underneath, so when one is showing it
      pushes everything up instead of covering the bottom of the screen. */
@@ -32,13 +32,13 @@ h1 {
 
 .car-model {
   font-size: 1.5rem;
-  color: #f7f3ff;
+  color: var(--text);
   font-weight: 700;
 }
 
 .connection {
   font-size: 0.95rem;
-  color: #f7f3ff;
+  color: var(--text);
   font-weight: 500;
   display: flex;
   align-items: center;
@@ -47,7 +47,7 @@ h1 {
 
 .connection-details {
   font-size: 0.95rem;
-  color: #f7f3ff;
+  color: var(--text);
   font-weight: 500;
   display: flex;
   align-items: center;

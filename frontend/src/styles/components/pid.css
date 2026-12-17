@@ -6,11 +6,11 @@
 
 .pid-container:hover .info-row,
 .pid-container:hover .pid-details {
-  background-color: #1d1d1d;
+  background-color: var(--hover);
 }
 
 .info-row {
-  background-color: #151515;
+  background-color: var(--raised);
   height: 10px;
   padding: 19px 10px;
   display: flex;
@@ -20,14 +20,14 @@
 }
 
 .info-row:hover {
-  background-color: #1d1d1d;
+  background-color: var(--hover);
 }
 
 .info-row .name {
   font-size: 1rem;
   font-weight: 550;
   padding-left: 10px;
-  color: #f3f3f2;
+  color: var(--marker);
 }
 
 .info-row.expanded {
@@ -47,7 +47,7 @@
 .pid-details {
   height: 0;
   opacity: 0;
-  background-color: #151515;
+  background-color: var(--raised);
   margin-top: 0px;
 
   transform: translateY(-10px);
@@ -78,9 +78,9 @@
   width: 90px;
   border-radius: 3px;
   border: none;
-  border-bottom: 2px solid #494949;
+  border-bottom: 2px solid var(--rule);
   margin-top: 2px;
-  color: #f7f3ff;
+  color: var(--text);
   font-weight: 500;
   font-size: 0.85rem;
   font-family: "Montserrat", sans-serif;
@@ -90,7 +90,7 @@
   width: 100%;
   font-size: 1rem !important;
   border: none;
-  color: #f3f3f2;
+  color: var(--marker);
 }
 
 .pid-column {
@@ -105,7 +105,7 @@
   height: 22px;
   width: 90px;
   background-color: #292929;
-  color: #f7f3ff;
+  color: var(--text);
   font-weight: 700;
   font-size: 0.8em;
   border: none;
@@ -124,14 +124,14 @@
 .pid-label {
   font-weight: 600;
   font-size: 0.9rem;
-  color: #f7f3ff;
+  color: var(--text);
   text-transform: uppercase;
 }
 
 .pid-value {
   font-weight: 500;
   font-size: 0.85rem;
-  color: #f7f3ff;
+  color: var(--text);
   white-space: nowrap;
 }
 
@@ -149,16 +149,16 @@
 }
 
 .info-row-scroll::-webkit-scrollbar-track {
-  background: #0f0f0f;
+  background: var(--panel);
   border-radius: 10px;
 }
 
 .info-row-scroll::-webkit-scrollbar-thumb {
-  background-color: #29272c;
+  background-color: var(--scroll-thumb);
   border-radius: 10px;
-  border: 2px solid #0f0f0f;
+  border: 2px solid var(--panel);
 }
 
 .info-row-scroll::-webkit-scrollbar-thumb:hover {
-  background-color: #49454f;
+  background-color: var(--fainter);
 }

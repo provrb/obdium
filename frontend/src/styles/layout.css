@@ -31,7 +31,7 @@
   grid-column: 1;
   grid-row: 1;
   width: 60px;
-  background-color: #0f0f0f;
+  background-color: var(--panel);
   padding: 10px 0;
   gap: 5px;
   display: flex;
@@ -60,7 +60,7 @@
 .screen-label {
   padding-bottom: 11px;
   font-size: 1.5rem;
-  color: #f7f3ff;
+  color: var(--text);
   font-weight: 700;
   margin-left: 1px;
 }
@@ -111,7 +111,7 @@
 
 .list-header label {
   font-size: 1rem;
-  color: #f7f3ff;
+  color: var(--text);
   font-weight: 600;
   display: flex;
   align-items: center;

@@ -1,6 +1,7 @@
 // The legacy stylesheets, in the order src/main.tsx loads them, then the
 // new shell's styles on top.
 
+import "../src/styles/tokens.css";
 import "../src/styles/styles.css";
 import "../src/styles/layout.css";
 import "../src/styles/scrollbar.css";

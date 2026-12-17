@@ -4,7 +4,7 @@
 */
 
 .card {
-  background-color: #151515;
+  background-color: var(--raised);
   border-radius: 12px;
   padding: 28px 25px;
   display: flex;
@@ -15,7 +15,7 @@
 }
 
 .card:hover {
-  background-color: #1d1d1d;
+  background-color: var(--hover);
 }
 
 .card h3 {
@@ -24,7 +24,7 @@
   text-transform: uppercase;
   margin: 0;
   line-height: 1;
-  color: #d4dadf;
+  color: var(--text-cool);
 }
 
 .card .value {
@@ -32,13 +32,13 @@
   font-weight: 700;
   margin: 0;
   line-height: 1;
-  color: #f7f3ff;
+  color: var(--text);
 }
 
 .card .unit {
   font-size: 1.3rem;
   font-weight: 200;
-  color: #d4dadf;
+  color: var(--text-cool);
 }
 
 .card.dimmed * {

@@ -30,7 +30,7 @@
 
 .vin-label .label {
   font-size: 11px;
-  color: #d4dadf;
+  color: var(--text-cool);
   font-weight: 500;
   text-transform: uppercase;
 }
@@ -38,7 +38,7 @@
 .vin-label .value {
   font-size: 15px;
   font-weight: 700;
-  color: #f7f3ff;
+  color: var(--text);
   margin-bottom: -7px;
   max-width: 400px;
 }
