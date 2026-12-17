@@ -1,5 +1,6 @@
-# Checks every pull request: the interface type-checks and builds, and the
-# backend's tests and Clippy pass. Builds nothing for release (see publish.yml).
+# Checks every pull request: the interface type-checks, its unit tests pass
+# and it builds; the backend's tests (which include the check that the
+# frontend's Space schema is up to date) and Clippy pass. Builds nothing for release (see publish.yml).
 
 name: ci
 
@@ -29,6 +30,8 @@ jobs:
       - run: npm ci
       - name: Type check
         run: npm run typecheck
+      - name: Unit tests
+        run: npm test
       - name: Build
         run: npm run build
 
