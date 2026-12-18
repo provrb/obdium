@@ -9,9 +9,12 @@ import { hasDescription, lookUpCodes, scan as scanDtcs } from "../../src/state/d
 import { dashboard } from "../../src/state/readings";
 import { settings, updateSettings } from "../../src/state/settings";
 import { ui } from "../../src/state/ui";
+import { canMark } from "../space/markers";
+import { recorder, startRecording, stopRecording } from "../space/recordings";
 import { ACCENTS, library, recentSpaces, TEMPLATES } from "./library";
 import { createAndOpen, nav, openPage, openSpace, PAGES, toggleCollapsed } from "./nav";
 import { MOD } from "./NavSidebar";
+import { markNow } from "./SessionBar";
 
 type Kind = "Page" | "Space" | "Template" | "Action" | "Reading" | "Preference" | "Code";
 
@@ -110,6 +113,7 @@ function useItems(): Item[] {
   const cards = useStore(dashboard, (s) => s.cards);
   const partialVin = useStore(settings, (s) => s.values.showPartialVin);
   const collapsed = useStore(nav, (s) => s.collapsed);
+  const recording = useStore(recorder, (s) => s.active !== null);
 
   return useMemo(() => {
     const items: Item[] = [];
@@ -153,6 +157,20 @@ function useItems(): Item[] {
       aliases: ["create space", "add space"],
       run: () => void createAndOpen(),
     });
+
+    if (connected) {
+      items.push({
+        id: "action:record",
+        kind: "Action",
+        title: recording ? "Stop recording" : "Record",
+        hint: recording ? "Saves it to Recordings" : "Saves the readings on screen, to play back later",
+        aliases: ["start recording", "log data"],
+        run: () => void (recording ? stopRecording() : startRecording()),
+      });
+    }
+    if (canMark()) {
+      items.push({ id: "action:mark", kind: "Action", title: "Mark this moment", hint: "M", aliases: ["marker", "bookmark"], run: markNow });
+    }
 
     // Connecting only opens the adapter, with the choices on the Connection page.
     if (connected) {
@@ -211,7 +229,7 @@ function useItems(): Item[] {
     }
 
     return items;
-  }, [spaces, connected, cards, partialVin, collapsed]);
+  }, [spaces, connected, cards, partialVin, collapsed, recording]);
 }
 
 /** With nothing typed: recent Spaces, New Space, connecting, and the most used pages. */

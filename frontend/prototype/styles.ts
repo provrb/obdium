@@ -22,3 +22,4 @@ import "../src/styles/react-root.css";
 import "./shell/shell.css";
 import "./space/space.css";
 import "./shell/alterra.css";
+import "./shell/session.css";

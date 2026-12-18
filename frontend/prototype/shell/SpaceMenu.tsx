@@ -98,7 +98,19 @@ export function SpaceMenu({ space, onRename }: { space: SpaceEntry; onRename: ()
 }
 
 /** The name as a field while renaming. Enter or leaving saves, Escape cancels. */
-export function RenameField({ name, onDone, className }: { name: string; onDone: (name: string | null) => void; className?: string }) {
+export function RenameField({
+  name,
+  onDone,
+  className,
+  label = "Space name",
+  placeholder,
+}: {
+  name: string;
+  onDone: (name: string | null) => void;
+  className?: string;
+  label?: string;
+  placeholder?: string;
+}) {
   const [value, setValue] = useState(name);
   const done = useRef(false);
   const finish = (result: string | null) => {
@@ -112,7 +124,8 @@ export function RenameField({ name, onDone, className }: { name: string; onDone:
       autoFocus
       value={value}
       maxLength={80}
-      aria-label="Space name"
+      aria-label={label}
+      placeholder={placeholder}
       onFocus={(event) => event.currentTarget.select()}
       onChange={(event) => setValue(event.target.value)}
       onClick={(event) => event.stopPropagation()}

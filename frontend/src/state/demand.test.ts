@@ -5,7 +5,7 @@ vi.mock("./connection", () => ({ connection: { get: () => ({}), subscribe: () =>
 vi.mock("./ui", () => ({ ui: { get: () => ({}), subscribe: () => {} } }));
 const { demandFor } = await import("./demand");
 
-const nothing = { space: [], graphs: [], maker: [], lists: 0 };
+const nothing = { space: [], graphs: [], alerts: [], recording: [], maker: [], lists: 0 };
 
 describe("demand", () => {
   it("asks for everything on Live data, and only for a Space's readings on a Space", () => {
@@ -16,6 +16,11 @@ describe("demand", () => {
   });
   it("asks for a reading shared by a Space and a graph once", () => {
     expect(demandFor("space", false, [], { ...nothing, space: ["a", "b"], graphs: ["a"] }).sources).toEqual(["a", "b"]);
+  });
+  it("keeps asking for readings with an alert or in a recording, on any screen", () => {
+    const open = { ...nothing, alerts: ["coolant"], recording: ["rpm"] };
+    expect(demandFor("settings", false, [], open).sources).toEqual(["coolant", "rpm"]);
+    expect(demandFor("dashboard", true, [], open)).toEqual({ all: false, sources: ["coolant", "rpm"], skip: [], maker: [] });
   });
   it("Pause stops Live data and graphs, not a Space", () => {
     expect(demandFor("dashboard", true, [], { ...nothing, graphs: ["a"] })).toEqual({ all: false, sources: [], skip: [], maker: [] });

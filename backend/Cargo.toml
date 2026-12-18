@@ -8,7 +8,7 @@ serialport = "4.7.1"
 # Bluetooth LE adapters
 btleplug = "0.13"
 futures-util = "0.3"
-uuid = "1"
+uuid = { version = "1", features = ["v4"] }
 # Built in, not found on the computer: macOS has no liblzma to find.
 xz2 = { version = ">=0.1.7", features = ["static"] }
 sqlite = { version = "0.37.0", features = ["bundled"] }

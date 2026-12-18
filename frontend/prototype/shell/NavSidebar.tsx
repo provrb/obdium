@@ -4,10 +4,13 @@
 
 import {
   Activity,
+  Bell,
   Bot,
   Car,
+  CarFront,
   ChevronDown,
   ClipboardCheck,
+  Disc,
   FlaskConical,
   Factory,
   Gauge,
@@ -27,13 +30,17 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, 
 import { scrollFade } from "../../src/lib/scrollFade";
 import { useStore } from "../../src/lib/store";
 import { agent } from "../../src/state/agent";
-import { connection, portLabel, vehicle, type VehicleDetails } from "../../src/state/connection";
+import { connection, portLabel, vehicle } from "../../src/state/connection";
 import { dtcs } from "../../src/state/dtcs";
 import { settings } from "../../src/state/settings";
 import { ui, type ScreenId } from "../../src/state/ui";
 import { renameSpace } from "../space/document";
+import { alerts } from "../space/alerts";
+import { player } from "../space/recordings";
+import { cars, carName, carTitle, vinText } from "./cars";
 import { library, recentSpaces, spaceById, togglePin, type SpaceEntry } from "./library";
 import { pinnedInOrder, recentInOrder, useRowDrag } from "./reorder";
+import { recordedOn, recordingTitle } from "./RecordingsPage";
 import { RenameField, SpaceMenu } from "./SpaceMenu";
 import {
   MAX_WIDTH,
@@ -53,11 +60,14 @@ const ICONS: Partial<Record<ScreenId, LucideIcon>> = {
   library: LayoutGrid,
   dashboard: Gauge,
   graphs: Activity,
+  recordings: Disc,
+  alerts: Bell,
   "view-dtcs": TriangleAlert,
   "readiness-tests": ClipboardCheck,
   "monitor-tests": FlaskConical,
   "maker-readings": Factory,
   vin: Car,
+  cars: CarFront,
   edit: Rows3,
   terminal: SquareTerminal,
   agent: Bot,
@@ -85,34 +95,22 @@ function useLink(): { kind: LinkKind; text: string; detail: string } {
   const demo = useStore(connection, (s) => s.demo);
   const quiet = useStore(connection, (s) => s.vehicleQuiet);
   const port = portLabel(useStore(connection, (s) => s.serialPort));
+  const playing = useStore(player, (s) => s.open !== null);
+  if (playing) return { kind: "demo", text: "Playing a recording", detail: "Playing a recording, not connected" };
   if (!connected) return { kind: "none", text: "Not connected", detail: "No adapter connected" };
   if (demo) return { kind: "demo", text: "Demo mode", detail: "Demo mode: recorded example data, not a vehicle" };
   if (quiet) return { kind: "adapter", text: "Adapter only", detail: `Adapter connected on ${port}, vehicle not answering` };
   return { kind: "vehicle", text: `Connected · ${port}`, detail: `Adapter and vehicle connected on ${port}` };
 }
 
-const titleCase = (text: string) => text.toLowerCase().replace(/\b\p{L}/gu, (c) => c.toUpperCase());
-
-export function carName(details: VehicleDetails | null) {
-  // The backend sends "??" for what it can't tell from the VIN.
-  const model = details?.model === "??" ? "" : details?.model;
-  if (!details || !details.make || details.make === "??") return "Unknown vehicle";
-  return [details.year, titleCase(details.make), model].filter(Boolean).join(" ");
-}
-
-/** Follows the "Show partial VIN" preference: the serial part is hidden. */
-export function vinText(vin: string | undefined, partial: boolean) {
-  if (!vin) return "VIN not read";
-  const upper = vin.toUpperCase();
-  return "VIN " + (partial ? upper.slice(0, 6) + "•".repeat(Math.max(0, upper.length - 6)) : upper);
-}
-
 function VehicleIdentity({ collapsed }: { collapsed: boolean }) {
   const link = useLink();
   const details = useStore(vehicle, (s) => s.details);
   const partial = useStore(settings, (s) => s.values.showPartialVin);
-  const name = carName(details);
-  const vin = vinText(details?.vin, partial);
+  const own = useStore(cars, (s) => s.list.find((car) => car.id === s.current));
+  const playing = useStore(player, (s) => s.open);
+  const name = playing ? recordingTitle(playing) : own ? carTitle(own) : carName(details);
+  const vin = playing ? recordedOn(playing) : vinText(details?.vin, partial);
   const onConnect = useStore(ui, (s) => s.screen === "connect-settings");
 
   if (collapsed) {
@@ -154,6 +152,8 @@ function Badge({ screen, rail = false }: { screen: ScreenId; rail?: boolean }) {
   const codes = useStore(dtcs, (s) => s.codes.length);
   const agentRunning = useStore(agent, (s) => s.running);
   const spaces = useStore(library, (s) => s.spaces.length);
+  const over = useStore(alerts, (s) => s.over.size);
+  if (screen === "alerts" && over > 0) return rail ? <i className="nv-running warn" /> : <span className="nv-count">{over}</span>;
   if (screen === "view-dtcs" && codes > 0) return rail ? <i className="nv-running warn" /> : <span className="nv-count">{codes}</span>;
   if (screen === "library") return rail ? null : <span className="nv-count">{spaces}</span>;
   if (screen === "agent" && agentRunning) return <i className="nv-running" title="Server running" />;
@@ -335,7 +335,7 @@ function ResizeHandle() {
 function Rail() {
   const screen = useStore(ui, (s) => s.screen);
   const hideAi = useStore(settings, (s) => s.values.hideAi);
-  const items = (["library", "dashboard", "graphs", "view-dtcs", "readiness-tests", "monitor-tests", "vin", "maker-readings", "edit", "terminal", "agent", "settings"] as ScreenId[]).filter(
+  const items = (["library", "dashboard", "graphs", "recordings", "alerts", "view-dtcs", "readiness-tests", "monitor-tests", "vin", "cars", "maker-readings", "edit", "terminal", "agent", "settings"] as ScreenId[]).filter(
     (id) => id !== "agent" || !hideAi,
   );
   return (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { graphSpan } from "./graph";
+import { graphSpan, perSecond } from "./graph";
 
 describe("graph time axis", () => {
   it("fills longer windows with available history and caps shorter ones", () => {
@@ -20,5 +20,20 @@ describe("graph time axis", () => {
   it("keeps a finite scale while waiting for samples", () => {
     expect(graphSpan(100, 60000, [[]])).toBe(1000);
     expect(graphSpan(100, 60000, [[{ t: 100, v: 0 }]])).toBe(1000);
+  });
+});
+
+describe("perSecond", () => {
+  const read = (samples: [number, number | null][], end: number, window = 60) => perSecond(samples.map(([t, v]) => ({ t, v })), end, window).map((point) => point.v);
+
+  it("has a value for each second, from the first on", () => {
+    expect(read([[1100, 5], [2100, 6], [2600, 7]], 3)).toEqual([5, 7, 7]);
+  });
+  it("leaves a gap where nothing was read", () => {
+    expect(read([[0, 5], [1000, null], [8000, 6]], 8)).toEqual([5, null, null, null, null, null, null, null, 6]);
+    expect(read([[0, 5]], 5)).toEqual([5, 5, 5, 5, null, null]);
+  });
+  it("shows only the window", () => {
+    expect(read([[0, 1], [1000, 2], [2000, 3]], 2, 1)).toEqual([2, 3]);
   });
 });

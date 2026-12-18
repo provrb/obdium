@@ -24,6 +24,7 @@ import { Picker, type PickerResult } from "./Picker";
 import * as api from "../../src/spaces/api";
 import { onScreen } from "../../src/state/demand";
 import { templateWidgets } from "./templates";
+import { player } from "./recordings";
 import { sourceInfo } from "./sources";
 import { unsupported } from "./telemetry";
 import { demandOf, KIND_NAMES, WidgetBody, widgetTitle } from "./Widgets";
@@ -42,8 +43,10 @@ interface History {
 function useLinkNote() {
   const link = useStore(connection, (s) => `${s.connected}|${s.vehicleQuiet}|${s.demo}`);
   const [connected, quiet, demo] = link.split("|").map((v) => v === "true");
+  const playing = useStore(player, (s) => s.open !== null);
+  // The bar along the bottom says these.
+  if (playing || demo) return null;
   if (!connected) return { tone: "quiet", text: "Not connected · connect to your car to see readings" };
-  if (demo) return { tone: "quiet", text: "Demo mode · example data, not your car" };
   if (quiet) return { tone: "warn", text: "Adapter connected · the car is not answering" };
   return null;
 }
@@ -734,6 +737,7 @@ function Canvas({
           >
             <WidgetBody
               widget={widget}
+              still={editing}
               onWindow={!editing && !onQuiet ? undefined : (seconds) => (editing ? onChange(widgets.map((w) => (w.id === widget.id ? { ...w, window: seconds } : w))) : quietChange(widget.id, { window: seconds }))}
               onText={!onQuiet ? undefined : (text) => quietChange(widget.id, { text: text.slice(0, 20000) })}
             />

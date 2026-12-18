@@ -214,24 +214,24 @@ export function Settings({ about }: { about?: ReactNode }) {
               ))}
             </SettingsGroup>
 
-            <SettingsGroup title="Recording">
+            <SettingsGroup title="Raw replies">
               <ToggleRow
                 id="record-responses"
-                label="Record responses"
-                hint={canRecord ? "Saves every reply from your car to a file." : "Connect to your car first."}
+                label="Save raw replies"
+                hint={canRecord ? "Saves what the adapter sends back, word for word. To record a drive, use Recordings." : "Connect to your car first."}
                 checked={recording}
                 disabled={!canRecord}
                 onChange={(checked) => setRecordReplay("record-responses", checked)}
               />
               <ToggleRow
                 id="replay-responses"
-                label="Replay saved responses"
-                hint={canRecord ? "Replays your recording instead of reading your car." : "Connect to your car first."}
+                label="Replay raw replies"
+                hint={canRecord ? "Answers from the saved file instead of reading your car." : "Connect to your car first."}
                 checked={replaying}
                 disabled={!canRecord}
                 onChange={(checked) => setRecordReplay("replay-responses", checked)}
               />
-              <SettingsRow label="Recording file" words="save location folder path" hint={<span id="log-file-path">{logFilePath || "recording.json, in OBDium's app folder"}</span>}>
+              <SettingsRow label="Raw reply file" words="save location folder path" hint={<span id="log-file-path">{logFilePath || "recording.json, in OBDium's app folder"}</span>}>
                 <button type="button" className="agent-small-btn" id="log-file-button" onClick={chooseLogFile}>
                   Choose file
                 </button>
@@ -284,7 +284,7 @@ export function Settings({ about }: { about?: ReactNode }) {
               <ToggleRow
                 id="del-logs"
                 label="Delete logs on exit"
-                hint="Deletes your recording and saved codes when OBDium closes."
+                hint="Deletes the raw reply file and saved codes when OBDium closes. Recordings stay."
                 checked={values.deleteLogsOnExit}
                 onChange={(deleteLogsOnExit) => updateSettings({ deleteLogsOnExit })}
               />

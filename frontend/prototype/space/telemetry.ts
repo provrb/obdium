@@ -3,12 +3,16 @@
 // - a missing value is a gap (null), never 0;
 // - every source has a state that says why it has no value;
 // - subscribers hear about changes at most once per animation frame.
+//
+// Everything is read as of one moment, `now()`. Normally that is the present.
+// Looking back over the last ten minutes, or playing a recording, moves it,
+// and every widget and graph follows.
 
 import { useSyncExternalStore } from "react";
 import { createStore } from "../../src/lib/store";
 import { connection } from "../../src/state/connection";
 import { listen } from "../../src/tauri";
-import { sourceForLegacy, sourceInfo, type SourceInfo } from "./sources";
+import { setRecordedSources, sourceForLegacy, sourceInfo, type SourceInfo } from "./sources";
 import { written } from "./units";
 
 export interface Sample {
@@ -16,7 +20,12 @@ export interface Sample {
   t: number;
   /** Null: the vehicle answered NO DATA, or the link dropped. A gap. */
   v: number | null;
+  /** Only in a recording made while the unit was changed in Preferences. */
+  u?: string;
 }
+
+/** How far back the app remembers while it reads. */
+export const HISTORY_MS = 600_000;
 
 /** Ten minutes at the fastest rate a reading is asked for (4 a second). */
 const CAPACITY = 2400;
@@ -26,6 +35,8 @@ interface Series {
   /** The unit as the backend last sent it (it applies unit preferences). */
   unit: string | null;
   version: number;
+  /** A recording whose unit changed partway: samples carry their own. */
+  mixed?: boolean;
 }
 
 const series = new Map<string, Series>();
@@ -33,6 +44,14 @@ const listeners = new Set<() => void>();
 let frame = 0;
 /** Bumped by the clock, so ages ("4 s old") and graph windows move. */
 let clock = 0;
+
+/** The moment being looked at: null is the present. */
+export const view = createStore({ at: null as number | null });
+/** How long the open recording is. Null: not playing one. */
+let recorded: number | null = null;
+
+export const now = () => view.get().at ?? performance.now();
+export const isRecorded = () => recorded !== null;
 
 function seriesFor(id: string): Series {
   let entry = series.get(id);
@@ -70,11 +89,16 @@ listen<{ mode: string; pid: string; supported: boolean }[] | null>("update-pids"
 });
 
 listen<{ name: string; value: number; unit: string }>("update-card", (payload) => {
+  if (recorded !== null || !connection.get().connected) return;
   const source = sourceForLegacy(payload.name ?? "");
-  if (!source || !connection.get().connected || (source.requires === "vehicle" && connection.get().vehicleQuiet)) return;
+  if ((!source || source.requires === "vehicle") && connection.get().vehicleQuiet) return;
   const noData = !Number.isFinite(payload.value) || (payload.unit ?? "").trim().toUpperCase() === "NO DATA";
-  push(source.id, noData ? null : payload.value, noData ? undefined : written(payload.unit ?? ""));
+  push(seriesKey(payload.name ?? ""), noData ? null : payload.value, noData ? undefined : written(payload.unit ?? ""));
 });
+
+/** Where a reading's history is kept. Your own PIDs have no source, but the
+ *  Graphs screen can still draw them. */
+export const seriesKey = (name: string) => sourceForLegacy(name)?.id ?? `name:${name.trim().toUpperCase()}`;
 
 // When the link drops, every series gets a gap, so no line is drawn across
 // the time the app wasn't reading.
@@ -84,12 +108,14 @@ connection.subscribe(() => {
   const { connected, vehicleQuiet } = connection.get();
   if (!wasConnected && connected) {
     series.clear();
+    recorded = null;
+    if (view.get().at !== null) view.set({ at: null });
     unsupported.set({ ids: new Set() });
     running = null;
   }
-  if (wasConnected && (!connected || vehicleQuiet !== wasQuiet)) {
+  if (recorded === null && wasConnected && (!connected || vehicleQuiet !== wasQuiet)) {
     for (const id of series.keys()) {
-      if (!connected || sourceInfo(id)?.requires === "vehicle") push(id, null);
+      if (!connected || sourceInfo(id)?.requires !== "adapter") push(id, null);
     }
   }
   wasQuiet = vehicleQuiet;
@@ -98,8 +124,70 @@ connection.subscribe(() => {
   notifySoon();
 });
 
+/** The oldest moment there is something from. Null: nothing was read yet. */
+export function historyStart(): number | null {
+  if (recorded !== null) return 0;
+  let first = Infinity;
+  for (const { samples } of series.values()) if (samples.length) first = Math.min(first, samples[0].t);
+  return isFinite(first) ? Math.max(first, performance.now() - HISTORY_MS) : null;
+}
+
+/** The newest moment: the end of the recording, or the present. */
+export const historyEnd = () => recorded ?? performance.now();
+
+/** Looks at an earlier moment. Null, or close to the present, is live again. */
+export function lookAt(t: number | null) {
+  const start = historyStart();
+  let at = t;
+  if (recorded !== null) at = Math.min(recorded, Math.max(0, t ?? 0));
+  else if (at === null || start === null || at > performance.now() - 750) at = null;
+  else at = Math.max(start, at);
+  if (at === view.get().at) return;
+  running = null;
+  view.set({ at });
+  clock++;
+  notifySoon();
+}
+
+export interface RecordedSeries {
+  id: string;
+  name: string;
+  samples: Sample[];
+  unit: string;
+  mixed: boolean;
+  /** Words for values, for readings like the selected gear. */
+  states?: Record<string, string>;
+}
+
+/** Puts a recording in place of what was read live, at its first moment. */
+export function openRecorded(all: RecordedSeries[], length: number) {
+  series.clear();
+  unsupported.set({ ids: new Set() });
+  // Maker readings of a car that isn't this one still need a name.
+  setRecordedSources(all);
+  for (const { id, samples, unit, mixed } of all) series.set(id, { samples, unit, mixed, version: 1 });
+  recorded = length;
+  running = null;
+  view.set({ at: 0 });
+  clock++;
+  notifySoon();
+}
+
+export function closeRecorded() {
+  if (recorded === null) return;
+  recorded = null;
+  series.clear();
+  running = null;
+  view.set({ at: null });
+  clock++;
+  notifySoon();
+}
+
 setInterval(() => {
   clock++;
+  // What is looked at stays put until it's more than ten minutes ago.
+  const { at } = view.get();
+  if (at !== null && recorded === null) lookAt(at);
   listeners.forEach((listener) => listener());
 }, 500);
 
@@ -108,8 +196,44 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-export const samplesOf = (id: string): readonly Sample[] => series.get(id)?.samples ?? [];
-export const unitOf = (id: string) => series.get(id)?.unit ?? sourceInfo(id)?.unit ?? "";
+/** How many samples there are up to `t`. They are in order. */
+function upTo(samples: readonly Sample[], t: number) {
+  let low = 0;
+  let high = samples.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (samples[middle].t <= t) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+const cut = new WeakMap<Series, { count: number; version: number; samples: readonly Sample[] }>();
+
+/** A reading's history up to the moment being looked at, oldest first. */
+export function samplesOf(id: string): readonly Sample[] {
+  const entry = series.get(id);
+  if (!entry) return [];
+  const { at } = view.get();
+  if (at === null) return entry.samples;
+  const count = upTo(entry.samples, at);
+  const last = cut.get(entry);
+  if (last?.count === count && last.version === entry.version) return last.samples;
+  let samples: readonly Sample[] = entry.samples.slice(0, count);
+  if (entry.mixed && count) {
+    // One line can't be in two units: only since the last change.
+    const unit = samples.findLast((s) => s.v !== null)?.u;
+    const change = samples.findLastIndex((s) => s.v !== null && s.u !== unit);
+    samples = samples.slice(change + 1);
+  }
+  cut.set(entry, { count, version: entry.version, samples });
+  return samples;
+}
+
+export function unitOf(id: string): string {
+  const entry = series.get(id);
+  return (entry?.mixed && samplesOf(id).findLast((s) => s.v !== null)?.u) || entry?.unit || sourceInfo(id)?.unit || "";
+}
 
 /** Re-renders when any of these sources changes, or the clock ticks. */
 export function useTelemetry(ids: readonly string[]) {
@@ -124,13 +248,29 @@ export type SourceState =
   | { kind: "stale"; age: number }
   | { kind: "waiting" }
   | { kind: "no-data" }
+  /** Looking back at a time nobody asked the car for it. */
+  | { kind: "not-read" }
   | { kind: "unsupported"; why: string }
   | { kind: "needs-vehicle" }
   | { kind: "disconnected" };
 
+function pastStateOf(id: string, source: SourceInfo): SourceState {
+  if (source.provenance === "derived") return stateOf("obd.01.0C");
+  if (source.kind === "status") return { kind: "live" };
+  if (recorded !== null && !series.has(id)) return { kind: "unsupported", why: "It isn't in this recording" };
+  const samples = samplesOf(id);
+  const last = samples[samples.length - 1];
+  if (!last) return { kind: "not-read" };
+  const age = now() - last.t;
+  if (age > Math.max(15_000, source.interval * 4)) return { kind: "not-read" };
+  if (last.v === null) return { kind: "no-data" };
+  return age > Math.max(3000, source.interval * 2.5) ? { kind: "stale", age } : { kind: "live" };
+}
+
 export function stateOf(id: string): SourceState {
   const source = sourceInfo(id);
   const link = connection.get();
+  if (source && view.get().at !== null) return pastStateOf(id, source);
   if (!source) return { kind: "unsupported", why: id.startsWith("mfr.") ? "This car has no such maker reading" : "Unknown reading" };
   if (link.connected && unsupported.get().ids.has(id)) return { kind: "unsupported", why: "This vehicle doesn't report it" };
   if (!link.connected) return { kind: "disconnected" };
@@ -175,6 +315,8 @@ export function describeState(state: SourceState): { label: string; tone: "good"
       return { label: "Waiting", tone: "quiet" };
     case "no-data":
       return { label: "No data", tone: "quiet" };
+    case "not-read":
+      return { label: "Not read", tone: "quiet" };
     case "unsupported":
       return { label: "Not supported", tone: "quiet" };
     case "needs-vehicle":
@@ -191,8 +333,10 @@ export function explainState(state: SourceState): { title: string; detail: strin
       return { title: "Waiting", detail: "Requested, no reply yet." };
     case "no-data":
       return { title: "No data", detail: "No valid reading was returned." };
+    case "not-read":
+      return { title: "Not read", detail: "OBDium wasn't reading this at that time." };
     case "unsupported":
-      return { title: "Not supported", detail: state.why + "." };
+      return { title: recorded !== null ? "Not recorded" : "Not supported", detail: state.why + "." };
     case "needs-vehicle":
       return { title: "Needs the vehicle", detail: "The adapter is connected but the car isn't answering. Is the ignition on?" };
     case "disconnected":
@@ -219,6 +363,7 @@ export function engineRunning(): boolean | null {
 
 export function connectionText(): string {
   const link = connection.get();
+  if (recorded !== null) return "Playing a recording";
   if (!link.connected) return "Not connected";
   if (link.demo) return "Demo mode";
   return link.vehicleQuiet ? "Adapter only" : "Connected";

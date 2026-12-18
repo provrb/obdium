@@ -3,6 +3,7 @@ pub mod events;
 pub mod maker;
 pub mod mcp;
 pub mod mcp_clients;
+pub mod recordings;
 pub mod spaces;
 
 use obdium::OBD;

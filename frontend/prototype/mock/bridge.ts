@@ -18,6 +18,7 @@ import {
   VIN_DECODED,
 } from "./data";
 import { sourceForLegacy } from "../space/sources";
+import { createMockRecordings } from "./recordings";
 import { createMockSpaces } from "./spaces";
 
 /** How the prototype starts: picked in the viewer (prototype/index.html). */
@@ -25,7 +26,10 @@ export type LinkState = "not-connected" | "adapter-only" | "connected" | "demo";
 
 const listeners = new Map<string, Set<(payload: unknown) => void>>();
 
+const recordings = createMockRecordings();
+
 function send(event: string, payload: unknown, delay = 0) {
+  if (event === "update-card") recordings.card(payload as Parameters<typeof recordings.card>[0]);
   setTimeout(() => listeners.get(event)?.forEach((handler) => handler(payload)), delay);
 }
 
@@ -112,6 +116,8 @@ const handlers: Record<string, (payload: unknown) => void> = {
   },
   "disconnect-elm": () => {
     link = "not-connected";
+    const recording = recordings.finish();
+    if (recording) send("recording-ended", { recording, why: "disconnected" }, 50);
     stopReadings();
     startAdapterVoltage();
     send("connection-status", connectionStatus("Disconnected (prototype)"));
@@ -210,6 +216,8 @@ export function createMockBridge(start: LinkState, spaceCount: number): Bridge {
         const query = String(args?.query ?? "").toUpperCase();
         return DTCS.filter((code) => code.name.startsWith(query) || code.description.toUpperCase().includes(query)) as T;
       }
+      const recorded = await recordings.invoke(command, args, link === "demo");
+      if (recorded) return recorded.value as T;
       return spaces<T>(command, args);
     },
   };

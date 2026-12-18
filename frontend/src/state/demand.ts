@@ -12,6 +12,10 @@ export const onScreen = createStore({
   space: [] as string[],
   /** The readings on open graphs. They keep their history on other screens. */
   graphs: [] as string[],
+  /** Readings with an alert, asked for whatever is open. */
+  alerts: [] as string[],
+  /** Readings the recording being made is keeping. */
+  recording: [] as string[],
   /** Maker readings the user put on Live data (maker.ts). */
   maker: [] as string[],
   /** Lists over a screen that show every reading's value (Add widget). */
@@ -29,12 +33,12 @@ export function demandFor(
   screen: ScreenId,
   paused: boolean,
   cards: Pick<Card, "source" | "dimmed">[],
-  { space, graphs, lists, maker }: ReturnType<typeof onScreen.get>,
+  { space, graphs, alerts, recording, lists, maker }: ReturnType<typeof onScreen.get>,
 ): Demand {
   // The Connection page counts as Live data, so the first readings are there
   // by the time you open it.
   const listed = !paused && ["dashboard", "graphs", "connect-settings"].includes(screen);
-  const sources = new Set([...(screen === "space" ? space : []), ...(paused ? [] : graphs)]);
+  const sources = new Set([...(screen === "space" ? space : []), ...(paused ? [] : graphs), ...alerts, ...recording]);
 
   // One request can fill several cards. It is only skipped when all of them
   // are stopped, and only where the cards are what is on screen.

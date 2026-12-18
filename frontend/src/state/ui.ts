@@ -19,7 +19,10 @@ export type ScreenId =
   // Not screens of the 1:1 port: the Spaces prototype's pages.
   | "space"
   | "library"
-  | "trash";
+  | "trash"
+  | "recordings"
+  | "alerts"
+  | "cars";
 
 /** Screens the header can search, and what the box says on each. */
 export const SEARCH_PLACEHOLDERS: Partial<Record<ScreenId, string>> = {
@@ -35,6 +38,9 @@ export const SEARCH_PLACEHOLDERS: Partial<Record<ScreenId, string>> = {
   // The Spaces prototype's library.
   library: "Search Spaces",
   trash: "Search trash",
+  recordings: "Search recordings",
+  alerts: "Search alerts",
+  cars: "Search cars",
   settings: "Search preferences",
 };
 

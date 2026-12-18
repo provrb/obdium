@@ -1,4 +1,6 @@
 import { AddReading } from "../../prototype/space/AddReading";
+import { sourceInfo } from "../../prototype/space/sources";
+import { isRecorded, latest, seriesKey, unitOf, view } from "../../prototype/space/telemetry";
 import { memo, useEffect, useState, type CSSProperties } from "react";
 import { scrollFade } from "../lib/scrollFade";
 import { NotConnected } from "../components/NotConnected";
@@ -10,8 +12,19 @@ import { Screen } from "./Screen";
 
 const quietButton = { backgroundColor: "#1f1f1f", width: 105, marginTop: -5 };
 
+/** A card as it was at the moment being looked at. */
+function pastCard(card: Card): Card {
+  const key = seriesKey(card.name);
+  const value = latest(key);
+  if (value === null) return { ...card, value: 0, unit: "NO DATA", text: undefined };
+  return { ...card, value, unit: card.unit.toLowerCase() === "no data" ? unitOf(key) : card.unit, text: sourceInfo(key)?.states?.[value] };
+}
+
 export function Dashboard() {
-  const cards = useStore(dashboard, (s) => s.cards);
+  const live = useStore(dashboard, (s) => s.cards);
+  const at = useStore(view, (s) => s.at);
+  // A recording fills the cards itself.
+  const cards = at === null || isRecorded() ? live : live.map(pastCard);
   const paused = useStore(dashboard, (s) => s.paused);
   const connected = useStore(connection, (s) => s.connected);
   const query = useSearchQuery("dashboard");
@@ -38,7 +51,7 @@ export function Dashboard() {
         </div>
       </div>
 
-      {!connected && cards.length === 0 && <NotConnected>Connect to your car to see its live readings.</NotConnected>}
+      {!connected && at === null && cards.length === 0 && <NotConnected>Connect to your car to see its live readings.</NotConnected>}
       <div className="grid fades" id="dashboard-cards" ref={scrollFade} style={{ display: "grid" }}>
         {reported.map((card) => (
           <ReadingCard key={card.name} card={card} hidden={!isMatch(card)} />

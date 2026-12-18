@@ -18,15 +18,18 @@ import { Readiness } from "../../src/screens/Readiness";
 import { Settings } from "../../src/screens/Settings";
 import { Terminal } from "../../src/screens/Terminal";
 import { Vin } from "../../src/screens/Vin";
-import { connection } from "../../src/state/connection";
 import { SEARCH_PLACEHOLDERS, ui } from "../../src/state/ui";
 import "./agentSpaces";
 import { About } from "./About";
+import { AlertsPage } from "./AlertsPage";
+import { CarsPage } from "./CarsPage";
 import "../space/makerSources";
 import { library } from "./library";
 import { NavSidebar } from "./NavSidebar";
 import { LibraryPage, SpacePage } from "./Pages";
 import { Palette } from "./Palette";
+import { RecordingsPage } from "./RecordingsPage";
+import { SessionBar } from "./SessionBar";
 import { TitleBar } from "./TitleBar";
 import { TrashPage } from "./TrashPage";
 
@@ -46,14 +49,8 @@ function SearchSlot() {
 }
 
 export function PrototypeApp() {
-  const demo = useStore(connection, (s) => s.demo);
-
   return (
     <>
-      <div className="demo-status" id="demo-status" style={{ display: demo ? "flex" : "none" }}>
-        <label>DEMO MODE ACTIVE | READING FAKE DATA</label>
-      </div>
-
       <TitleBar />
 
       <NavSidebar />
@@ -74,9 +71,13 @@ export function PrototypeApp() {
         <Settings about={<About />} />
         <LibraryPage />
         <TrashPage />
+        <RecordingsPage />
+        <AlertsPage />
+        <CarsPage />
         <SpacePage />
       </div>
 
+      <SessionBar />
       <Palette />
       <Notifications />
     </>

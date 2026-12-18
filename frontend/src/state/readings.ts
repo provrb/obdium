@@ -45,10 +45,7 @@ let lastLink = "";
 connection.subscribe(() => {
   const { connected, vehicleQuiet, demo } = connection.get();
   const link = [connected, vehicleQuiet, demo].join("/");
-  if (lastLink && link !== lastLink) {
-    dashboard.set({ cards: [], paused: false });
-    graphReadings.set({ readings: new Map() });
-  }
+  if (lastLink && link !== lastLink) resetReadings();
   lastLink = link;
 });
 
@@ -62,7 +59,10 @@ interface CardPayload {
 
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-listen<CardPayload>("update-card", (payload) => {
+listen<CardPayload>("update-card", showReading);
+
+/** Puts a reading on Live data and in the Graphs list. */
+export function showReading(payload: CardPayload) {
   if (dashboard.get().paused) return;
 
   const { cards } = dashboard.get();
@@ -77,7 +77,12 @@ listen<CardPayload>("update-card", (payload) => {
   }
 
   updateGraphReading(payload);
-});
+}
+
+export function resetReadings() {
+  dashboard.set({ cards: [], paused: false });
+  graphReadings.set({ readings: new Map() });
+}
 
 // A reading joins the Graphs list the first time real data arrives for it,
 // so everything listed can be graphed.

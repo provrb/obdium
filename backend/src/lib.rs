@@ -11,6 +11,7 @@ pub mod mid;
 pub mod obd;
 mod pid;
 pub mod polling;
+pub mod recordings;
 mod replay;
 mod response;
 pub mod scalar;

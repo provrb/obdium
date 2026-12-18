@@ -1,0 +1,342 @@
+/* The bar along the bottom (SessionBar.tsx), and the Recordings, Alerts and
+   My cars pages. The pages are the lists every screen uses (.sp-rows). */
+
+.sb {
+  grid-column: 1 / -1;
+  grid-row: 4;
+  /* Over the page, under pickers and dialogs: its tip and marker list open
+     upwards. */
+  position: relative;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 12px 0 16px;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  font: 13px/1.35 var(--ui);
+  font-feature-settings: "cv11", "ss01";
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.sb .btn {
+  flex: none;
+  font-family: var(--ui);
+  text-transform: none;
+}
+.sb .btn.icon {
+  margin-left: -4px;
+}
+.sb :focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.sb-lead {
+  width: 208px;
+  flex: none;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.sb-lead b,
+.sb-lead span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sb-lead b {
+  font-weight: 600;
+}
+.sb-lead span {
+  color: var(--quiet);
+  font-size: 12px;
+}
+.sb-space {
+  flex: 1;
+}
+
+.sb-time {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 12px;
+}
+.sb-end {
+  flex: none;
+  color: var(--faint);
+  font-size: 11.5px;
+}
+/* The end of the line, and the way back to it. */
+.sb .btn.sb-now {
+  padding: 0 10px;
+}
+.sb .btn.sb-now:disabled {
+  background: none;
+  border-color: transparent !important;
+  color: var(--faint);
+  opacity: 1;
+  cursor: default;
+}
+/* Taller than the line it shows, to be easy to hit. */
+.sb-track {
+  position: relative;
+  flex: 1;
+  height: 28px;
+  cursor: pointer;
+  touch-action: none;
+}
+.sb-line {
+  position: absolute;
+  top: 12px;
+  left: 0;
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+}
+.sb-line.has {
+  background: #5d5864;
+}
+.sb-tick {
+  position: absolute;
+  top: 7px;
+  width: 2px;
+  height: 14px;
+  margin-left: -1px;
+  background: var(--warn);
+}
+.sb-thumb {
+  position: absolute;
+  top: 8px;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  border-radius: 50%;
+  background: var(--marker);
+}
+.sb-tip {
+  position: absolute;
+  bottom: 100%;
+  transform: translateX(-50%);
+  max-width: 320px;
+  padding: 3px 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: var(--raised);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-in);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.sb-dot,
+.sb-recording svg {
+  color: var(--bad);
+}
+.sb-recording span {
+  color: var(--quiet);
+}
+.sb .select.sb-speed {
+  flex: none;
+  width: 68px;
+}
+
+.sb-menu {
+  position: relative;
+  flex: none;
+}
+.sb-pop {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  width: 320px;
+  max-height: 300px;
+  padding: 4px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #2e2c31 transparent;
+  background: var(--raised);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-pop);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+}
+.sb-marker {
+  display: flex;
+  align-items: center;
+  border-radius: var(--r);
+}
+.sb-marker:hover {
+  background: var(--hover);
+}
+.sb-marker button {
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sb-go {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 10px;
+  padding: 7px 8px;
+}
+.sb-go b {
+  flex: none;
+  font-weight: 500;
+}
+.sb-go span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--quiet);
+}
+.sb-small {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--faint) !important;
+}
+.sb-small:hover {
+  color: var(--text) !important;
+}
+.sb-note .ws-field {
+  width: 100%;
+}
+
+/* A graph can be dragged back in time. */
+.wd-plot.drags {
+  cursor: grab;
+  touch-action: none;
+}
+.wd-plot.drags:active {
+  cursor: grabbing;
+}
+.wd-mark line {
+  stroke: var(--warn);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.wd-mark rect {
+  fill: transparent;
+}
+
+/* Past the limit of an alert. */
+.past .wd-number,
+.wd-row b.past,
+.sp-row-meta.al-over {
+  color: var(--bad);
+}
+.past .wd-gauge-number {
+  fill: var(--bad);
+}
+
+/* ------------------------------------------------------------- the pages */
+
+/* Two lines in a row of a list: what it is, then the details. */
+.sb-two {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.sb-two small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--faint);
+  font: 12px/16px var(--ui);
+}
+.sp-trash-row:has(.sb-two) {
+  height: 52px !important;
+}
+.sp-trash-row:has(.sp-rename) .sp-row-name {
+  max-width: 320px;
+}
+.sp-trash-row:has(.sp-rename) {
+  height: 52px !important;
+}
+.sb-opens {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--quiet);
+  font-size: 12.5px;
+}
+.sb-opens .select {
+  width: 170px;
+}
+.al-off .sb-two b {
+  color: var(--faint);
+}
+.sp-row .switch {
+  margin: 0;
+}
+
+.pk.al-editor {
+  width: min(720px, 92vw);
+  height: min(520px, calc(100vh - 120px));
+}
+.pk-source.chosen {
+  background: var(--hover) !important;
+}
+.pk-source.chosen .pk-name {
+  font-weight: 600;
+}
+.al-form {
+  width: 270px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+  border-left: 1px solid var(--line);
+}
+.al-form > b {
+  font-weight: 600;
+}
+.al-form > :is(div, label) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--quiet);
+}
+.al-form :is(.ws-field, .select) {
+  width: 100%;
+}
+.al-form .select {
+  border: 1px solid var(--line-2);
+}
+.al-form .ws-field:focus {
+  border-color: #55505c;
+}
+.al-form small {
+  color: var(--faint);
+  font-size: 12px;
+}
+.al-form .set-choice button {
+  padding: 0 10px;
+  text-align: center;
+}
+.al-form .set-choice button.on {
+  background: var(--hover);
+  color: var(--text);
+}
+
+@media (max-width: 1080px) {
+  .sb-lead {
+    width: 170px;
+  }
+  .sb-end {
+    display: none;
+  }
+}

@@ -106,9 +106,6 @@ body {
 #notification-container {
   grid-row: 2;
 }
-.demo-status {
-  grid-row: 4;
-}
 
 .tb {
   grid-column: 1 / -1;

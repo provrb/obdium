@@ -52,7 +52,7 @@ const accepts = (kind: WidgetKind, source: SourceInfo) =>
 
 /** What a row says on its right: the value when there is one, otherwise
  *  the reason there isn't. */
-function Reading({ source, state }: { source: SourceInfo; state: SourceState }) {
+export function Reading({ source, state }: { source: SourceInfo; state: SourceState }) {
   if (source.kind === "status" && state.kind === "live") {
     let text = connectionText();
     if (source.id === "vehicle.engine_running") {

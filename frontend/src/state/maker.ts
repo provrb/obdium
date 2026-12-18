@@ -275,3 +275,14 @@ export function toggleLive(reading: MakerReading) {
     setTimeout(() => removeCard(reading.name), 2000);
   }
 }
+
+/** Forgets what was found out about a car. */
+export function forgetCarReadings(vin: string) {
+  const { last, cars } = load();
+  delete cars[vin];
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ last: last === vin ? "" : last, cars }));
+  } catch {
+    // Nothing was kept, then.
+  }
+}

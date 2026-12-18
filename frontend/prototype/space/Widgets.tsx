@@ -10,21 +10,28 @@ import { dtcs, scan } from "../../src/state/dtcs";
 import { inOrder, readiness, readTests, STATUS_TEXT, statusOf } from "../../src/state/readiness";
 import { settings } from "../../src/state/settings";
 import type { WidgetKind } from "../shell/library";
-import { carName, vinText } from "../shell/NavSidebar";
-import { graphSpan } from "./graph";
+import { cars, carName, carTitle, vinText } from "../shell/cars";
+import { pastLimit } from "./alerts";
+import { markers, momentText } from "./markers";
+import { player } from "./recordings";
+import { useDragBack } from "./dragBack";
+import { graphSpan, WINDOW_OPTIONS } from "./graph";
 import type { Widget } from "./document";
-import { formatValue, sourceInfo } from "./sources";
+import { formatValue, sourceInfo, type SourceInfo } from "./sources";
 import {
   connectionText,
   describeState,
   engineRunning,
   explainState,
+  isRecorded,
   latest,
+  now,
   resolve,
   samplesOf,
   stateOf,
   unitOf,
   useTelemetry,
+  view,
   type SourceState,
 } from "./telemetry";
 import { shownRange } from "./units";
@@ -95,6 +102,15 @@ function Head({ title, about, pid, children }: { title: string; about?: string; 
   );
 }
 
+/** " past" when an alert's limit is passed, to colour the number. */
+function past(source: SourceInfo, value: number | null, unit: string) {
+  const { open } = player.get();
+  return value !== null && (open ? pastLimit(source, value, unit, open.carId) : pastLimit(source, value, unit)) ? " past" : "";
+}
+
+/** What isn't a reading isn't in a recording. */
+const NOT_RECORDED: SourceState = { kind: "unsupported", why: "Recordings only hold live readings" };
+
 const hasValue = (state: SourceState) => state.kind === "live" || state.kind === "stale";
 
 // ----------------------------------------------------------------- Value
@@ -109,11 +125,12 @@ function ValueWidget({ widget }: { widget: Widget }) {
   const state = stateOf(pick.id);
   const value = latest(pick.id);
 
-  // Lowest and highest since the Space was opened.
+  // Lowest and highest since the Space was opened, or the recording began.
+  const since = isRecorded() ? 0 : opened.current;
   let min = Infinity;
   let max = -Infinity;
   for (const sample of samplesOf(pick.id)) {
-    if (sample.t < opened.current || sample.v === null) continue;
+    if (sample.t < since || sample.v === null) continue;
     min = Math.min(min, sample.v);
     max = Math.max(max, sample.v);
   }
@@ -124,7 +141,7 @@ function ValueWidget({ widget }: { widget: Widget }) {
         <Age state={state} />
       </Head>
       {hasValue(state) && value !== null ? (
-        <div className={"wd-value" + (state.kind === "stale" ? " stale" : "")}>
+        <div className={"wd-value" + (state.kind === "stale" ? " stale" : "") + past(source, value, unitOf(pick.id))}>
           <div className="wd-number">
             {formatValue(source, value, widget.precision)}
             <small>{unitOf(pick.id)}</small>
@@ -198,7 +215,7 @@ function GaugeWidget({ widget }: { widget: Widget }) {
       <Head title={widget.label ?? source.name} pid={source.technical}>
         <Age state={state} />
       </Head>
-      <div className={"wd-gauge" + (state.kind === "stale" ? " stale" : "")}>
+      <div className={"wd-gauge" + (state.kind === "stale" ? " stale" : "") + past(source, shown ? value : null, unitOf(pick.id))}>
         <svg viewBox="0 0 200 118" role="img" aria-label={shown ? `${text} ${unitOf(pick.id)}` : explainState(state)?.title}>
           <path d={arc(DIAL.x, DIAL.y, DIAL.r, ARC_START, ARC_START + ARC_SWEEP)} className="wd-gauge-track" />
           {shown && share > 0.001 && (
@@ -254,7 +271,7 @@ function BarWidget({ widget }: { widget: Widget }) {
         <Age state={state} />
       </Head>
       {hasValue(state) && value !== null ? (
-        <div className={"wd-bar" + (state.kind === "stale" ? " stale" : "")}>
+        <div className={"wd-bar" + (state.kind === "stale" ? " stale" : "") + past(source, value, unit)}>
           <div className="wd-number">
             {formatValue(source, value, widget.precision)}
             <small>{unit}</small>
@@ -302,7 +319,7 @@ function ListWidget({ widget }: { widget: Widget }) {
               <div key={id} className="wd-row" title={source?.technical}>
                 <span>{source?.name ?? id}</span>
                 {shown ? (
-                  <b className={states[i].kind === "stale" ? "stale" : undefined} title={states[i].kind === "stale" ? describeState(states[i]).label : undefined}>
+                  <b className={((states[i].kind === "stale" ? "stale" : "") + past(source, value, unitOf(id))).trim() || undefined} title={states[i].kind === "stale" ? describeState(states[i]).label : undefined}>
                     {formatValue(source, value)}
                     {!source.states && <small>{unitOf(id)}</small>}
                   </b>
@@ -320,16 +337,9 @@ function ListWidget({ widget }: { widget: Widget }) {
 
 // ----------------------------------------------------------------- Graph
 
-const WINDOWS = [60, 300, 600];
-/** The choices, with the one in use even if a file asked for another. */
-export const WINDOW_OPTIONS = (current: number) =>
-  (WINDOWS.includes(current) ? WINDOWS : [current, ...WINDOWS].sort((a, b) => a - b)).map((seconds) => ({
-    value: String(seconds),
-    label: seconds % 60 ? `${seconds} s` : `${seconds / 60} min`,
-  }));
-
-function GraphWidget({ widget, onWindow }: { widget: Widget; onWindow?: (seconds: number) => void }) {
+function GraphWidget({ widget, onWindow, still }: { widget: Widget; onWindow?: (seconds: number) => void; still?: boolean }) {
   useTelemetry(widget.bindings);
+  const marked = useStore(markers, (s) => s.list);
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 300, h: 120 });
   useLayoutEffect(() => {
@@ -341,9 +351,9 @@ function GraphWidget({ widget, onWindow }: { widget: Widget; onWindow?: (seconds
   }, []);
 
   const requested = (widget.window ?? 60) * 1000;
-  const now = performance.now();
+  const at = now();
   const ids = widget.bindings.slice(0, 4);
-  const span = graphSpan(now, requested, ids.map(samplesOf));
+  const span = graphSpan(at, requested, ids.map(samplesOf));
   const units = new Set(ids.map((id) => unitOf(id)));
   const shared = units.size === 1;
 
@@ -353,7 +363,7 @@ function GraphWidget({ widget, onWindow }: { widget: Widget; onWindow?: (seconds
     let low = Infinity;
     let high = -Infinity;
     for (const s of samplesOf(id)) {
-      if (s.v === null || s.t < now - span) continue;
+      if (s.v === null || s.t < at - span) continue;
       low = Math.min(low, s.v);
       high = Math.max(high, s.v);
     }
@@ -374,7 +384,7 @@ function GraphWidget({ widget, onWindow }: { widget: Widget; onWindow?: (seconds
     let current = "";
     let previous: number | null = null;
     for (const s of samplesOf(id)) {
-      if (s.t < now - span - 2000) continue;
+      if (s.t < at - span - 2000) continue;
       // A missing value, or too long since the last one: lift the pen.
       if (s.v === null || (previous !== null && s.t - previous > gapAfter)) {
         if (current) paths.push(current);
@@ -382,7 +392,7 @@ function GraphWidget({ widget, onWindow }: { widget: Widget; onWindow?: (seconds
       }
       previous = s.t;
       if (s.v === null || !isFinite(low)) continue;
-      const x = ((s.t - (now - span)) / span) * size.w;
+      const x = ((s.t - (at - span)) / span) * size.w;
       const y = size.h - ((s.v - low) / (high - low || 1)) * size.h;
       const point = `${x.toFixed(1)} ${y.toFixed(1)}`;
       current += current ? `L${point}` : `M${point}l0 0`;
@@ -391,6 +401,7 @@ function GraphWidget({ widget, onWindow }: { widget: Widget; onWindow?: (seconds
     return { id, d: paths.join(" "), colour: SERIES_COLOURS[i] };
   });
 
+  const drag = useDragBack(span, !still && lines.some((line) => line.d));
   const axis = shared ? pad(sharedRange) : null;
   const firstInfo = sourceInfo(ids[0]);
   const states = ids.map((id) => stateOf(id));
@@ -417,17 +428,33 @@ function GraphWidget({ widget, onWindow }: { widget: Widget; onWindow?: (seconds
           onChange={(value) => onWindow?.(Number(value))}
         />
       </Head>
-      <div className="wd-plot" ref={box}>
+      <div className={"wd-plot" + (still ? "" : " drags")} ref={box} {...drag}>
         <svg width={size.w} height={size.h} role="img" aria-label={spoken}>
           {[0.25, 0.5, 0.75].map((f) => (
             <line key={f} x1="0" x2={size.w} y1={size.h * f} y2={size.h * f} className="wd-grid" />
           ))}
+          {marked
+            .filter((marker) => marker.t > at - span && marker.t <= at)
+            .map((marker) => {
+              const x = ((marker.t - (at - span)) / span) * size.w;
+              return (
+                <g key={marker.id} className="wd-mark">
+                  <line x1={x} x2={x} y1="0" y2={size.h} />
+                  {/* Room to point at it. */}
+                  <rect x={x - 5} y="0" width="10" height={size.h}>
+                    <title>{momentText(marker.t) + (marker.note && `: ${marker.note}`)}</title>
+                  </rect>
+                </g>
+              );
+            })}
           {lines.map((line) => (
             <path key={line.id} d={line.d} stroke={line.colour} className="wd-line" />
           ))}
         </svg>
         {anyData && (
-          <span className="wd-duration">{span < requested ? `${Math.floor(span / 1000)} s recorded` : `−${span / 1000} s`}</span>
+          <span className="wd-duration">
+            {view.get().at !== null ? `${momentText(at - span)} to ${momentText(at)}` : span < requested ? `${Math.floor(span / 1000)} s so far` : `−${span / 1000} s`}
+          </span>
         )}
         {axis && isFinite(axis[0]) && firstInfo && (
           <div className="wd-axis">
@@ -479,7 +506,7 @@ function StatusWidget({ widget }: { widget: Widget }) {
   } else {
     text = connectionText();
     if (text === "Adapter only") tone = "warn";
-    else if (text !== "Connected" && text !== "Demo mode") tone = "quiet";
+    else if (!["Connected", "Demo mode", "Playing a recording"].includes(text)) tone = "quiet";
   }
   return (
     <>
@@ -529,7 +556,8 @@ function NotesWidget({ widget, onText }: { widget: Widget; onText?: (text: strin
 function CodesWidget({ widget }: { widget: Widget }) {
   const s = useStore(dtcs, (d) => d);
   const link = useStore(connection, (c) => c);
-  const state: SourceState = !link.connected ? { kind: "disconnected" } : link.vehicleQuiet ? { kind: "needs-vehicle" } : { kind: "live" };
+  const playing = useStore(player, (p) => p.open !== null);
+  const state: SourceState = playing ? NOT_RECORDED : !link.connected ? { kind: "disconnected" } : link.vehicleQuiet ? { kind: "needs-vehicle" } : { kind: "live" };
   return (
     <>
       <Head title={widgetTitle(widget)}>
@@ -570,7 +598,8 @@ function CodesWidget({ widget }: { widget: Widget }) {
 function ReadinessWidget({ widget }: { widget: Widget }) {
   const { tests, loading } = useStore(readiness, (s) => s);
   const link = useStore(connection, (c) => c);
-  const state: SourceState = !link.connected ? { kind: "disconnected" } : link.vehicleQuiet ? { kind: "needs-vehicle" } : { kind: "live" };
+  const playing = useStore(player, (p) => p.open !== null);
+  const state: SourceState = playing ? NOT_RECORDED : !link.connected ? { kind: "disconnected" } : link.vehicleQuiet ? { kind: "needs-vehicle" } : { kind: "live" };
   // Only what this car has. The Readiness screen lists the rest.
   const has = inOrder(tests).filter((test) => test.available);
   const ready = has.filter((test) => test.complete).length;
@@ -615,14 +644,20 @@ function VehicleWidget({ widget }: { widget: Widget }) {
   const details = useStore(vehicle, (s) => s.details);
   const connected = useStore(connection, (s) => s.connected);
   const partial = useStore(settings, (s) => s.values.showPartialVin);
+  const own = useStore(cars, (s) => s.list.find((car) => car.id === s.current));
+  const played = useStore(player, (s) => s.open);
   return (
     <>
       <Head title={widgetTitle(widget)} />
-      {!connected ? (
+      {played ? (
+        <div className="wd-car">
+          <b>{played.car?.make ? carName(played.car) : "Unknown vehicle"}</b>
+        </div>
+      ) : !connected ? (
         <Why state={{ kind: "disconnected" }} />
       ) : (
         <div className="wd-car">
-          <b>{details ? carName(details) : "Not read yet"}</b>
+          <b>{own ? carTitle(own) : details ? carName(details) : "Not read yet"}</b>
           {widget.vin !== false && details?.vin && <span>{vinText(details.vin, partial)}</span>}
         </div>
       )}
@@ -646,8 +681,11 @@ export function WidgetBody({
   widget,
   onWindow,
   onText,
+  still,
 }: {
   widget: Widget;
+  /** Being edited: dragging moves the widget, not the graph. */
+  still?: boolean;
   onWindow?: (seconds: number) => void;
   onText?: (text: string) => void;
 }) {
@@ -665,7 +703,7 @@ export function WidgetBody({
     case "vehicle":
       return <VehicleWidget widget={widget} />;
     case "graph":
-      return <GraphWidget widget={widget} onWindow={onWindow} />;
+      return <GraphWidget widget={widget} onWindow={onWindow} still={still} />;
     case "status":
       return <StatusWidget widget={widget} />;
     case "notes":

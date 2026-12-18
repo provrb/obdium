@@ -19,10 +19,13 @@ export interface Page {
 export const PAGES: Page[] = [
   { screen: "dashboard", title: "Live data", section: "diagnostics", aliases: ["dashboard", "readings", "sensors", "gauges"] },
   { screen: "graphs", title: "Graphs", section: "diagnostics", aliases: ["charts", "plot"] },
+  { screen: "recordings", title: "Recordings", section: "diagnostics", aliases: ["record", "playback", "replay", "log", "session", "drive"] },
+  { screen: "alerts", title: "Alerts", section: "diagnostics", aliases: ["limits", "warnings", "thresholds", "alarm", "overheating"] },
   { screen: "view-dtcs", title: "Trouble codes", section: "diagnostics", aliases: ["dtc", "codes", "check engine", "freeze frame", "mil"] },
   { screen: "readiness-tests", title: "Readiness", section: "diagnostics", aliases: ["monitors", "i/m", "emissions", "smog"] },
   { screen: "monitor-tests", title: "Test results", section: "diagnostics", aliases: ["mode 06", "mode 6", "misfire", "cylinder", "on-board tests", "limits"] },
   { screen: "vin", title: "Vehicle & VIN", section: "vehicle", aliases: ["vin", "decode", "car"] },
+  { screen: "cars", title: "My cars", section: "vehicle", aliases: ["vehicle profiles", "garage", "vehicles", "nickname"] },
   { screen: "maker-readings", title: "Maker readings", section: "vehicle", aliases: ["manufacturer", "mode 22", "enhanced", "extended pids", "oem", "transmission", "obdb"] },
   { screen: "edit", title: "PIDs", section: "vehicle", aliases: ["supported pids", "custom pid", "parameters"] },
   { screen: "terminal", title: "Terminal", section: "tools", aliases: ["console", "at commands", "elm327"] },

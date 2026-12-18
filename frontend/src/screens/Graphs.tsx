@@ -14,6 +14,12 @@ import {
   type ScriptableContext,
 } from "chart.js";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useDragBack } from "../../prototype/space/dragBack";
+import { perSecond, WINDOW_OPTIONS } from "../../prototype/space/graph";
+import { markers, momentText } from "../../prototype/space/markers";
+import { sourceInfo } from "../../prototype/space/sources";
+import { isRecorded, latest, now, samplesOf, seriesKey, unitOf, useTelemetry, view } from "../../prototype/space/telemetry";
+import { Select } from "../components/Select";
 import { scrollFade } from "../lib/scrollFade";
 import { useStore } from "../lib/store";
 import { onScreen } from "../state/demand";
@@ -25,15 +31,13 @@ Chart.register(LineController, LineElement, PointElement, LinearScale, CategoryS
 
 const MAX_GRAPHS = 4;
 
-// How many one-second samples a graph keeps: the last minute.
-const HISTORY = 60;
-
 // How far the pointer must move before a press on a reading becomes a drag
 // instead of a click.
 const DRAG_THRESHOLD = 6;
 
 // Every graph is drawn in the same colour.
 const GRAPH_COLOR = "#3b8ed6";
+const MARK_COLOR = "#e0a94a";
 
 // The reading list can be dragged wider or narrower, within these limits.
 const LIST_WIDTH_KEY = "graphListWidth";
@@ -49,6 +53,9 @@ function formatValue(value: number | null | undefined) {
   return Number(value).toLocaleString(undefined, { maximumFractionDigits: 3 });
 }
 
+/** Its value at the moment being looked at. A recording moves them itself. */
+const valueNow = (reading: Reading) => (view.get().at === null || isRecorded() ? reading.value : latest(seriesKey(reading.name)));
+
 function hexToRgba(hex: string, alpha: number) {
   const value = Number.parseInt(hex.slice(1), 16);
   return `rgba(${value >> 16}, ${(value >> 8) & 255}, ${value & 255}, ${alpha})`;
@@ -58,8 +65,8 @@ interface OpenGraph {
   id: number;
   /** Upper-case reading name. */
   reading: string;
-  /** Changes whenever the graph starts its history again. */
-  startTime: number;
+  /** How much it shows, in seconds. */
+  window: number;
 }
 
 let nextGraphId = 1;
@@ -78,6 +85,7 @@ const clampWidth = (width: number) => Math.min(LIST_MAX_WIDTH, Math.max(LIST_MIN
 
 export function Graphs() {
   const readings = useStore(graphReadings, (s) => s.readings);
+  useStore(view, (s) => s.at);
   const [graphs, setGraphs] = useState<OpenGraph[]>([]);
   const [hintOverride, setHintOverride] = useState<string | null>(null);
   const [listWidth, setListWidth] = useState<number | null>(savedListWidth);
@@ -109,7 +117,7 @@ export function Graphs() {
 
   const openGraph = (name: string) => {
     if (graphsRef.current.length >= MAX_GRAPHS) return false;
-    const next = [...graphsRef.current, { id: nextGraphId++, reading: name, startTime: Date.now() }];
+    const next = [...graphsRef.current, { id: nextGraphId++, reading: name, window: 60 }];
     graphsRef.current = next;
     setGraphs(next);
     return true;
@@ -128,12 +136,17 @@ export function Graphs() {
     if (!target || target.reading === name) return;
     const other = graphOf(name);
     const previous = target.reading;
-    const now = Date.now();
     const next = graphsRef.current.map((graph) => {
-      if (graph.id === id) return { ...graph, reading: name, startTime: now };
-      if (other && graph.id === other.id) return { ...graph, reading: previous, startTime: now };
+      if (graph.id === id) return { ...graph, reading: name };
+      if (other && graph.id === other.id) return { ...graph, reading: previous };
       return graph;
     });
+    graphsRef.current = next;
+    setGraphs(next);
+  };
+
+  const setWindow = (id: number, window: number) => {
+    const next = graphsRef.current.map((graph) => (graph.id === id ? { ...graph, window } : graph));
     graphsRef.current = next;
     setGraphs(next);
   };
@@ -271,6 +284,7 @@ export function Graphs() {
           </div>
           <ul className="graph-readings fades" id="graph-readings" ref={scrollFade}>
             {list.map((reading) => {
+              const value = valueNow(reading);
               const classes = ["graph-reading"];
               if (graphed.has(reading.name)) classes.push("graphed");
               if (dragging === reading.name) classes.push("dragging");
@@ -284,7 +298,7 @@ export function Graphs() {
                 >
                   <span className="graph-reading-name">{reading.label}</span>
                   <span className="graph-reading-value">
-                    {reading.value === null ? "N/A" : `${formatValue(reading.value)} ${reading.unitLabel}`.trim()}
+                    {value === null ? "N/A" : `${formatValue(value)} ${reading.unitLabel}`.trim()}
                   </span>
                 </li>
               );
@@ -317,7 +331,7 @@ export function Graphs() {
             FOUR AT A TIME, MAX.
           </div>
           {graphs.map((graph) => (
-            <GraphCard key={graph.id} graph={graph} reading={readings.get(graph.reading)} onClose={() => closeGraph(graph.id)} />
+            <GraphCard key={graph.id} graph={graph} reading={readings.get(graph.reading)} onWindow={(seconds) => setWindow(graph.id, seconds)} onClose={() => closeGraph(graph.id)} />
           ))}
         </div>
       </div>
@@ -325,7 +339,10 @@ export function Graphs() {
   );
 }
 
-function createChart(canvas: HTMLCanvasElement) {
+/** Markers on a graph: which point each is at, and its note. */
+type Marks = Map<number, string>;
+
+function createChart(canvas: HTMLCanvasElement, marks: { current: Marks }) {
   // What is being graphed and its unit are shown in the card's header, so
   // the chart itself only needs quiet axes and the line.
   const axis = {
@@ -336,11 +353,29 @@ function createChart(canvas: HTMLCanvasElement) {
 
   return new Chart(canvas.getContext("2d")!, {
     type: "line",
+    plugins: [
+      {
+        id: "marks",
+        afterDatasetsDraw({ ctx, chartArea, scales }) {
+          ctx.save();
+          ctx.strokeStyle = MARK_COLOR;
+          ctx.setLineDash([3, 3]);
+          for (const index of marks.current.keys()) {
+            const x = scales.x.getPixelForValue(index);
+            ctx.beginPath();
+            ctx.moveTo(x, chartArea.top);
+            ctx.lineTo(x, chartArea.bottom);
+            ctx.stroke();
+          }
+          ctx.restore();
+        },
+      },
+    ],
     data: {
       labels: [] as string[],
       datasets: [
         {
-          data: [] as number[],
+          data: [] as (number | null)[],
           borderColor: GRAPH_COLOR,
           borderWidth: 2,
           tension: 0.3,
@@ -378,6 +413,9 @@ function createChart(canvas: HTMLCanvasElement) {
           titleFont: chartFont,
           bodyFont: { ...chartFont, size: 13, weight: "bold" },
           padding: 8,
+          footerFont: chartFont,
+          footerColor: MARK_COLOR,
+          callbacks: { footer: ([item]) => (item && marks.current.get(item.dataIndex)) || "" },
         },
       },
       scales: {
@@ -399,56 +437,55 @@ function createChart(canvas: HTMLCanvasElement) {
   });
 }
 
-function GraphCard({ graph, reading, onClose }: { graph: OpenGraph; reading: Reading | undefined; onClose: () => void }) {
+function GraphCard({
+  graph,
+  reading,
+  onWindow,
+  onClose,
+}: {
+  graph: OpenGraph;
+  reading: Reading | undefined;
+  onWindow: (seconds: number) => void;
+  onClose: () => void;
+}) {
+  const key = seriesKey(graph.reading);
+  useTelemetry([key]);
+  const marked = useStore(markers, (s) => s.list);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const chart = useRef<Chart<"line", number[], string> | null>(null);
-  const latest = useRef(reading);
-  latest.current = reading;
+  const chart = useRef<Chart<"line", (number | null)[], string> | null>(null);
+  const marks = useRef<Marks>(new Map());
   const [range, setRange] = useState("");
 
   useEffect(() => {
-    chart.current = createChart(canvas.current!);
+    chart.current = createChart(canvas.current!, marks);
     return () => {
       chart.current?.destroy();
       chart.current = null;
     };
   }, []);
 
-  // A new reading on this graph starts its history again from empty, and
-  // once a second the graph takes its reading's latest value.
+  // One point a second, on whole seconds, so a point keeps its place and its
+  // label while the graph moves.
+  const end = Math.floor(now() / 1000);
   useEffect(() => {
     const current = chart.current;
     if (!current) return;
-    current.data.labels = [];
-    current.data.datasets[0].data = [];
+    const points = perSecond(samplesOf(key), end, graph.window, sourceInfo(key)?.interval);
+    current.data.labels = points.map((point) => momentText(point.t));
+    current.data.datasets[0].data = points.map((point) => point.v);
+    marks.current = new Map();
+    for (const marker of marked) {
+      const index = Math.round((marker.t - points[0]?.t) / 1000);
+      if (index >= 0 && index < points.length) marks.current.set(index, marker.note || "Marker");
+    }
     current.update();
-    setRange("");
+    const values = points.flatMap((point) => point.v ?? []);
+    setRange(values.length ? `LOW ${formatValue(Math.min(...values))} · HIGH ${formatValue(Math.max(...values))}` : "");
+  }, [key, end, graph.window, marked]);
 
-    let lastLabel: string | null = null;
-    const timer = setInterval(() => {
-      const value = latest.current?.value;
-      const elapsedMs = Date.now() - graph.startTime;
-      const minutes = Math.floor(elapsedMs / 60000);
-      const seconds = Math.floor((elapsedMs % 60000) / 1000);
-      const label = `${minutes}:${seconds.toString().padStart(2, "0")}`;
-
-      if (label === lastLabel || value === null || value === undefined) return;
-      lastLabel = label;
-
-      const labels = current.data.labels as string[];
-      const data = current.data.datasets[0].data;
-      if (labels.length >= HISTORY) {
-        labels.shift();
-        data.shift();
-      }
-      labels.push(label);
-      data.push(value);
-      current.update();
-
-      setRange(`LOW ${formatValue(Math.min(...data))} · HIGH ${formatValue(Math.max(...data))}`);
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [graph.reading, graph.startTime]);
+  const drag = useDragBack(graph.window * 1000, range !== "");
+  // The readings go when the connection does. Their history stays.
+  const value = reading ? valueNow(reading) : latest(key);
 
   return (
     <div className="graph-card" data-graph-id={graph.id}>
@@ -456,16 +493,21 @@ function GraphCard({ graph, reading, onClose }: { graph: OpenGraph; reading: Rea
         <div className="graph-card-title">{graph.reading}</div>
         <div className="graph-card-range">{range}</div>
         <div className="graph-readout">
-          <span className="graph-value">
-            {reading?.value === null || reading === undefined ? "N/A" : formatValue(reading.value)}
-          </span>
-          <span className="graph-unit">{reading?.unit ?? ""}</span>
+          <span className="graph-value">{value === null ? "N/A" : formatValue(value)}</span>
+          <span className="graph-unit">{value === null ? "" : reading?.unit || unitOf(key).toUpperCase()}</span>
         </div>
+        <Select
+          className="wd-window"
+          label="Graph history"
+          options={WINDOW_OPTIONS(graph.window)}
+          value={String(graph.window)}
+          onChange={(seconds) => onWindow(Number(seconds))}
+        />
         <button className="graph-card-close" title="Close this graph" onClick={onClose}>
           ×
         </button>
       </div>
-      <div className="graph-card-body">
+      <div className="graph-card-body wd-plot drags" {...drag}>
         <canvas ref={canvas}></canvas>
       </div>
     </div>

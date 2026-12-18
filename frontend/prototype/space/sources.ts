@@ -222,7 +222,41 @@ export function setMakerSources(all: SourceInfo[], offered: Set<string>) {
   makerSources.set({ offered: all.filter((source) => offered.has(source.id)) });
 }
 
-export const sourceInfo = (id: string) => byId.get(id) ?? makerById.get(id);
+// Readings in the open recording that this car doesn't have.
+let recordedById = new Map<string, SourceInfo>();
+
+export function setRecordedSources(all: { id: string; name: string; unit: string; samples: readonly { v: number | null }[]; states?: Record<string, string> }[]) {
+  recordedById = new Map();
+  for (const { id, name, unit, samples, states } of all) {
+    if (byId.has(id)) continue;
+    let low = Infinity;
+    let high = -Infinity;
+    let decimals = 0;
+    for (const { v } of samples) {
+      if (v === null) continue;
+      low = Math.min(low, v);
+      high = Math.max(high, v);
+      decimals = Math.max(decimals, Math.min(3, (String(v).split(".")[1] ?? "").length));
+    }
+    recordedById.set(id, {
+      id,
+      name,
+      technical: "",
+      kind: "number",
+      unit,
+      decimals,
+      range: low < high ? [low, high] : [0, 100],
+      requires: "vehicle",
+      provenance: "measured",
+      interval: 1000,
+      legacy: name,
+      category: "Vehicle",
+      states,
+    });
+  }
+}
+
+export const sourceInfo = (id: string) => byId.get(id) ?? makerById.get(id) ?? recordedById.get(id);
 export const sourceForLegacy = (name: string) => byLegacy.get(name.trim().toLowerCase()) ?? makerByName.get(name.trim().toLowerCase());
 
 /** A value at the source's precision: 12.62 V, never 13. `precision` can ask

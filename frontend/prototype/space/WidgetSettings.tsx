@@ -9,7 +9,8 @@ import type { Widget } from "./document";
 import { sourceInfo } from "./sources";
 import { unitOf } from "./telemetry";
 import { shownRange, toStandard } from "./units";
-import { hasReading, KIND_NAMES, widgetTitle, WINDOW_OPTIONS } from "./Widgets";
+import { WINDOW_OPTIONS } from "./graph";
+import { hasReading, KIND_NAMES, widgetTitle } from "./Widgets";
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (

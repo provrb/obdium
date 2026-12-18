@@ -306,11 +306,19 @@ fn main() {
             bridge::spaces::spaces_import,
             bridge::spaces::spaces_editing,
             bridge::spaces::spaces_erase,
+            bridge::recordings::recording_start,
+            bridge::recordings::recording_stop,
+            bridge::recordings::recordings_list,
+            bridge::recordings::recording_load,
+            bridge::recordings::recording_rename,
+            bridge::recordings::recording_set_markers,
+            bridge::recordings::recording_delete,
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|_, event| {
             if let tauri::RunEvent::Exit = event {
+                bridge::recordings::on_exit();
                 obdium::logs::on_exit();
             }
         });

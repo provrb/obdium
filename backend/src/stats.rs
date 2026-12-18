@@ -18,7 +18,7 @@ use std::{
 };
 use tauri::{Emitter, Listener, WebviewWindow};
 
-use crate::bridge::{maker, CUSTOM_PIDS_TRACKED};
+use crate::bridge::{maker, recordings, CUSTOM_PIDS_TRACKED};
 
 #[derive(Serialize, Clone)]
 struct Card {
@@ -56,6 +56,13 @@ fn round_for_display(value: f32, unit: Unit) -> f32 {
     (value * scale).round() / scale
 }
 
+/// Shows a reading, and adds it to the recording if there is one.
+fn send(window: &WebviewWindow, card: Card) {
+    let value = (!card.unit.eq_ignore_ascii_case(Unit::NoData.as_str())).then_some(card.value);
+    recordings::reading(window, &card.source, &card.name, &card.unit, value, card.text.as_deref());
+    let _ = window.emit("update-card", card);
+}
+
 fn update_card(window: &WebviewWindow, source: &str, name: &str, scalar: Scalar) {
     let card = Card {
         source: source.to_string(),
@@ -67,7 +74,7 @@ fn update_card(window: &WebviewWindow, source: &str, name: &str, scalar: Scalar)
             .flatten(),
     };
 
-    let _ = window.emit("update-card", card);
+    send(window, card);
 }
 
 /// Locks the connection, even if a thread panicked while holding it.
@@ -131,7 +138,7 @@ fn read_maker(window: &WebviewWindow, obd: &Mutex<OBD>, car: &obdium::maker::Car
                 text: None,
             },
         };
-        let _ = window.emit("update-card", card);
+        send(window, card);
     }
     matches!(reply, Reply::Data(_))
 }
@@ -251,6 +258,7 @@ pub fn start(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
             // Lets a scan or a terminal command that is waiting get in.
             thread::sleep(Duration::from_millis(2));
         }
+        recordings::connection_ended(&window, &obd);
     });
 }
 
