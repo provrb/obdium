@@ -7,7 +7,8 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::io::{ErrorKind, Read, Write};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
-use std::sync::{Mutex, OnceLock};
+use std::path::Path;
+use std::sync::{Mutex, Once, OnceLock};
 use std::time::{Duration, Instant};
 
 use btleplug::api::{
@@ -84,7 +85,35 @@ fn failed(err: btleplug::Error) -> std::io::Error {
     std::io::Error::other(err.to_string())
 }
 
+/// Whether this program is inside a macOS app bundle.
+fn in_app_bundle(exe: &Path) -> bool {
+    exe.parent().is_some_and(|folder| folder.ends_with("Contents/MacOS"))
+}
+
+/// macOS ends any program that uses Bluetooth without a reason in its
+/// Info.plist. Outside an app bundle (`cargo tauri dev`) it looks at the
+/// terminal's Info.plist, not ours, and many terminals give no reason.
+fn allowed() -> bool {
+    if !cfg!(target_os = "macos") || std::env::var_os("OBDIUM_BLUETOOTH").is_some() {
+        return true;
+    }
+    let bundled = std::env::current_exe().is_ok_and(|exe| in_app_bundle(&exe));
+    if !bundled {
+        static SAID: Once = Once::new();
+        SAID.call_once(|| {
+            println!(
+                "Bluetooth is off: macOS can end an app that uses it outside an app bundle. \
+                 If your terminal may use Bluetooth, set OBDIUM_BLUETOOTH=1 to turn it on."
+            );
+        });
+    }
+    bundled
+}
+
 async fn radio() -> Option<Adapter> {
+    if !allowed() {
+        return None;
+    }
     let manager = Manager::new().await.ok()?;
     manager.adapters().await.ok()?.into_iter().next()
 }
@@ -351,6 +380,12 @@ mod tests {
         for name in ["", "JBL Flip 5", "Ethan's iPhone"] {
             assert!(!sounds_like_an_adapter(name), "{name}");
         }
+    }
+
+    #[test]
+    fn knows_an_app_bundle() {
+        assert!(in_app_bundle(Path::new("/Applications/obdium.app/Contents/MacOS/obdium")));
+        assert!(!in_app_bundle(Path::new("/Users/me/obdium/backend/target/debug/obdium")));
     }
 
     /// Needs a Bluetooth radio: cargo test nearby_adapters -- --ignored --nocapture
