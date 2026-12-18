@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { createStore, useStore } from "../lib/store";
+import { isConnected } from "../state/connection";
 import { emit, listen } from "../tauri";
 import { Screen } from "./Screen";
 
@@ -57,14 +58,11 @@ export function Terminal() {
         id="terminal-input"
         value={input}
         onChange={(event) => {
+          // The prompt stays, whatever was selected and typed over.
           const value = event.target.value;
-          setInput(value.startsWith(PROMPT) ? value : PROMPT);
+          setInput(value.startsWith(PROMPT) ? value : PROMPT + value.replace("> ", "").replace(/^>/, ""));
         }}
         onKeyDown={(event) => {
-          // The prompt itself can't be edited.
-          if (event.currentTarget.selectionStart !== null && event.currentTarget.selectionStart < 2) {
-            event.preventDefault();
-          }
           if (event.key !== "Enter") return;
           event.preventDefault();
           if (input.trim() === "") return;
@@ -72,7 +70,8 @@ export function Terminal() {
           const command = input.slice(2).trim();
           if (command.length > 0) {
             appendTerminalOutput(command);
-            emit("terminal-command", command);
+            if (isConnected()) emit("terminal-command", command);
+            else appendTerminalOutput("Not sent. Connect an adapter first.");
             setInput(PROMPT);
           }
         }}

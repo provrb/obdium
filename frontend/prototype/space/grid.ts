@@ -26,6 +26,7 @@ export const SIZES: Record<WidgetKind, { min: Size; default: Size }> = {
   notes: { min: { w: 3, h: 2 }, default: { w: 6, h: 2 } },
   codes: { min: { w: 4, h: 3 }, default: { w: 6, h: 5 } },
   readiness: { min: { w: 4, h: 3 }, default: { w: 5, h: 6 } },
+  tires: { min: { w: 3, h: 4 }, default: { w: 4, h: 6 } },
   vehicle: { min: { w: 3, h: 2 }, default: { w: 4, h: 3 } },
   // Made by a newer OBDium: any size it was saved at is kept.
   unknown: { min: { w: 1, h: 1 }, default: { w: 3, h: 2 } },

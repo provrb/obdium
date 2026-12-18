@@ -286,6 +286,16 @@ pub static CATALOG: &[WidgetSpec] = &[
         config_schema: schema::<VehicleConfig>,
     },
     WidgetSpec {
+        kind: "tires",
+        version: 1,
+        about: "The pressure in each of the four tires. It finds the readings itself, on cars whose maker readings include them.",
+        slots: &[],
+        min: (3, 4),
+        default: (4, 6),
+        check_config: check::<LabelConfig>,
+        config_schema: schema::<LabelConfig>,
+    },
+    WidgetSpec {
         kind: "notes",
         version: 1,
         about: "Plain text the user can read and edit.",

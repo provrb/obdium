@@ -62,7 +62,9 @@ impl VIN {
         let vehicle_type_id = self.get_vehicle_type_id()?;
         let truck_type_id = self.get_truck_type_id()?;
 
-        if (2..=7).contains(&vehicle_type_id) || (vehicle_type_id == 3 && truck_type_id == 1) {
+        // Cars, multipurpose vehicles and light trucks. Heavy trucks have
+        // digits there in newer years too.
+        if matches!(vehicle_type_id, 2 | 7) || (vehicle_type_id == 3 && truck_type_id == 1) {
             car_lt = true;
         }
 

@@ -25,7 +25,7 @@ import * as api from "../../src/spaces/api";
 import { onScreen } from "../../src/state/demand";
 import { templateWidgets } from "./templates";
 import { player } from "./recordings";
-import { sourceInfo } from "./sources";
+import { makerSources, sourceInfo } from "./sources";
 import { unsupported } from "./telemetry";
 import { demandOf, KIND_NAMES, WidgetBody, widgetTitle } from "./Widgets";
 import { WidgetSettings } from "./WidgetSettings";
@@ -87,6 +87,7 @@ export function SpaceView() {
   const leaving = useStore(nav, s => s.leaving);
   const dirty = !!history && history.present !== history.base;
   useStore(unsupported, s => s.ids);
+  useStore(makerSources, s => s.offered);
   const demand = space ? JSON.stringify(demandOf(widgets)) : "";
   useEffect(() => {
     onScreen.set({ space: demand ? JSON.parse(demand) : [] });

@@ -63,6 +63,7 @@ const BY_KIND: Record<WidgetKind, string[][]> = {
   codes: [[]],
   readiness: [[]],
   vehicle: [[]],
+  tires: [[]],
   unknown: [[]],
 };
 

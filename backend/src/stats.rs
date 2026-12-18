@@ -5,6 +5,7 @@
 
 use obdium::computers::Reply;
 use obdium::diagnostics::fuel_system_status;
+use obdium::equation::only_reads;
 use obdium::polling::{Next, Scheduler, SupportedPids};
 use obdium::scalar::{Scalar, Unit};
 use obdium::sources::{plan, source, Boost, Demand, BOOST_CARD, CUSTOM, MANIFOLD_PRESSURE};
@@ -37,13 +38,15 @@ struct Card {
 /// lambda, fuel trims), without long tails from unit conversion.
 fn display_decimals(unit: Unit) -> i32 {
     match unit {
-        Unit::Ratio => 3,
-        Unit::Volts | Unit::GramsPerSecond | Unit::Milliampere | Unit::Unknown => 2,
+        Unit::Ratio | Unit::KilogramsPerSecond => 3,
+        Unit::Volts
+        | Unit::GramsPerSecond
+        | Unit::Milliampere
+        | Unit::GallonsPerHour
+        | Unit::Unknown => 2,
         Unit::Percent
         | Unit::Degrees
         | Unit::LitresPerHour
-        | Unit::GallonsPerHour
-        | Unit::KilogramsPerSecond
         | Unit::MiligramsPerStroke
         | Unit::PSI
         | Unit::Hours => 1,
@@ -51,8 +54,10 @@ fn display_decimals(unit: Unit) -> i32 {
     }
 }
 
-fn round_for_display(value: f32, unit: Unit) -> f32 {
-    let scale = 10f32.powi(display_decimals(unit));
+fn round_for_display(source: &str, value: f32, unit: Unit) -> f32 {
+    // The unit doesn't say how fine someone's own equation is.
+    let least = if source.starts_with(CUSTOM) { 2 } else { 0 };
+    let scale = 10f32.powi(display_decimals(unit).max(least));
     (value * scale).round() / scale
 }
 
@@ -68,7 +73,7 @@ fn update_card(window: &WebviewWindow, source: &str, name: &str, scalar: Scalar)
         source: source.to_string(),
         name: name.to_string(),
         unit: scalar.unit.as_str().to_uppercase(),
-        value: round_for_display(scalar.value, scalar.unit),
+        value: round_for_display(source, scalar.value, scalar.unit),
         text: (source == "obd.01.03" && scalar.unit != Unit::NoData)
             .then(|| fuel_system_status(scalar.value as u8).map(str::to_string))
             .flatten(),
@@ -100,9 +105,11 @@ fn read_custom(obd: &mut OBD, name: &str) -> Scalar {
     let Some(pid) = lock(&CUSTOM_PIDS_TRACKED).get(name).cloned() else {
         return Scalar::no_data();
     };
+    if !only_reads(&pid.command) {
+        return Scalar::no_data();
+    }
     let response = obd.query(Command::new_arb(&pid.command));
     obd.calculate_dynamic_equation(&pid.equation, &pid.unit, &response)
-        .unwrap_or(Scalar::no_data())
 }
 
 /// Asks for one maker request and fills every card it has the answer to.
@@ -156,6 +163,7 @@ pub fn start(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
         let mut pids = SupportedPids::default();
         let mut boost = Boost::default();
         let mut was_responding = false;
+        let mut units = lock(&obd).unit_preferences();
         let mut planned = None;
         let mut missing = Vec::new();
         let mut announce_at = Instant::now();
@@ -176,6 +184,11 @@ pub fn start(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
                     pids = conn.supported_pids();
                     scheduler.restart(Instant::now());
                     boost = Boost::default();
+                }
+                // Or distances, read now and then, keep their old unit a while.
+                if conn.unit_preferences() != units {
+                    units = conn.unit_preferences();
+                    scheduler.restart(Instant::now());
                 }
                 (responding, conn.is_replaying())
             };
@@ -268,16 +281,22 @@ mod tests {
 
     #[test]
     fn keeps_the_decimals_a_reading_resolves() {
-        assert_eq!(round_for_display(12.6174, Unit::Volts), 12.62);
-        assert_eq!(round_for_display(0.455, Unit::Volts), 0.46);
-        assert_eq!(round_for_display(0.99731, Unit::Ratio), 0.997);
-        assert_eq!(round_for_display(-3.125, Unit::Percent), -3.1);
-        assert_eq!(round_for_display(823.75, Unit::RPM), 824.0);
+        assert_eq!(round_for_display("obd.01.0C", 12.6174, Unit::Volts), 12.62);
+        assert_eq!(round_for_display("obd.01.0C", 0.455, Unit::Volts), 0.46);
+        assert_eq!(round_for_display("obd.01.0C", 0.99731, Unit::Ratio), 0.997);
+        assert_eq!(round_for_display("obd.01.0C", -3.125, Unit::Percent), -3.1);
+        assert_eq!(round_for_display("obd.01.0C", 823.75, Unit::RPM), 824.0);
     }
 
     #[test]
     fn whole_units_stay_whole() {
-        assert_eq!(round_for_display(88.4, Unit::Celsius), 88.0);
-        assert_eq!(round_for_display(101.0, Unit::KiloPascal), 101.0);
+        assert_eq!(round_for_display("obd.01.0C", 88.4, Unit::Celsius), 88.0);
+        assert_eq!(round_for_display("obd.01.0C", 101.0, Unit::KiloPascal), 101.0);
+    }
+
+    #[test]
+    fn your_own_readings_keep_decimals() {
+        assert_eq!(round_for_display("custom.Oil", 88.456, Unit::Celsius), 88.46);
+        assert_eq!(round_for_display("custom.Oil", 1.0, Unit::KiloPascal), 1.0);
     }
 }

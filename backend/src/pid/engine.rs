@@ -33,7 +33,7 @@ impl EngineType {
         match self {
             EngineType::SparkIgnition => "Internal Combustion Engine",
             EngineType::CompressionIgnition => "Compression Ignition Engine",
-            EngineType::Unknown => "Unkown",
+            EngineType::Unknown => "Unknown",
         }
     }
 }
@@ -79,7 +79,7 @@ impl OBD {
     pub fn coolant_temp_sensors(&mut self) -> (Scalar, Scalar) {
         let mut coolant_temp = (Scalar::no_data(), Scalar::no_data());
         let response = self.query(Command::new_pid(b"0167"));
-        if *response.get_payload_size() == 0 {
+        if response.payload_size() < 3 {
             return coolant_temp;
         }
 
@@ -114,11 +114,8 @@ impl OBD {
         })
     }
 
+    /// Since it was started. PID 7F is its whole life, so not that.
     pub fn engine_runtime(&mut self) -> Scalar {
-        if self.get_engine_type() == EngineType::CompressionIgnition {
-            return self.engine_runtime_diesel();
-        }
-
         self.query(Command::new_pid(b"011F")).map_no_data(|r| {
             Scalar::new(
                 (256.0 * r.a_value()) + r.b_value(),
@@ -128,30 +125,9 @@ impl OBD {
         })
     }
 
-    fn engine_runtime_diesel(&mut self) -> Scalar {
-        let response = self.query(Command::new_pid(b"017F"));
-        if *response.get_payload_size() == 0 {
-            return Scalar::no_data();
-        }
-
-        let b = response.b_value();
-        let c = response.c_value();
-        let d = response.d_value();
-        let e = response.e_value();
-        let b_power = f32::powf(2f32, 24f32);
-        let c_power = f32::powf(2f32, 16f32);
-        let d_power = f32::powf(2f32, 8f32);
-
-        Scalar::new(
-            (b * b_power) + (c * c_power) + (d * d_power) + e,
-            Unit::Seconds,
-            Some(self.unit_preferences),
-        )
-    }
-
     pub fn odometer(&mut self) -> Scalar {
         let response = self.query(Command::new_pid(b"01A6"));
-        if *response.get_payload_size() == 0 {
+        if response.payload_size() < 4 {
             return Scalar::no_data();
         }
 
@@ -239,7 +215,7 @@ impl OBD {
     // engine_point_4 - torque at engine point 4
     pub fn engine_percent_torque_data(&mut self) -> (Scalar, Scalar, Scalar, Scalar, Scalar) {
         let response = self.query(Command::new_pid(b"0164"));
-        if *response.get_payload_size() == 0 {
+        if response.payload_size() < 5 {
             return (
                 Scalar::no_data(),
                 Scalar::no_data(),
@@ -266,7 +242,7 @@ impl OBD {
 
     pub fn get_engine_type(&mut self) -> EngineType {
         let response = self.query(Command::new_pid(b"0101"));
-        if *response.get_payload_size() == 0 {
+        if response.payload_size() == 0 {
             return EngineType::Unknown;
         }
 

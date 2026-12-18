@@ -162,7 +162,7 @@ function clear(id: string) {
 
 function amount(source: SourceInfo, standard: number) {
   const unit = shownUnit(source);
-  return `${formatValue(source, toShown(standard, source.unit, unit))}${unit && ` ${unit}`}`;
+  return `${formatValue(source, toShown(standard, source.unit, unit), unit)}${unit && ` ${unit}`}`;
 }
 
 function started(alert: Alert, source: SourceInfo, value: number) {

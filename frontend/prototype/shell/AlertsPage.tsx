@@ -176,7 +176,7 @@ function Now({ alert }: { alert: Alert }) {
   const source = sourceInfo(alert.source);
   const value = source && stateOf(alert.source).kind === "live" ? latest(alert.source) : null;
   return (
-    <span className={"sp-row-meta" + (over ? " al-over" : "")}>{source && value !== null && `${formatValue(source, value)} ${unitOf(alert.source)}`}</span>
+    <span className={"sp-row-meta" + (over ? " al-over" : "")}>{source && value !== null && `${formatValue(source, value, unitOf(alert.source))} ${unitOf(alert.source)}`}</span>
   );
 }
 

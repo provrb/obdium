@@ -6,6 +6,10 @@ import { setMakerSources, type SourceInfo } from "./sources";
 const SLOW = ["°C", "°F", "%"];
 const RARE = ["km", "mi", "days", "months", "h"];
 
+/** As backend/src/maker.rs paces them. */
+const intervalOf = ({ name, unit }: MakerReading) =>
+  RARE.includes(unit) || /tire.*pressure|pressure.*tire/i.test(name) ? 5000 : SLOW.includes(unit) ? 2000 : 1000;
+
 const toSource = (reading: MakerReading): SourceInfo => ({
   id: reading.id,
   name: reading.name,
@@ -16,8 +20,7 @@ const toSource = (reading: MakerReading): SourceInfo => ({
   range: reading.low !== null && reading.high !== null ? [reading.low, reading.high] : [0, 100],
   requires: "vehicle",
   provenance: "measured",
-  // As backend/src/maker.rs paces them.
-  interval: RARE.includes(reading.unit) ? 5000 : SLOW.includes(reading.unit) ? 2000 : 1000,
+  interval: intervalOf(reading),
   legacy: reading.name,
   category: reading.system,
   states: reading.states ?? undefined,

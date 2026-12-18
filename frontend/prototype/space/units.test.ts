@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { formatValue, sourceInfo } from "./sources";
 import { shownRange, toShown, toStandard, written } from "./units";
 
 const speed = { unit: "km/h", range: [0, 240] as [number, number] };
@@ -28,6 +29,13 @@ describe("scale ranges", () => {
     expect(written("Grad")).toBe("Grad");
     expect(shownRange(speed, written("MPH"))).toEqual([0, 150]);
     expect(shownRange({ unit: "kPa", range: [0, 765] }, written("PSI"))).toEqual([0, 120]);
+  });
+
+  it("keep decimals that matter in a bigger unit", () => {
+    const pressure = sourceInfo("obd.01.0B")!;
+    expect(formatValue(pressure, 101, "kPa")).toBe("101");
+    expect(formatValue(pressure, 14.6, "psi")).toBe((14.6).toLocaleString());
+    expect(formatValue(pressure, 14.6, "psi", 0)).toBe("15");
   });
 
   it("leave units they don't know alone", () => {

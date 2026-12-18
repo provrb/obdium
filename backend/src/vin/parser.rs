@@ -68,9 +68,17 @@ impl VIN {
     where
         T: Into<String> + std::fmt::Debug,
     {
-        let vin_string = vin.into();
-        if vin_string.len() != 17 {
+        let vin_string = vin.into().to_ascii_uppercase();
+        if vin_string.chars().count() != 17 {
             return Err(Error::InvalidVinLength);
+        }
+        // The rest takes slices of it, which only works on single bytes.
+        if let Some((pos, ch)) = vin_string.chars().enumerate().find(|(_, c)| !c.is_ascii_alphanumeric()) {
+            return Err(Error::InvalidCharacter {
+                ch,
+                pos: pos + 1,
+                msg: "A VIN only has letters and digits.",
+            });
         }
 
         let mut _vin = Self::default();
@@ -241,5 +249,18 @@ impl VIN {
         }
 
         self.vpic_connection()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_typed_vin_can_be_anything() {
+        assert!(matches!(VIN::new("\u{e9}\u{e9}\u{e9}12345678901"), Err(Error::InvalidVinLength)));
+        assert!(matches!(VIN::new("1G\u{e9}12345678901234"), Err(Error::InvalidCharacter { .. })));
+        assert!(matches!(VIN::new("1G1JC5SH5C4 12345"), Err(Error::InvalidCharacter { .. })));
+        assert_eq!(VIN::new("1m8gdm9axkp042788").unwrap().checksum().unwrap(), 'X');
     }
 }

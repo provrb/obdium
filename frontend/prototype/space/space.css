@@ -258,6 +258,63 @@
   font-size: 12px;
 }
 
+/* Tires */
+.wd-go {
+  align-self: flex-start;
+  margin-top: 8px;
+}
+.wd-tires {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin-top: 4px;
+}
+.wd-tires svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.wd-tires text {
+  text-anchor: middle;
+  font-family: var(--ui);
+  font-variant-numeric: tabular-nums;
+}
+.wd-tire circle {
+  fill: none;
+  stroke: var(--line-2);
+  stroke-width: 6;
+}
+.wd-tire-number {
+  fill: var(--text);
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.wd-tire-unit {
+  fill: var(--quiet);
+  font-size: 13px;
+}
+.wd-tire-name {
+  fill: var(--faint);
+  font-size: 12px;
+}
+/* Too small to read, and where each circle is says it already. */
+@container (max-height: 240px) {
+  .wd-tire-name {
+    display: none;
+  }
+}
+.wd-tire.stale .wd-tire-number {
+  opacity: 0.45;
+}
+.wd-tire.past circle {
+  stroke: var(--warn);
+}
+.wd-tire.past .wd-tire-number {
+  fill: var(--warn);
+}
+
 /* Graph */
 .wd-duration {
   position: absolute;

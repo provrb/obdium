@@ -211,6 +211,8 @@ impl Scalar {
             (KiloPascal, Pascal) => Some(Scalar::new(self.value * 1000.0, Unit::Pascal, None)),
             (Pascal, KiloPascal) => Some(Scalar::new(self.value / 1000.0, Unit::KiloPascal, None)),
 
+            (NoData, _) => None,
+            (from, to) if *from == to => Some(self.clone()),
             (_, _) => None,
         }
     }
@@ -250,7 +252,7 @@ impl Scalar {
     }
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UnitPreferences {
     speed: Unit,

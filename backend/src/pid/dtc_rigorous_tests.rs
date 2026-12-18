@@ -383,8 +383,16 @@ fn old_decoder(raw: &str) -> Vec<String> {
     // --- old OBD::read_iso_tp_response, minus the serial read
     let mut payload = Vec::new();
     let mut response = raw.replace("SEARCHING...", "");
-    let ecu_names = OBD::extract_ecu_names(&response);
-    OBD::strip_ecu_names(&mut response, ecu_names.as_slice());
+    let ecu_names: Vec<String> = response
+        .lines()
+        .filter_map(|line| {
+            let tokens: Vec<&str> = line.split_whitespace().collect();
+            (tokens.len() >= 3 && tokens[0].len() == 3).then(|| tokens[0].to_string())
+        })
+        .collect();
+    for name in &ecu_names {
+        response = response.replace(name, "");
+    }
     let stack_frames: Vec<&str> = response
         .split('\r')
         .filter(|l| !l.trim().is_empty())
@@ -873,4 +881,42 @@ fn readiness_comes_from_the_monitor_bytes() {
         fake_obd(&[("0101", "7E8 06 41 01 00 0F 40 40 \r\r")]).0.get_engine_type(),
         crate::engine::EngineType::CompressionIgnition
     );
+}
+
+#[test]
+fn freeze_frame_is_from_one_computer() {
+    // The gearbox answers first, with no code or with another moment.
+    let (mut obd, _) = fake_obd(&[
+        ("020200", "7E9 05 42 02 00 00 00 \r7E8 05 42 02 00 01 71 \r\r"),
+        ("020000", "7E9 07 42 00 00 00 00 00 00 \r7E8 07 42 00 00 08 18 00 00 \r\r"),
+        ("020500", "7E9 04 42 05 00 28 \r7E8 04 42 05 00 7B \r\r"),
+        // Cut short: one byte of two.
+        ("020C00", "7E9 05 42 0C 00 1A F8 \r7E8 04 42 0C 00 1A \r\r"),
+        ("020D00", "7E8 04 42 0D 00 32 \r\r"),
+    ]);
+    let frame = obd.get_freeze_frame().unwrap();
+    assert_eq!(frame.code, "P0171");
+    let readings: Vec<_> = frame.readings.iter().map(|r| (r.name, r.value.as_str())).collect();
+    assert_eq!(readings, [("Vehicle speed", "50 km/h"), ("Coolant temperature", "83°C")]);
+}
+
+#[test]
+fn a_silent_car_is_not_a_car_without_codes() {
+    let (mut obd, _) = fake_obd(&[]);
+    assert!(obd.scan_codes().is_none());
+
+    let (mut obd, _) = fake_obd(&[("0101", "7E8 06 41 01 00 07 E5 00 \r\r"), ("03", "7E8 02 43 00 \r\r")]);
+    let clean = obd.scan_codes().unwrap();
+    assert_eq!((clean.check_engine_light, clean.codes.len()), (Some(false), 0));
+
+    // Light on, from the gearbox; a stored and a pending code.
+    let (mut obd, _) = fake_obd(&[
+        ("0101", "7E8 06 41 01 00 07 E5 00 \r7E9 06 41 01 81 00 00 00 \r\r"),
+        ("03", "7E9 04 43 01 07 00 \r\r"),
+        ("07", "7E8 04 47 01 01 71 \r\r"),
+    ]);
+    let scan = obd.scan_codes().unwrap();
+    assert_eq!(scan.check_engine_light, Some(true));
+    let found: Vec<_> = scan.codes.iter().map(|(status, code)| (*status, code.dtc.as_str())).collect();
+    assert_eq!(found, [("STORED", "P0700"), ("PENDING", "P0171")]);
 }

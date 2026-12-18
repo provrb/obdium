@@ -14,7 +14,7 @@ import { templateWidgets } from "../space/templates";
 
 /** "unknown" is a kind made by a newer OBDium: shown as a placeholder and
  *  kept as it is. */
-export type WidgetKind = "value" | "graph" | "gauge" | "bar" | "list" | "status" | "codes" | "readiness" | "vehicle" | "notes" | "unknown";
+export type WidgetKind = "value" | "graph" | "gauge" | "bar" | "list" | "status" | "codes" | "readiness" | "vehicle" | "tires" | "notes" | "unknown";
 
 /** A widget's place on the Space's 12-column grid. */
 export interface LayoutRect {

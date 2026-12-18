@@ -109,6 +109,18 @@ function Sketch({ r, accent }: { r: LayoutRect; accent: string }) {
         </>
       );
       break;
+    case "tires": {
+      const r = Math.min(w * 0.16, h * 0.17);
+      body = (
+        <>
+          {title}
+          {[-1, 1].flatMap((side) => [0.36, 0.75].map((at) => (
+            <circle key={`${side}${at}`} cx={x + w / 2 + side * r * 1.35} cy={y + h * at} r={r} fill="none" stroke="currentColor" strokeWidth={0.9} opacity={0.3} />
+          )))}
+        </>
+      );
+      break;
+    }
     case "vehicle":
       body = (
         <>

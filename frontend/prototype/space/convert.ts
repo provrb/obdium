@@ -13,7 +13,7 @@ import type { Widget } from "./document";
 export const FORMAT = "obdium.space";
 export const FORMAT_VERSION = 1;
 
-const KNOWN: WidgetKind[] = ["value", "graph", "gauge", "bar", "list", "status", "codes", "readiness", "vehicle", "notes"];
+const KNOWN: WidgetKind[] = ["value", "graph", "gauge", "bar", "list", "status", "codes", "readiness", "vehicle", "tires", "notes"];
 const kindOf = (kind: string): WidgetKind => (KNOWN.includes(kind as WidgetKind) ? (kind as WidgetKind) : "unknown");
 
 /** The binding slot each kind reads, as in the Rust widget catalog. */

@@ -32,6 +32,7 @@ const KINDS: { kind: WidgetKind; name: string; description: string }[] = [
   { kind: "codes", name: "Trouble codes", description: "Codes from your last scan." },
   { kind: "readiness", name: "Readiness", description: "Finished emissions self-tests." },
   { kind: "vehicle", name: "Vehicle", description: "The car you are connected to." },
+  { kind: "tires", name: "Tire pressure", description: "The pressure at each wheel." },
   { kind: "notes", name: "Notes", description: "Text. Private by default." },
 ];
 
@@ -39,6 +40,7 @@ const NOTHING_TO_PICK: Partial<Record<WidgetKind, string>> = {
   notes: "Private unless you share it.",
   codes: "Shows the codes from your last scan. Never clears them.",
   readiness: "Shows the self-tests your car has and which have finished.",
+  tires: "Shows the pressure at each wheel, if your car's maker readings have it. Not every car sends it.",
   vehicle: "Shows the year, make, model and VIN. They are never saved in the Space.",
 };
 
@@ -65,7 +67,7 @@ export function Reading({ source, state }: { source: SourceInfo; state: SourceSt
   if (value !== null) {
     return (
       <span className={"pk-state value" + (state.kind === "stale" ? " stale" : "")} title={state.kind === "stale" ? describeState(state).label : "Latest reading"}>
-        {formatValue(source, value)}
+        {formatValue(source, value, unitOf(source.id))}
         {!source.states && <small>{unitOf(source.id)}</small>}
       </span>
     );

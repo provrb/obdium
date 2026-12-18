@@ -92,14 +92,14 @@ pub const SOURCES: &[Source] = sources![
     "obd.01.19" Normal ["O2 Sensor (6) Voltage (1)", "O2 Sensor (6) STFT"] |o| pair(o.read_oxygen_sensor(&SensorNumber::Sensor6));
     "obd.01.1A" Normal ["O2 Sensor (7) Voltage (1)", "O2 Sensor (7) STFT"] |o| pair(o.read_oxygen_sensor(&SensorNumber::Sensor7));
     "obd.01.1B" Normal ["O2 Sensor (8) Voltage (1)", "O2 Sensor (8) STFT"] |o| pair(o.read_oxygen_sensor(&SensorNumber::Sensor8));
-    "obd.01.24" Normal ["O2 Sensor (1) AFR", "O2 Sensor (1) Voltage (2)"] |o| pair(o.read_oxygen_sensor_abcd(&SensorNumber::Sensor1));
-    "obd.01.25" Normal ["O2 Sensor (2) AFR", "O2 Sensor (2) Voltage (2)"] |o| pair(o.read_oxygen_sensor_abcd(&SensorNumber::Sensor2));
-    "obd.01.26" Normal ["O2 Sensor (3) AFR", "O2 Sensor (3) Voltage (2)"] |o| pair(o.read_oxygen_sensor_abcd(&SensorNumber::Sensor3));
-    "obd.01.27" Normal ["O2 Sensor (4) AFR", "O2 Sensor (4) Voltage (2)"] |o| pair(o.read_oxygen_sensor_abcd(&SensorNumber::Sensor4));
-    "obd.01.28" Normal ["O2 Sensor (5) AFR", "O2 Sensor (5) Voltage (2)"] |o| pair(o.read_oxygen_sensor_abcd(&SensorNumber::Sensor5));
-    "obd.01.29" Normal ["O2 Sensor (6) AFR", "O2 Sensor (6) Voltage (2)"] |o| pair(o.read_oxygen_sensor_abcd(&SensorNumber::Sensor6));
-    "obd.01.2A" Normal ["O2 Sensor (7) AFR", "O2 Sensor (7) Voltage (2)"] |o| pair(o.read_oxygen_sensor_abcd(&SensorNumber::Sensor7));
-    "obd.01.2B" Normal ["O2 Sensor (8) AFR", "O2 Sensor (8) Voltage (2)"] |o| pair(o.read_oxygen_sensor_abcd(&SensorNumber::Sensor8));
+    "obd.01.24" Normal ["O2 Sensor (1) Lambda", "O2 Sensor (1) Voltage (2)"] |o| pair(o.read_oxygen_sensor_abcd(&SensorNumber::Sensor1));
+    "obd.01.25" Normal ["O2 Sensor (2) Lambda", "O2 Sensor (2) Voltage (2)"] |o| pair(o.read_oxygen_sensor_abcd(&SensorNumber::Sensor2));
+    "obd.01.26" Normal ["O2 Sensor (3) Lambda", "O2 Sensor (3) Voltage (2)"] |o| pair(o.read_oxygen_sensor_abcd(&SensorNumber::Sensor3));
+    "obd.01.27" Normal ["O2 Sensor (4) Lambda", "O2 Sensor (4) Voltage (2)"] |o| pair(o.read_oxygen_sensor_abcd(&SensorNumber::Sensor4));
+    "obd.01.28" Normal ["O2 Sensor (5) Lambda", "O2 Sensor (5) Voltage (2)"] |o| pair(o.read_oxygen_sensor_abcd(&SensorNumber::Sensor5));
+    "obd.01.29" Normal ["O2 Sensor (6) Lambda", "O2 Sensor (6) Voltage (2)"] |o| pair(o.read_oxygen_sensor_abcd(&SensorNumber::Sensor6));
+    "obd.01.2A" Normal ["O2 Sensor (7) Lambda", "O2 Sensor (7) Voltage (2)"] |o| pair(o.read_oxygen_sensor_abcd(&SensorNumber::Sensor7));
+    "obd.01.2B" Normal ["O2 Sensor (8) Lambda", "O2 Sensor (8) Voltage (2)"] |o| pair(o.read_oxygen_sensor_abcd(&SensorNumber::Sensor8));
     "obd.01.2F" Rare ["Fuel Tank Level"] |o| vec![o.fuel_tank_level()];
     "obd.01.64" Rare ["Idle Engine Torque", "Engine Point 1 Torque", "Engine Point 2 Torque", "Engine Point 3 Torque", "Engine Point 4 Torque"] |o| {
         let t = o.engine_percent_torque_data();
@@ -107,7 +107,7 @@ pub const SOURCES: &[Source] = sources![
     };
     "obd.01.63" Rare ["Reference Engine Torque"] |o| vec![o.reference_engine_torque()];
     "obd.01.50" Rare ["MAF Maximum Airflow Rate"] |o| vec![o.max_air_flow_rate_from_maf()];
-    "obd.01.4F" Rare ["Maximum AFR Value", "Maximum O2 Sensor Voltage", "Maximum O2 Sensor Current", "Maximum Intake Abs. Pressure"] |o| {
+    "obd.01.4F" Rare ["Maximum Lambda", "Maximum O2 Sensor Voltage", "Maximum O2 Sensor Current", "Maximum Intake Abs. Pressure"] |o| {
         let m = o.max_values_for();
         vec![m.0, m.1, m.2, m.3]
     };
@@ -238,7 +238,8 @@ pub struct Boost {
 impl Boost {
     /// The new boost reading, if `id` is one of its two parts.
     pub fn update(&mut self, id: &str, value: &Scalar) -> Option<Scalar> {
-        let known = (value.unit != Unit::NoData).then(|| value.clone());
+        // In one unit: the preference can change between the two.
+        let known = value.convert(Unit::KiloPascal);
         match id {
             MANIFOLD_PRESSURE => self.manifold = known,
             BAROMETRIC_PRESSURE => self.barometric = known,
@@ -285,9 +286,7 @@ mod tests {
             };
             let log = log.lock().unwrap();
             assert!(
-                log.last() == Some(&request)
-                    // Run time first has to know whether this is a diesel.
-                    && log.iter().all(|sent| *sent == request || sent == "0101"),
+                !log.is_empty() && log.iter().all(|sent| *sent == request),
                 "{}: {log:?}",
                 source.id
             );
@@ -453,6 +452,10 @@ mod tests {
         assert_eq!(value.unit, Unit::PSI);
         assert!((value.value - 7.25).abs() < 0.05, "{}", value.value);
         assert!(boost.update("obd.01.0C", &kpa(1.0)).is_none());
+        // Someone who reads psi, also when they change to it between the two.
+        let psi = kpa(150.0).convert(Unit::PSI).unwrap();
+        let value = boost.update(MANIFOLD_PRESSURE, &psi).unwrap();
+        assert!((value.value - 7.25).abs() < 0.05, "{}", value.value);
         let gone = boost.update(MANIFOLD_PRESSURE, &Scalar::no_data()).unwrap();
         assert_eq!(gone.unit, Unit::NoData);
     }

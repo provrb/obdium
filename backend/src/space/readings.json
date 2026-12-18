@@ -649,7 +649,7 @@
  },
  {
   "id": "obd.01.24",
-  "name": "Oxygen sensor 1 air-fuel ratio",
+  "name": "Oxygen sensor 1 lambda",
   "technical": "0124",
   "kind": "number",
   "unit": "",
@@ -661,7 +661,7 @@
  },
  {
   "id": "obd.01.25",
-  "name": "Oxygen sensor 2 air-fuel ratio",
+  "name": "Oxygen sensor 2 lambda",
   "technical": "0125",
   "kind": "number",
   "unit": "",
@@ -673,7 +673,7 @@
  },
  {
   "id": "obd.01.26",
-  "name": "Oxygen sensor 3 air-fuel ratio",
+  "name": "Oxygen sensor 3 lambda",
   "technical": "0126",
   "kind": "number",
   "unit": "",
@@ -685,7 +685,7 @@
  },
  {
   "id": "obd.01.27",
-  "name": "Oxygen sensor 4 air-fuel ratio",
+  "name": "Oxygen sensor 4 lambda",
   "technical": "0127",
   "kind": "number",
   "unit": "",
@@ -697,7 +697,7 @@
  },
  {
   "id": "obd.01.28",
-  "name": "Oxygen sensor 5 air-fuel ratio",
+  "name": "Oxygen sensor 5 lambda",
   "technical": "0128",
   "kind": "number",
   "unit": "",
@@ -709,7 +709,7 @@
  },
  {
   "id": "obd.01.29",
-  "name": "Oxygen sensor 6 air-fuel ratio",
+  "name": "Oxygen sensor 6 lambda",
   "technical": "0129",
   "kind": "number",
   "unit": "",
@@ -721,7 +721,7 @@
  },
  {
   "id": "obd.01.2A",
-  "name": "Oxygen sensor 7 air-fuel ratio",
+  "name": "Oxygen sensor 7 lambda",
   "technical": "012A",
   "kind": "number",
   "unit": "",
@@ -733,7 +733,7 @@
  },
  {
   "id": "obd.01.2B",
-  "name": "Oxygen sensor 8 air-fuel ratio",
+  "name": "Oxygen sensor 8 lambda",
   "technical": "012B",
   "kind": "number",
   "unit": "",

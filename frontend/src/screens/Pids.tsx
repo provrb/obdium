@@ -3,6 +3,8 @@
 
 import { ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { sourceForLegacy } from "../../prototype/space/sources";
+import { isEquation, onlyReads } from "../lib/equation";
 import { scrollFade } from "../lib/scrollFade";
 import { createStore, useStore } from "../lib/store";
 import { notify } from "../state/notifications";
@@ -354,13 +356,16 @@ function formProblem({ name, mode, pid, equation }: FormValues, customPids: Cust
   if (customPids.some((other) => other.name.toUpperCase() === name.toUpperCase())) {
     return "A PID with that name already exists.";
   }
+  if (sourceForLegacy(name)) return "Live data already has a reading with that name.";
   if (!/^[0-9A-F]{2}$/.test(mode)) return "Mode is two hex digits, like 01 or 22.";
+  if (!onlyReads(mode)) return "Only modes that read are allowed: 01, 02, 05, 06, 09, 1A, 21 and 22.";
   if (!/^([0-9A-F]{2}){1,3}$/.test(pid)) return "PID is two, four or six hex digits, like 0C or 1234.";
   if (!equation) return "Enter the equation that turns the reply into a number, like (256*A+B)/4.";
   if (!/^[A-E0-9+\-*/%^().\s]+$/.test(equation)) {
     return "Only A to E, numbers and + - * / % ^ ( ) are allowed.";
   }
   if (!/[A-E]/.test(equation)) return "Use at least one byte from the reply: A, B, C, D or E.";
+  if (!isEquation(equation)) return "The equation isn't complete. Check the brackets and signs.";
   return null;
 }
 

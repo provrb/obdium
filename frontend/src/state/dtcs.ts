@@ -7,7 +7,7 @@ import { saveFile, whyNotSaved } from "../lib/saveFile";
 import { createStore } from "../lib/store";
 import { emit, invoke, listen, writeText } from "../tauri";
 import { isConnected } from "./connection";
-import { notify } from "./notifications";
+import { endNotice, notify } from "./notifications";
 import { settings } from "./settings";
 import { goToScreen, ui } from "./ui";
 
@@ -379,10 +379,18 @@ const aiPoll = setInterval(() => {
 listen<FreezeFrame | null>("freeze-frame", (payload) => dtcs.set({ freezeFrame: payload || null }));
 
 listen<Dtc[] | null>("update-dtcs", (payload) => {
-  const codes = Array.isArray(payload) ? payload : [];
+  // Null: the car didn't answer. That isn't a car without codes.
+  if (!Array.isArray(payload)) {
+    const asked = dtcs.get().scanning;
+    dtcs.set({ scanning: false });
+    if (asked && isConnected()) notify({ key: "scan", kind: "problem", text: "Couldn't read the codes.", why: "Your car didn't answer. Check that the ignition is on, then scan again." });
+    return;
+  }
+  const codes = payload;
   const openRows = new Set(dtcs.get().openRows);
   // Open the only code straight away; it's what the user wants to read.
   if (codes.length === 1) openRows.add(rowId(codes[0]));
+  endNotice("scan");
   dtcs.set({ codes, scanned: true, scanning: false, scannedAt: new Date(), openRows });
 
   if (settings.get().values.saveDtcs) exportDtcs(true);

@@ -1,9 +1,10 @@
 use serde::{Deserialize, Serialize};
 use sqlite::State;
-use std::{default, fmt};
+use std::fmt;
 
 use crate::{
     engine::EngineType,
+    response::answers,
     scalar::{Scalar, Unit},
     Command, Error, Response, CODE_DESC_DB_PATH, OBD,
 };
@@ -262,6 +263,12 @@ pub struct FreezeFrame {
     pub readings: Vec<FreezeFrameReading>,
 }
 
+pub struct CodeScan {
+    pub check_engine_light: Option<bool>,
+    /// Each with its status: STORED, PENDING or PERMANENT.
+    pub codes: Vec<(&'static str, TroubleCode)>,
+}
+
 /// What a freeze frame reading's bytes mean.
 enum Reading {
     /// value = f(A, B), in `unit`, shown with `decimals`
@@ -334,8 +341,8 @@ impl OBD {
     /// Asks which service 02 PIDs the car supports first, then reads only
     /// those of [`FREEZE_FRAME_PIDS`], so a scan stays quick.
     pub fn get_freeze_frame(&mut self) -> Option<FreezeFrame> {
-        let code = self.get_freeze_frame_dtc().into_iter().next()?;
-        let supported = self.freeze_frame_supported_pids();
+        let (ecu, code) = self.freeze_frame_cause()?;
+        let supported = self.freeze_frame_supported_pids(&ecu);
         let preferences = self.unit_preferences;
 
         let mut readings = Vec::new();
@@ -343,10 +350,14 @@ impl OBD {
             if supported.as_ref().is_some_and(|s| !s.contains(pid)) {
                 continue;
             }
-            let Some(bytes) = self.freeze_frame_bytes(*pid) else {
+            let Some(bytes) = self.freeze_frame_bytes(*pid, &ecu) else {
                 continue;
             };
-            let (a, b) = (bytes[0], bytes.get(1).copied().unwrap_or(0));
+            // Engine speed, air flow, run time and voltage take two bytes.
+            let (a, b) = match (pid, bytes.get(1)) {
+                (0x0C | 0x10 | 0x1F | 0x42, None) => continue,
+                (_, b) => (bytes[0], b.copied().unwrap_or(0)),
+            };
             let value = match reading {
                 Reading::FuelSystem => fuel_system_status(a).map(str::to_string),
                 Reading::Number(formula, unit, decimals) => {
@@ -364,11 +375,11 @@ impl OBD {
 
     /// Service 02 PIDs the car supports (frame 0), from the 00/20/40
     /// bitmaps. `None` when the car doesn't say, so every PID is tried.
-    fn freeze_frame_supported_pids(&mut self) -> Option<Vec<u8>> {
+    fn freeze_frame_supported_pids(&mut self, ecu: &str) -> Option<Vec<u8>> {
         let mut supported = Vec::new();
         let mut base = 0x00u8;
         loop {
-            let bytes = self.freeze_frame_bytes(base)?;
+            let bytes = self.freeze_frame_bytes(base, ecu)?;
             if bytes.len() < 4 {
                 return (base > 0).then_some(supported);
             }
@@ -387,36 +398,41 @@ impl OBD {
         }
     }
 
-    /// The data bytes of a service 02 reply for `pid`, frame 0: the reply
-    /// is `42 <pid> <frame> <data...>`.
-    fn freeze_frame_bytes(&mut self, pid: u8) -> Option<Vec<u8>> {
+    /// The data bytes of every computer's service 02 reply for `pid`, frame
+    /// 0, the engine's first: the reply is `42 <pid> <frame> <data...>`.
+    fn freeze_frame_replies(&mut self, pid: u8) -> Vec<(String, Vec<u8>)> {
         let raw = self.request_raw(&format!("02{pid:02X}00"));
-        reassemble_iso_tp(&raw).into_iter().find_map(|(_, payload, framing)| {
-            // Header-less single frames keep their length byte in front.
-            let payload = match (framing, payload.first()) {
-                (Framing::Bare, Some(len)) if *len as usize == payload.len() - 1 => &payload[1..],
-                _ => &payload[..],
-            };
-            match payload {
-                [0x42, p, _frame, data @ ..] if *p == pid && !data.is_empty() => Some(data.to_vec()),
-                _ => None,
-            }
-        })
+        let mut replies: Vec<_> = reassemble_iso_tp(&raw)
+            .into_iter()
+            .filter_map(|(ecu, payload, framing)| {
+                // Header-less single frames keep their length byte in front.
+                let payload = match (framing, payload.first()) {
+                    (Framing::Bare, Some(len)) if *len as usize == payload.len() - 1 => &payload[1..],
+                    _ => &payload[..],
+                };
+                match payload {
+                    [0x42, p, _frame, data @ ..] if *p == pid && !data.is_empty() => Some((ecu, data.to_vec())),
+                    _ => None,
+                }
+            })
+            .collect();
+        replies.sort_by_key(|(ecu, _)| !matches!(ecu.as_str(), "7E8" | "10"));
+        replies
     }
 
-    /// Get the DTC that caused the freeze frame.
-    pub fn get_freeze_frame_dtc(&mut self) -> Vec<TroubleCode> {
-        // Reply payload: 42 02 <frame no.> <A> <B>
-        let raw = self.request_raw("020200");
-        let mut codes = Vec::new();
-        for (_, payload, _) in reassemble_iso_tp(&raw) {
-            if let [0x42, 0x02, _frame, a, b, ..] = payload[..] {
-                if let Some(code) = TroubleCode::from_bytes(a, b, false) {
-                    codes.push(code);
-                }
-            }
-        }
-        codes
+    /// One computer's answer: another's snapshot is of another moment.
+    fn freeze_frame_bytes(&mut self, pid: u8, from: &str) -> Option<Vec<u8>> {
+        self.freeze_frame_replies(pid)
+            .into_iter()
+            .find_map(|(ecu, data)| (ecu == from).then_some(data))
+    }
+
+    /// The code that caused the freeze frame, and the computer that has it.
+    fn freeze_frame_cause(&mut self) -> Option<(String, TroubleCode)> {
+        self.freeze_frame_replies(0x02).into_iter().find_map(|(ecu, data)| match data[..] {
+            [a, b, ..] => TroubleCode::from_bytes(a, b, false).map(|code| (ecu, code)),
+            _ => None,
+        })
     }
 
     /// Permanent DTCs (service 0A). These stay until the car's own
@@ -433,11 +449,6 @@ impl OBD {
         OBD::decode_trouble_codes(&raw, 0x47, false)
     }
 
-    /// Sends a request and returns the adapter's raw reply text (up to the
-    /// `>` prompt), or an empty string on failure.
-    ///
-    /// In demo mode the reply comes from the recorded requests file, and
-    /// while recording it is saved there, like every other request.
     /// Which service 01 PIDs the car has, asked range by range. Each range's
     /// last bit says whether there is a next one.
     pub fn supported_pids(&mut self) -> crate::polling::SupportedPids {
@@ -479,6 +490,11 @@ impl OBD {
             .reduce(|all, one| all | one)
     }
 
+    /// Sends a request and returns the adapter's raw reply text (up to the
+    /// `>` prompt), or an empty string on failure.
+    ///
+    /// In demo mode the reply comes from the recorded requests file, and
+    /// while recording it is saved there, like every other request.
     pub(crate) fn request_raw(&mut self, request: &str) -> String {
         let mut command = Command::new_arb(request);
         if self.replay_requests {
@@ -495,7 +511,7 @@ impl OBD {
         let raw = self.read_until(b'>').unwrap_or_default();
 
         if self.record_requests {
-            self.save_request(&command, &Response::new(raw.clone(), raw.clone()));
+            self.save_request(&command, &Response::text(raw.clone()));
         }
         raw
     }
@@ -639,8 +655,9 @@ impl OBD {
     }
 
     pub fn has_check_engine_light(&mut self) -> bool {
-        let response = self.query(Command::new_pid(b"0101"));
-        (response.a_value() as u32 & 0x80) != 0
+        // Any computer can turn it on, not just the engine's.
+        let raw = self.request_raw("0101");
+        answers("0101", &raw).iter().any(|(_, data)| data[0] & 0x80 != 0)
     }
 
     pub fn warm_ups_since_codes_cleared(&mut self) -> Scalar {
@@ -659,8 +676,41 @@ impl OBD {
     }
 
     pub fn get_num_trouble_codes(&mut self) -> u32 {
-        let response = self.query(Command::new_pid(b"0101"));
-        response.a_value() as u32 & 0x7F
+        let raw = self.request_raw("0101");
+        answers("0101", &raw).iter().map(|(_, data)| u32::from(data[0] & 0x7F)).sum()
+    }
+
+    /// Every stored, pending and permanent code, and whether the check engine
+    /// light is on. `None` when the car didn't answer, which is not the same
+    /// as having no codes.
+    pub fn scan_codes(&mut self) -> Option<CodeScan> {
+        // Every car answers 0101, also one without codes.
+        let mut status = || {
+            let raw = self.request_raw("0101");
+            answers("0101", &raw).into_iter().map(|(_, data)| data[0]).reduce(|all, one| {
+                all & 0x80 | one & 0x80 | (all & 0x7F).saturating_add(one & 0x7F).min(0x7F)
+            })
+        };
+        let status = status().or_else(status);
+
+        let mut stored = self.get_trouble_codes();
+        // The car counts some, so the answer was lost on the way.
+        if stored.is_empty() && status.is_some_and(|status| status & 0x7F > 0) {
+            stored = self.get_trouble_codes();
+        }
+        let codes: Vec<_> = [
+            ("STORED", stored),
+            ("PENDING", self.get_pending_trouble_codes()),
+            ("PERMANENT", self.get_permanant_trouble_codes()),
+        ]
+        .into_iter()
+        .flat_map(|(status, codes)| codes.into_iter().map(move |code| (status, code)))
+        .collect();
+
+        (status.is_some() || !codes.is_empty()).then(|| CodeScan {
+            check_engine_light: status.map(|status| status & 0x80 != 0),
+            codes,
+        })
     }
 
     /// Stored (confirmed) DTCs, service 03. These are the codes that turn on
@@ -965,8 +1015,10 @@ fn join_frames(raw: &str, whole: bool) -> Vec<(String, Vec<u8>, Framing)> {
         } else if tokens.len() >= 5 && tokens[0] == "18" && tokens[1] == "DA" {
             (tokens[3].to_string(), &tokens[4..], true)
         } else if tokens.len() >= 5 && is_legacy_header(tokens[0], tokens[1]) {
-            // legacy header (3 bytes) + data + checksum
-            (tokens[2].to_string(), &tokens[3..tokens.len() - 1], false)
+            // legacy header (3 bytes) + data + checksum. KWP says the length in
+            // the first byte, or in a fourth one where that says 0.
+            let start = if tokens[0] == "80" { 4 } else { 3 };
+            (tokens[2].to_string(), &tokens[start..tokens.len() - 1], false)
         } else {
             (String::new(), &tokens[..], false)
         };
@@ -993,6 +1045,9 @@ fn join_frames(raw: &str, whole: bool) -> Vec<(String, Vec<u8>, Framing)> {
             // single frame
             0x0 => {
                 let len = (pci & 0x0F) as usize;
+                if whole && bytes.len() < 1 + len {
+                    continue;
+                }
                 let end = (1 + len).min(bytes.len());
                 done.push((ecu, bytes[1..end].to_vec(), Framing::IsoTp));
             }

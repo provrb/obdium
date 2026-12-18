@@ -4,7 +4,8 @@
 //! byte saying which of their values the car really has. A value it doesn't
 //! have is no data, whatever the bytes in its place say.
 
-use crate::diagnostics::{fuel_system_status, whole_messages, Framing};
+use crate::diagnostics::fuel_system_status;
+use crate::response::answers;
 use crate::scalar::{Scalar, Unit};
 use crate::OBD;
 
@@ -33,22 +34,11 @@ fn if_has(data: &[u8], bit: u8, value: Option<f32>) -> Option<f32> {
 
 impl OBD {
     /// The data bytes of the answer to `01 <pid>`, without service and PID,
-    /// from the first computer that has any.
+    /// from the engine if it has any.
     fn standard_bytes(&mut self, pid: u8) -> Vec<u8> {
-        let raw = self.request_raw(&format!("01{pid:02X}"));
-        whole_messages(&raw)
-            .into_iter()
-            .find_map(|(_, payload, framing)| {
-                let payload = match (framing, payload.first()) {
-                    (Framing::Bare, Some(len)) if *len as usize == payload.len() - 1 => &payload[1..],
-                    _ => &payload[..],
-                };
-                match payload {
-                    [0x41, p, data @ ..] if *p == pid && !data.is_empty() => Some(data.to_vec()),
-                    _ => None,
-                }
-            })
-            .unwrap_or_default()
+        let request = format!("01{pid:02X}");
+        let raw = self.request_raw(&request);
+        answers(&request, &raw).into_iter().next().map(|(_, data)| data).unwrap_or_default()
     }
 
     fn reading(&self, value: Option<f32>, unit: Unit) -> Scalar {

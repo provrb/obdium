@@ -139,6 +139,10 @@ export const MAKER_READINGS = [
   makerReading("22210B", "7E1", "Gearbox oil temperature", "Transmission", "°C", 81),
   makerReading("223808", "7E1", "Selected gear", "Transmission", "", 4, "confirmed", { 0: "Park", 1: "Reverse", 2: "Neutral", 3: "Drive 1", 4: "Drive 2" }),
   makerReading("222203", "714", "Distance to oil change", "Trips", "km", 8400, "confirmed", null, 30000),
+  makerReading("222A01", "750", "Front left tire pressure", "Tires", "bar", 2.35, "confirmed", null, 5),
+  makerReading("222A02", "750", "Front right tire pressure", "Tires", "bar", 2.32, "confirmed", null, 5),
+  makerReading("222A03", "750", "Rear left tire pressure", "Tires", "bar", 1.71, "confirmed", null, 5),
+  makerReading("222A04", "750", "Rear right tire pressure", "Tires", "bar", 2.28, "confirmed", null, 5),
   makerReading("222294", "714", "Battery voltage at the dash", "Electrical", "V", 14.1, "related-make", null, 16),
 ];
 

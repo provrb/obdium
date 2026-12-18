@@ -163,6 +163,11 @@ impl Reading {
     }
 
     fn pace(&self) -> Pace {
+        let name = self.name.to_lowercase();
+        // The sensors themselves only report every minute or so.
+        if name.contains("tire") && name.contains("pressure") {
+            return Pace::Rare;
+        }
         match self.unit.as_str() {
             "°C" | "°F" | "%" => Pace::Slow,
             "km" | "mi" | "days" | "months" | "h" => Pace::Rare,

@@ -58,7 +58,7 @@ impl OBD {
 
     pub fn turbocharger_rpm(&mut self) -> Scalar {
         let response = self.query(Command::new_pid(b"0174"));
-        if *response.get_payload_size() == 0 {
+        if response.payload_size() < 5 {
             return Scalar::no_data();
         }
 

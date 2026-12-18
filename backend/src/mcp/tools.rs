@@ -20,10 +20,10 @@ use serde_json::{json, Value};
 
 use super::{Activity, ActivityPhase, McpContext};
 use crate::{
-    diagnostics::TroubleCode,
+    diagnostics::CodeScan,
     explain::{self, AiExplanation, Cause, ScannedCode, ShownExplanation, VehicleContext},
     scalar::{Scalar, Unit},
-    polling::PausePolling, BankNumber, Command, OBD,
+    polling::PausePolling, BankNumber, OBD,
 };
 
 const NOT_CONNECTED: &str = "No vehicle is connected. Ask the user to plug in their ELM327 \
@@ -307,20 +307,14 @@ impl ObdMcp {
 }
 
 /// Reads stored, pending and permanent codes, remembers them for
-/// explanations, and returns (check engine light, codes).
-fn scan_codes(obd: &mut OBD) -> (bool, Vec<(&'static str, TroubleCode)>) {
-    let check_engine_light = obd.has_check_engine_light();
-    let codes: Vec<(&'static str, TroubleCode)> = [
-        ("STORED", obd.get_trouble_codes()),
-        ("PENDING", obd.get_pending_trouble_codes()),
-        ("PERMANENT", obd.get_permanant_trouble_codes()),
-    ]
-    .into_iter()
-    .flat_map(|(status, codes)| codes.into_iter().map(move |code| (status, code)))
-    .collect();
+/// explanations. An error when the car didn't answer.
+fn scan_codes(obd: &mut OBD) -> Result<CodeScan, String> {
+    let scan = obd
+        .scan_codes()
+        .ok_or("The vehicle didn't answer, so its codes are unknown. Check that the ignition is on.")?;
 
     explain::remember_codes(
-        codes
+        scan.codes
             .iter()
             .map(|(status, code)| ScannedCode {
                 code: code.dtc.clone(),
@@ -328,9 +322,9 @@ fn scan_codes(obd: &mut OBD) -> (bool, Vec<(&'static str, TroubleCode)>) {
                 description: code.description.clone(),
             })
             .collect(),
-        Some(check_engine_light),
+        scan.check_engine_light,
     );
-    (check_engine_light, codes)
+    Ok(scan)
 }
 
 #[tool_router]
@@ -403,9 +397,9 @@ impl ObdMcp {
     )]
     async fn read_trouble_codes(&self) -> Result<String, String> {
         self.with_obd(|obd| {
-            let (check_engine_light, scanned) = scan_codes(obd);
+            let CodeScan { check_engine_light, codes } = scan_codes(obd)?;
 
-            let codes: Vec<Value> = scanned
+            let codes: Vec<Value> = codes
                 .into_iter()
                 .map(|(status, code)| {
                     let offline = explain::offline_explanation(&code.dtc);
@@ -599,14 +593,7 @@ impl ObdMcp {
         }
 
         self.with_obd(move |obd| {
-            obd.send_command(&mut Command::new_arb(&command))
-                .map_err(|err| err.to_string())?;
-
-            let response = obd.get_pid_response().map_err(|err| err.to_string())?;
-            Ok(response
-                .raw_response()
-                .unwrap_or_else(|| "(no response)".to_string())
-                .replace('\n', " "))
+            obd.run_text(&command).map_err(|err| err.to_string())
         })
         .await
     }
@@ -734,8 +721,9 @@ impl ServerHandler for ObdMcp {
 
         // Use the app's last scan; scan now if there is none (or the car
         // was never decoded) and a vehicle is connected.
+        let mut unread = None;
         if explain::cached_codes().is_empty() || explain::cached_vehicle().is_none() {
-            let _ = self
+            let read = self
                 .with_obd(|obd| {
                     if explain::cached_vehicle().is_none() {
                         if let Some(vin) = obd.get_vin() {
@@ -743,11 +731,12 @@ impl ServerHandler for ObdMcp {
                         }
                     }
                     if explain::cached_codes().is_empty() {
-                        scan_codes(obd);
+                        scan_codes(obd)?;
                     }
                     Ok(())
                 })
                 .await;
+            unread = read.err();
         }
 
         let requests = match &code {
@@ -755,7 +744,9 @@ impl ServerHandler for ObdMcp {
             None => explain::requests_for_scan(),
         };
 
-        let text = if requests.is_empty() {
+        let text = if let (true, Some(why)) = (requests.is_empty(), unread) {
+            format!("OBDium couldn't read this vehicle's trouble codes: {why} Tell the user that.")
+        } else if requests.is_empty() {
             "OBDium's last scan found no trouble codes on this vehicle. Tell the user there \
              are no codes to explain, and that pending codes can take a drive or two to \
              appear."

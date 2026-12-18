@@ -88,7 +88,7 @@ impl OBD {
         };
 
         let response = self.query(command);
-        if *response.get_payload_size() == 0 {
+        if response.payload_size() < 2 {
             return (Scalar::no_data(), Scalar::no_data());
         }
 
@@ -133,7 +133,7 @@ impl OBD {
         };
 
         let response = self.query(command);
-        if *response.get_payload_size() == 0 {
+        if response.payload_size() < 4 {
             return (Scalar::no_data(), Scalar::no_data());
         }
 
@@ -150,7 +150,7 @@ impl OBD {
     pub fn read_mass_air_flow_sensor(&mut self) -> (Scalar, Scalar) {
         let mut data = (Scalar::no_data(), Scalar::no_data());
         let response = self.query(Command::new_pid(b"0166"));
-        if *response.get_payload_size() == 0 {
+        if response.payload_size() < 5 {
             return data;
         }
 

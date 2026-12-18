@@ -140,14 +140,14 @@ export const SOURCES: SourceInfo[] = [
   obd("19", "Oxygen sensor 6 voltage", "V", 2, [0, 1.275], "Fuel and air", "O2 Sensor (6) Voltage (1)"),
   obd("1A", "Oxygen sensor 7 voltage", "V", 2, [0, 1.275], "Fuel and air", "O2 Sensor (7) Voltage (1)"),
   obd("1B", "Oxygen sensor 8 voltage", "V", 2, [0, 1.275], "Fuel and air", "O2 Sensor (8) Voltage (1)"),
-  obd("24", "Oxygen sensor 1 air-fuel ratio", "", 3, [0, 2], "Fuel and air", "O2 Sensor (1) AFR"),
-  obd("25", "Oxygen sensor 2 air-fuel ratio", "", 3, [0, 2], "Fuel and air", "O2 Sensor (2) AFR"),
-  obd("26", "Oxygen sensor 3 air-fuel ratio", "", 3, [0, 2], "Fuel and air", "O2 Sensor (3) AFR"),
-  obd("27", "Oxygen sensor 4 air-fuel ratio", "", 3, [0, 2], "Fuel and air", "O2 Sensor (4) AFR"),
-  obd("28", "Oxygen sensor 5 air-fuel ratio", "", 3, [0, 2], "Fuel and air", "O2 Sensor (5) AFR"),
-  obd("29", "Oxygen sensor 6 air-fuel ratio", "", 3, [0, 2], "Fuel and air", "O2 Sensor (6) AFR"),
-  obd("2A", "Oxygen sensor 7 air-fuel ratio", "", 3, [0, 2], "Fuel and air", "O2 Sensor (7) AFR"),
-  obd("2B", "Oxygen sensor 8 air-fuel ratio", "", 3, [0, 2], "Fuel and air", "O2 Sensor (8) AFR"),
+  obd("24", "Oxygen sensor 1 lambda", "", 3, [0, 2], "Fuel and air", "O2 Sensor (1) Lambda"),
+  obd("25", "Oxygen sensor 2 lambda", "", 3, [0, 2], "Fuel and air", "O2 Sensor (2) Lambda"),
+  obd("26", "Oxygen sensor 3 lambda", "", 3, [0, 2], "Fuel and air", "O2 Sensor (3) Lambda"),
+  obd("27", "Oxygen sensor 4 lambda", "", 3, [0, 2], "Fuel and air", "O2 Sensor (4) Lambda"),
+  obd("28", "Oxygen sensor 5 lambda", "", 3, [0, 2], "Fuel and air", "O2 Sensor (5) Lambda"),
+  obd("29", "Oxygen sensor 6 lambda", "", 3, [0, 2], "Fuel and air", "O2 Sensor (6) Lambda"),
+  obd("2A", "Oxygen sensor 7 lambda", "", 3, [0, 2], "Fuel and air", "O2 Sensor (7) Lambda"),
+  obd("2B", "Oxygen sensor 8 lambda", "", 3, [0, 2], "Fuel and air", "O2 Sensor (8) Lambda"),
   obd("1F", "Run time since start", "s", 0, [0, 7200], "Engine", "Engine Runtime (Session)", SLOW),
   obd("A6", "Odometer", "km", 0, [0, 500000], "Vehicle", "Odometer", RARE),
   obd("21", "Distance with the check engine light on", "km", 0, [0, 1000], "Vehicle", "Dist. With Check Engine Light", RARE),
@@ -214,12 +214,14 @@ let makerByName = new Map<string, SourceInfo>();
 export const makerSources = createStore({
   /** The ones worth offering: the car answered them, or they are on Live data. */
   offered: [] as SourceInfo[],
+  /** Everything listed for this car, answered or not. */
+  all: [] as SourceInfo[],
 });
 
 export function setMakerSources(all: SourceInfo[], offered: Set<string>) {
   makerById = new Map(all.map((source) => [source.id, source]));
   makerByName = new Map(all.map((source) => [source.name.toLowerCase(), source]));
-  makerSources.set({ offered: all.filter((source) => offered.has(source.id)) });
+  makerSources.set({ all, offered: all.filter((source) => offered.has(source.id)) });
 }
 
 // Readings in the open recording that this car doesn't have.
@@ -256,13 +258,22 @@ export function setRecordedSources(all: { id: string; name: string; unit: string
   }
 }
 
+/** The open recording's readings that aren't standard ones. */
+export const recordedSources = () => [...recordedById.values()];
+
 export const sourceInfo = (id: string) => byId.get(id) ?? makerById.get(id) ?? recordedById.get(id);
 export const sourceForLegacy = (name: string) => byLegacy.get(name.trim().toLowerCase()) ?? makerByName.get(name.trim().toLowerCase());
 
-/** A value at the source's precision: 12.62 V, never 13. `precision` can ask
- *  for fewer decimals, never more than the source has. */
-export function formatValue(source: SourceInfo, value: number, precision?: number) {
-  const decimals = Math.min(precision ?? source.decimals, source.decimals);
+/** Decimals worth showing in a unit bigger than the standard one: 1 psi is
+ *  7 kPa, so whole psi would hide most changes. */
+const FINER: Record<string, number> = { psi: 1, "gal/h": 2 };
+export const decimalsOf = (source: SourceInfo, unit: string) => (unit === source.unit ? source.decimals : Math.max(source.decimals, FINER[unit] ?? 0));
+
+/** A value at the source's precision in the unit shown: 12.62 V, never 13.
+ *  `precision` can ask for fewer decimals, never more than it has. */
+export function formatValue(source: SourceInfo, value: number, unit: string, precision?: number) {
+  const most = decimalsOf(source, unit);
+  const decimals = Math.min(precision ?? most, most);
   if (source.states) return source.states[value] ?? String(value);
   return value.toLocaleString(undefined, {
     minimumFractionDigits: decimals,

@@ -8,7 +8,7 @@ use thiserror::Error;
 
 use crate::cmd::{Command, CommandType};
 use crate::link::{self, Address, DemoLink, Link};
-use crate::response::Response;
+use crate::response::{answers, Response};
 use crate::scalar::{Scalar, Unit, UnitPreferences};
 use crate::vin::VIN;
 use crate::MODE22_PIDS_DB_PATH;
@@ -213,6 +213,42 @@ pub(crate) fn has_vehicle_data(reply: &str) -> bool {
 fn parse_voltage(reply: &str) -> Option<f32> {
     let number = reply.trim().trim_end_matches(['V', 'v']).trim();
     number.parse::<f32>().ok().filter(|v| v.is_finite() && *v >= 0.0)
+}
+
+/// The VIN in an answer to `0902`. CAN cars send it in one piece, older ones
+/// four characters at a time, each with its number in front.
+fn read_vin(raw: &str) -> Option<String> {
+    let mut pieces: std::collections::BTreeMap<(usize, String, u8), Vec<u8>> = Default::default();
+    for (order, (ecu, data)) in answers("0902", raw).into_iter().enumerate() {
+        let (number, text) = data.split_first()?;
+        // Keeps the engine's first, but every piece from one computer together.
+        let first = pieces.keys().find(|(_, e, _)| *e == ecu).map_or(order, |(first, ..)| *first);
+        pieces.entry((first, ecu, *number)).or_insert_with(|| text.to_vec());
+    }
+    let mut vins: Vec<(String, String)> = Vec::new();
+    for ((_, ecu, _), text) in pieces {
+        let text = text.iter().filter(|b| b.is_ascii_alphanumeric()).map(|b| *b as char);
+        match vins.last_mut().filter(|(last, _)| *last == ecu) {
+            Some((_, vin)) => vin.extend(text),
+            None => vins.push((ecu, text.collect())),
+        }
+    }
+    vins.into_iter().map(|(_, vin)| vin).find(|vin| vin.len() == 17)
+}
+
+#[test]
+fn vin_on_every_protocol() {
+    let can = "7E8 10 14 49 02 01 34 54 31 \r7E8 21 42 31 31 48 4B 35 4B \r7E8 22 55 31 32 33 34 35 36 \r\r";
+    let long = can.replace("7E8", "18 DA F1 10");
+    // The gearbox sends its own copy in between.
+    let two = "7E9 10 14 49 02 01 34 54 31 \r7E8 10 14 49 02 01 34 54 31 \r7E9 21 42 31 31 48 4B 35 4B \r7E8 21 42 31 31 48 4B 35 4B \r7E9 22 55 31 32 33 34 35 36 \r7E8 22 55 31 32 33 34 35 36 \r\r";
+    let old = "48 6B 10 49 02 01 00 00 00 34 C4 \r48 6B 10 49 02 02 54 31 42 31 C4 \r48 6B 10 49 02 03 31 48 4B 35 C4 \r48 6B 10 49 02 04 4B 55 31 32 C4 \r48 6B 10 49 02 05 33 34 35 36 C4 \r\r";
+    for raw in [can, long.as_str(), two, old] {
+        assert_eq!(read_vin(raw).as_deref(), Some("4T1B11HK5KU123456"), "{raw}");
+    }
+    for raw in ["NO DATA\r", "7E8 03 7F 09 12 \r", "7E8 10 14 49 02 01 34 54 31 \r7E8 22 55 31 32 33 34 35 36 \r", "7E8 02 49 02 \r", ""] {
+        assert_eq!(read_vin(raw), None, "{raw}");
+    }
 }
 
 #[test]
@@ -665,196 +701,55 @@ impl OBD {
     pub fn get_at_response(&mut self) -> Result<Response, Error> {
         let response = self.read_until(b'>')?;
 
-        let meta_data = Response {
-            raw_response: Some(response.clone()),
-            formatted_response: Some(response.replace("\r", "")),
+        Ok(Response::text(response))
+    }
 
-            ..Default::default()
+    /// Sends something typed by hand and returns what came back, as it came.
+    pub fn run_text(&mut self, command: &str) -> Result<String, Error> {
+        let mut command = Command::new_arb(command);
+        let raw = if self.replay_requests {
+            self.get_recorded_response(&command).raw_response().unwrap_or_default()
+        } else {
+            self.send_command(&mut command)?;
+            match self.read_until(b'>') {
+                // What the adapter says when the car is off. It's still there.
+                Err(Error::NoConnection) if self.is_connected() => "UNABLE TO CONNECT".to_string(),
+                reply => reply?,
+            }
         };
-
-        Ok(meta_data)
-    }
-
-    pub fn get_pid_response(&mut self) -> Result<Response, Error> {
-        let response = self.read_until(b'>')?;
-        self.parse_pid_response(&response)
-    }
-
-    pub(crate) fn parse_pid_response(&self, raw_response: &str) -> Result<Response, Error> {
-        let mut response = raw_response.replace("SEARCHING...", "").replace("\r", "\n");
-
-        let payload_size = OBD::extract_payload_size(&response);
-        let ecu_names = OBD::extract_ecu_names(&response);
-        let escaped = response.clone();
-
-        response = response.replace(" ", "").replace("\n", "").replacen(
-            format!("{:02X}", payload_size).as_str(),
-            "",
-            1,
-        );
-
-        OBD::strip_ecu_names(&mut response, ecu_names.as_slice());
-
-        if response.len() < 2 {
+        let lines: Vec<&str> = raw.split(['\r', '\n', '>']).map(str::trim).filter(|l| !l.is_empty()).collect();
+        if lines.is_empty() {
             return Err(Error::InvalidResponse);
-        } else if response.contains("NODATA") {
-            return Err(Error::NoData);
         }
-
-        let parsed = Self::format_response(&response);
-        let no_whitespace = parsed.replace(" ", "");
-        let as_bytes = no_whitespace.as_bytes();
-
-        let mut meta_data = Response::no_data();
-        meta_data.responding_ecus = ecu_names;
-        meta_data.formatted_response = Some(parsed.clone());
-        meta_data.raw_response = Some(escaped);
-        meta_data.payload_size = payload_size as usize;
-        meta_data.service = [as_bytes[0], as_bytes[1]];
-        meta_data.payload = Some(meta_data.payload_from_response());
-
-        Ok(meta_data)
+        Ok(lines.join(" "))
     }
 
+    /// The PIDs each computer says it has for `service` ("01" or "09").
     pub fn get_service_supported_pids(&mut self, service: &str) -> HashMap<String, Vec<String>> {
-        // Service must be 2 characters long
-        // An example of a service would be
-        // '01' '05' or '09'
-        if service.len() != 2 {
-            println!("get_service_supported_pids; service ({service}) must be 2 characters long.");
-            return HashMap::new();
-        }
-
-        let service_as_bytes = service.as_bytes();
-
-        // A hashmap of supported pids for different ECUs
-        // Key -> ECU Name
-        // Value -> List of supported pids as strings
-        let mut supported_pids: HashMap<String, Vec<String>> = HashMap::new();
-
-        // The pids to request service 'service' to get a list of
-        // supported pids by the car for that service
-        let mut requests = Vec::new();
-
-        if service == "01" {
-            requests = vec!["00", "20", "40", "60", "80", "A0", "C0"];
-        } else if service == "05" || service == "09" {
-            requests = vec!["00"];
-        }
-
-        for request_pid in requests {
-            let request_pid_bytes = request_pid.as_bytes();
-            let command = [
-                service_as_bytes[0],
-                service_as_bytes[1],
-                request_pid_bytes[0],
-                request_pid_bytes[1],
-            ];
-            let response = self.query(Command::new_pid(&command));
-
-            let split = format!("41{}", request_pid);
-
-            let mut parsed: HashMap<String, Vec<String>> = self.parse_supported_pids(
-                &response,
-                &split,
-                i32::from_str_radix(request_pid, 16).unwrap_or_default(),
-            );
-
-            for (ecu_name, pids) in parsed.iter_mut() {
-                supported_pids
-                    .entry(ecu_name.to_string())
-                    .and_modify(|existing| existing.extend(pids.clone()))
-                    .or_insert(pids.to_vec());
+        let mut supported: HashMap<String, Vec<String>> = HashMap::new();
+        for base in (0x00..=0xE0u8).step_by(0x20) {
+            let request = format!("{service}{base:02X}");
+            let raw = self.request_raw(&request);
+            let mut more = false;
+            for (ecu, data) in answers(&request, &raw) {
+                // Service 09 puts a count first where there are five bytes.
+                let bits = if data.len() == 5 { &data[1..] } else { &data[..] };
+                let Some(bits) = bits.first_chunk::<4>() else { continue };
+                let bits = u32::from_be_bytes(*bits);
+                more |= bits & 1 != 0;
+                supported.entry(ecu).or_default().extend(
+                    (0..32u8)
+                        .filter(|i| bits & (1 << (31 - i)) != 0)
+                        .filter_map(|i| base.checked_add(i + 1))
+                        .map(|pid| format!("{pid:02X}")),
+                );
+            }
+            // The last bit says whether there is another range.
+            if !more {
+                break;
             }
         }
-        supported_pids
-    }
-
-    // todo: inefficient...
-    pub(crate) fn parse_supported_pids(
-        &self,
-        response: &Response,
-        expected_header_split: &str,
-        start_pid: i32,
-    ) -> HashMap<String, Vec<String>> {
-        let sanitized = response.get_payload().unwrap_or_default().replace(" ", "");
-        let mut responses: Vec<&str> = sanitized.split(expected_header_split).collect();
-        responses = responses
-            .iter()
-            .filter(|x| !x.is_empty())
-            .copied()
-            .collect();
-
-        // println!("{:?}", responses);
-        // println!("split: {expected_header_split}");
-
-        let mut pid = start_pid + 1;
-        let mut respective_pids = HashMap::new();
-
-        // This is a loop because it is possible that
-        // the vehicle returns multiple responses from
-        // different ECUs, telling us what pids EACH ECU supports.
-        for (index, data) in responses.iter().enumerate() {
-            let ecu = match response.responding_ecus.get(index) {
-                Some(ecu_name) => ecu_name.clone(),
-                None => String::default(),
-            };
-            let mut supported_pids: Vec<String> = Vec::new();
-
-            // Loop through all characters in 'data'
-            // Get the character as a number from the hex character 'ch'
-            for byte_str in data.as_bytes().chunks(2).flat_map(std::str::from_utf8) {
-                let as_num = u8::from_str_radix(byte_str, 16).unwrap_or_default();
-
-                // Iterate through each character in binary representation
-                // If bit is 1, that is a supported pid.
-                for i in 0..8 {
-                    if (as_num & (1 << (7 - i))) != 0 {
-                        supported_pids.push(format!("{:02X}", pid));
-                    }
-                    pid += 1;
-                }
-            }
-
-            respective_pids.insert(ecu, supported_pids);
-            pid = start_pid + 1;
-        }
-
-        respective_pids
-    }
-
-    pub fn extract_ecu_names(response: &str) -> Vec<String> {
-        response
-            .lines()
-            .filter_map(|line| {
-                let split: Vec<&str> = line.split_whitespace().collect();
-                if split.len() < 3 {
-                    return None;
-                }
-
-                let ecu_name = split[0].to_string();
-                if ecu_name.len() != 3 {
-                    // can ids are 3 character hex strings
-                    return None;
-                }
-
-                Some(ecu_name)
-            })
-            .collect()
-    }
-
-    pub fn extract_payload_size(response: &str) -> u32 {
-        response
-            .split_whitespace()
-            .nth(1)
-            .and_then(|s| u32::from_str_radix(s, 16).ok())
-            .unwrap_or(0)
-    }
-
-    pub(crate) fn strip_ecu_names(response: &mut String, ecu_names: &[String]) {
-        for ecu_name in ecu_names.iter() {
-            *response = response.replace(ecu_name, "")
-        }
+        supported
     }
 
     pub(crate) fn read_until(&mut self, until: u8) -> Result<String, Error> {
@@ -922,115 +817,12 @@ impl OBD {
         }
     }
 
-    pub(crate) fn read_iso_tp_response(&mut self) -> Vec<String> {
-        // Reference table.
-        // Example response that may have multiple frames:
-        // (PID 0902 response):
-        // 7E8 10 14 49 02 01 4D 41 54 - Frame 1
-        // 7E8 21 34 30 33 30 39 36 42 - Frame 2
-        // 7E8 22 4E 4C 30 30 30 30 30 - Frame 3
-        //
-        // 10 - First frame indicator ISO-TP
-        // 14 - Total number of data bytes (20)
-        // 49 - 4 + 09
-        // 02 - response to 02 pid
-        // 01 - record 01.
-        // 4D 41 54 - payload starts
-        // 21 - 1st consecutive frame
-        // 22 - 2nd consecutive frame
-
-        // Payload. Array of hex characters
-        // (e.g ["4D", "41" ...])
-        let mut payload = Vec::new();
-
-        // Parsing
-        let mut response = self.read_until(b'>').unwrap_or_default();
-        response = response.replace("SEARCHING...", "");
-
-        let ecu_names = OBD::extract_ecu_names(&response);
-        OBD::strip_ecu_names(&mut response, ecu_names.as_slice());
-
-        let stack_frames: Vec<&str> = response
-            .split('\r')
-            .filter(|l| !l.trim().is_empty())
-            .collect();
-
-        // Parse each stack frame
-
-        println!("stack frames: {stack_frames:?}");
-        println!();
-        for frame in stack_frames {
-            let clean = frame.trim();
-            let bytes: Vec<&str> = clean.split_whitespace().collect();
-            if bytes.len() < 2 {
-                continue;
-            }
-            println!("Frame: {frame:?}");
-            println!("Clean: {clean}");
-            println!("Bytes: {bytes:?}");
-
-            let pci = match u8::from_str_radix(bytes[0], 16) {
-                Ok(b) => b,
-                Err(_) => continue,
-            };
-
-            let frame_type = pci >> 4;
-
-            match frame_type {
-                0x0 => {
-                    // single frame
-                    let length = (pci & 0x0F) as usize;
-                    if bytes.len() >= 2 + length {
-                        payload.extend(bytes[2..2 + length].iter().map(|&s| s.to_string()));
-                    }
-                }
-                // first frame
-                0x1 if bytes.len() >= 4 => {
-                    payload.extend(bytes[4..].iter().map(|&s| s.to_string()));
-                }
-                // consecutive frame
-                0x2 if !bytes.is_empty() => {
-                    payload.extend(bytes[1..].iter().map(|&s| s.to_string()));
-                }
-                _ => {}
-            }
-        }
-        payload
-    }
-
     pub fn get_vin(&mut self) -> Option<VIN> {
-        match self.send_command(&mut Command::new_pid(b"0902")) {
-            Ok(()) => (),
-            Err(_) => return None,
-        }
-
-        // Convert hex payload to ASCII string
-        let mut vin = String::new();
-        for byte in self.read_iso_tp_response().iter().skip(1) {
-            vin.push(
-                u8::from_str_radix(byte, 16)
-                    .map(|s| s as char)
-                    .expect("call to u8::from_str_radix failed on str '{byte}'"),
-            );
-        }
-
-        match VIN::new(&vin) {
-            Ok(vin) => Some(vin),
-            Err(err) => {
-                println!("error when getting vin {vin}. {err}");
-                None
-            }
-        }
-    }
-
-    pub(crate) fn format_response(response: &str) -> String {
-        let chunks = response
-            .as_bytes()
-            .chunks(2)
-            .map(|pair| std::str::from_utf8(pair).unwrap_or(""))
-            .collect::<Vec<&str>>();
-
-        chunks.join(" ")
+        let raw = self.request_raw("0902");
+        let vin = read_vin(&raw)?;
+        VIN::new(&vin)
+            .inspect_err(|err| println!("error when getting vin {vin}. {err}"))
+            .ok()
     }
 
     pub fn query(&mut self, mut request: Command) -> Response {
@@ -1057,7 +849,8 @@ impl OBD {
         let response = if self.replay_requests {
             self.get_recorded_response(&request)
         } else {
-            self.get_pid_response().unwrap_or(Response::no_data())
+            let raw = self.read_until(b'>').unwrap_or_else(|_| "NO DATA".to_string());
+            Response::answer(&request.as_string(), raw)
         };
 
         if self.record_requests {
@@ -1156,20 +949,9 @@ impl OBD {
 
             let command = Command::new_arb(&pid);
             self.query(command).map_no_data(|response| {
-                match self.calculate_dynamic_equation(&equation, &unit, &response) {
-                    Ok(value) => {
-                        println!("successfully calculated pid {pid}. equation: {equation}. unit {unit}");
-                        println!("description: {description}");
-                        println!("calculated: {value}");
-                        value
-                    },
-                    Err(err) => {
-                        println!("error trying to calculate pid {pid}. equation: {equation}. unit {unit}");
-                        println!("description: {description}");
-                        println!("error: {err}");
-                        Scalar::no_data()
-                    }
-                }
+                let value = self.calculate_dynamic_equation(&equation, &unit, &response);
+                println!("{pid} ({description}): {value}");
+                value
             });
 
             sleep(Duration::from_millis(500));
@@ -1181,57 +963,14 @@ impl OBD {
         equation: &str,
         unit: &str,
         response: &Response,
-    ) -> Result<Scalar, Box<dyn std::error::Error>> {
-        use evalexpr::*;
-
-        if *response.get_payload_size() == 0 {
-            return Ok(Scalar::no_data());
-        }
-
-        let equation = equation.to_uppercase();
-
-        // TODO: fix this ugly code.
-        let mut context: HashMapContext<DefaultNumericTypes> = HashMapContext::new();
-        let variables = [
-            ("A", response.a_value()),
-            ("B", response.b_value()),
-            ("C", response.c_value()),
-            ("D", response.d_value()),
-            ("E", response.e_value()),
-        ];
-
-        for (variable, value) in variables {
-            if equation.contains(variable) {
-                context.set_value(variable.into(), Value::from_float(value as f64))?;
-            }
-        }
-
-        if equation.contains("A") {
-            context.set_value("A".into(), Value::from_float(response.a_value() as f64))?;
-        }
-        if equation.contains("B") {
-            context.set_value("B".into(), Value::from_float(response.b_value() as f64))?;
-        }
-        if equation.contains("C") {
-            context.set_value("C".into(), Value::from_float(response.c_value() as f64))?;
-        }
-        if equation.contains("D") {
-            context.set_value("D".into(), Value::from_float(response.d_value() as f64))?;
-        }
-        if equation.contains("E") {
-            context.set_value("E".into(), Value::from_float(response.e_value() as f64))?;
-        }
-
-        match eval_float_with_context(&equation, &context) {
-            Ok(res) => Ok(Scalar::new(
-                res as f32,
+    ) -> Scalar {
+        match crate::equation::evaluate(equation, response.data()) {
+            Some(value) => Scalar::new(
+                value as f32,
                 Unit::from_str(unit).unwrap_or(Unit::Unknown),
                 Some(self.unit_preferences),
-            )),
-            Err(err) => {
-                println!("when evaluating dynamic equation {equation}. {err}");
-                Err(Box::new(err))
-            }
+            ),
+            None => Scalar::no_data(),
         }
     }
 }

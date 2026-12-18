@@ -2,6 +2,7 @@ mod cmd;
 pub mod computers;
 pub mod ai_providers;
 pub mod dicts;
+pub mod equation;
 pub mod explain;
 pub mod link;
 pub mod logs;

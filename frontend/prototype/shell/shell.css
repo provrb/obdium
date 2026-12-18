@@ -681,6 +681,7 @@ body {
   flex: none;
 }
 .nv-palette-empty {
+  overflow-wrap: anywhere;
   padding: 18px 10px;
   color: var(--faint);
 }

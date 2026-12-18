@@ -17,7 +17,9 @@ import { player } from "./recordings";
 import { useDragBack } from "./dragBack";
 import { graphSpan, WINDOW_OPTIONS } from "./graph";
 import type { Widget } from "./document";
-import { formatValue, sourceInfo, type SourceInfo } from "./sources";
+import { formatValue, makerSources, recordedSources, sourceInfo, type SourceInfo } from "./sources";
+import { openPage } from "../shell/nav";
+import { pressureUnit, tirePressures, tireSources, WHEELS } from "./tires";
 import {
   connectionText,
   describeState,
@@ -46,6 +48,7 @@ export const KIND_NAMES: Record<WidgetKind, string> = {
   codes: "Trouble codes",
   readiness: "Readiness",
   vehicle: "Vehicle",
+  tires: "Tire pressure",
   notes: "Notes",
   unknown: "Widget",
 };
@@ -143,16 +146,16 @@ function ValueWidget({ widget }: { widget: Widget }) {
       {hasValue(state) && value !== null ? (
         <div className={"wd-value" + (state.kind === "stale" ? " stale" : "") + past(source, value, unitOf(pick.id))}>
           <div className="wd-number">
-            {formatValue(source, value, widget.precision)}
+            {formatValue(source, value, unitOf(pick.id), widget.precision)}
             <small>{unitOf(pick.id)}</small>
           </div>
           {widget.extremes !== false && !source.states && min <= max && (
             <div className="wd-minmax">
               <span>
-                min <b>{formatValue(source, min, widget.precision)}</b>
+                min <b>{formatValue(source, min, unitOf(pick.id), widget.precision)}</b>
               </span>
               <span>
-                max <b>{formatValue(source, max, widget.precision)}</b>
+                max <b>{formatValue(source, max, unitOf(pick.id), widget.precision)}</b>
               </span>
             </div>
           )}
@@ -208,7 +211,7 @@ function GaugeWidget({ widget }: { widget: Widget }) {
   const [low, high] = shownRange(source, unitOf(pick.id), widget);
   const shown = hasValue(state) && value !== null;
   const share = shown ? Math.max(0, Math.min(1, (value - low) / (high - low))) : 0;
-  const text = shown ? formatValue(source, value, widget.precision) : "";
+  const text = shown ? formatValue(source, value, unitOf(pick.id), widget.precision) : "";
 
   return (
     <>
@@ -273,7 +276,7 @@ function BarWidget({ widget }: { widget: Widget }) {
       {hasValue(state) && value !== null ? (
         <div className={"wd-bar" + (state.kind === "stale" ? " stale" : "") + past(source, value, unit)}>
           <div className="wd-number">
-            {formatValue(source, value, widget.precision)}
+            {formatValue(source, value, unitOf(pick.id), widget.precision)}
             <small>{unit}</small>
             {/* Where the ends go when there's no room under the scale. */}
             <span className="wd-bar-span" aria-hidden="true">
@@ -320,7 +323,7 @@ function ListWidget({ widget }: { widget: Widget }) {
                 <span>{source?.name ?? id}</span>
                 {shown ? (
                   <b className={((states[i].kind === "stale" ? "stale" : "") + past(source, value, unitOf(id))).trim() || undefined} title={states[i].kind === "stale" ? describeState(states[i]).label : undefined}>
-                    {formatValue(source, value)}
+                    {formatValue(source, value, unitOf(id))}
                     {!source.states && <small>{unitOf(id)}</small>}
                   </b>
                 ) : (
@@ -412,7 +415,7 @@ function GraphWidget({ widget, onWindow, still }: { widget: Widget; onWindow?: (
     .map((id, i) => {
       const info = sourceInfo(id);
       const value = latest(id);
-      return `${info?.name ?? id}: ${info && hasValue(states[i]) && value !== null ? `${formatValue(info, value)} ${unitOf(id)}` : describeState(states[i]).label}`;
+      return `${info?.name ?? id}: ${info && hasValue(states[i]) && value !== null ? `${formatValue(info, value, unitOf(id))} ${unitOf(id)}` : describeState(states[i]).label}`;
     })
     .join(", ");
 
@@ -458,8 +461,8 @@ function GraphWidget({ widget, onWindow, still }: { widget: Widget; onWindow?: (
         )}
         {axis && isFinite(axis[0]) && firstInfo && (
           <div className="wd-axis">
-            <span>{formatValue(firstInfo, axis[1])}</span>
-            <span>{formatValue(firstInfo, axis[0])}</span>
+            <span>{formatValue(firstInfo, axis[1], unitOf(ids[0]))}</span>
+            <span>{formatValue(firstInfo, axis[0], unitOf(ids[0]))}</span>
           </div>
         )}
         {!anyData && why && (
@@ -477,7 +480,7 @@ function GraphWidget({ widget, onWindow, still }: { widget: Widget; onWindow?: (
             <span key={id} className={hasValue(state) ? "" : "off"} title={info?.technical}>
               <i style={{ background: SERIES_COLOURS[i] }} />
               {info?.name}
-              <b>{hasValue(state) && value !== null && info ? `${formatValue(info, value)} ${unitOf(id)}` : describeState(state).label}</b>
+              <b>{hasValue(state) && value !== null && info ? `${formatValue(info, value, unitOf(id))} ${unitOf(id)}` : describeState(state).label}</b>
             </span>
           );
         })}
@@ -665,6 +668,108 @@ function VehicleWidget({ widget }: { widget: Widget }) {
   );
 }
 
+// ---------------------------------------------------------------- Tires
+
+const WHEEL_PLACES = { fl: { x: 56, y: 50 }, fr: { x: 164, y: 50 }, rl: { x: 56, y: 164 }, rr: { x: 164, y: 164 } };
+
+const carTires = () => tireSources(isRecorded() ? recordedSources() : makerSources.get().offered);
+
+/** Four circles where the wheels are. It finds the readings itself, so a
+ *  shared Space works on another car. */
+function TiresWidget({ widget }: { widget: Widget }) {
+  const { all, offered } = useStore(makerSources, (s) => s);
+  const link = useStore(connection, (c) => c);
+  const preferred = useStore(settings, (s) => pressureUnit(s.values.unitPreferences.pressure));
+  const playing = useStore(player, (p) => p.open !== null);
+  const found = carTires();
+  const ids = WHEELS.flatMap(({ key }) => found.wheels[key]?.id ?? []);
+  useTelemetry(ids);
+  const title = widgetTitle(widget);
+
+  const down: SourceState | null = playing ? null : !link.connected ? { kind: "disconnected" } : link.vehicleQuiet ? { kind: "needs-vehicle" } : null;
+  if (down)
+    return (
+      <>
+        <Head title={title} />
+        <Why state={down} />
+      </>
+    );
+  if (ids.length === 0) {
+    const listed = !playing && tireSources(all).any && !tireSources(offered).any;
+    return (
+      <>
+        <Head title={title} />
+        <div className="wd-why">
+          <b>{playing ? "Not recorded" : listed ? "Not checked yet" : found.any ? "Wheels not named" : "Not available"}</b>
+          <span>
+            {playing
+              ? "Tire pressure isn't in this recording."
+              : listed
+                ? "Check which maker readings your car answers."
+                : found.any
+                  ? "Your car numbers its tire sensors without saying which wheel each is on. Use a Readings list."
+                  : "OBDium has no tire pressure readings for this car."}
+          </span>
+          {listed && (
+            <button className="btn wd-go" onClick={() => openPage("maker-readings")}>
+              Maker readings
+            </button>
+          )}
+        </div>
+      </>
+    );
+  }
+
+  const values = tirePressures(
+    WHEELS.map(({ key }) => {
+      const source = found.wheels[key];
+      return source && hasValue(stateOf(source.id)) ? { value: latest(source.id), unit: unitOf(source.id) } : null;
+    }),
+    preferred,
+  );
+  return (
+    <>
+      <Head title={title} />
+      <div className="wd-tires">
+        <svg viewBox="0 0 220 226">
+          {WHEELS.map(({ key, name }, i) => {
+            const { x, y } = WHEEL_PLACES[key];
+            const source = found.wheels[key];
+            const state = source && stateOf(source.id);
+            const shown = values[i];
+            const raw = source ? latest(source.id) : null;
+            const why = !state ? "Not available" : hasValue(state) ? "No data" : describeState(state).label;
+            const tone = (state?.kind === "stale" ? " stale" : "") + (source && shown ? past(source, raw, unitOf(source.id)) : "");
+            return (
+              <g key={key} className={"wd-tire" + tone} role="img" aria-label={`${name}: ${shown ? `${shown} ${preferred}` : why}`}>
+                <title>{source ? `${source.name}${state?.kind === "stale" ? `, ${describeState(state).label}` : ""}` : `${name}: not available`}</title>
+                <circle cx={x} cy={y} r="43" />
+                {shown ? (
+                  <>
+                    <text x={x} y={y + 7} className="wd-tire-number">
+                      {shown}
+                    </text>
+                    <text x={x} y={y + 23} className="wd-tire-unit">
+                      {preferred}
+                    </text>
+                  </>
+                ) : (
+                  <text x={x} y={y + 4} className="wd-tire-unit">
+                    {why}
+                  </text>
+                )}
+                <text x={x} y={y + 58} className="wd-tire-name">
+                  {name}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+    </>
+  );
+}
+
 function Empty({ widget }: { widget: Widget }) {
   return (
     <>
@@ -700,6 +805,8 @@ export function WidgetBody({
       return <ListWidget widget={widget} />;
     case "readiness":
       return <ReadinessWidget widget={widget} />;
+    case "tires":
+      return <TiresWidget widget={widget} />;
     case "vehicle":
       return <VehicleWidget widget={widget} />;
     case "graph":
@@ -732,6 +839,9 @@ export function demandOf(widgets: Widget[]) {
     else if (widget.kind === "value" || widget.kind === "gauge" || widget.kind === "bar") {
       const pick = resolve(widget.bindings);
       if (pick) ids.add(pick.id);
+    } else if (widget.kind === "tires") {
+      const { wheels } = carTires();
+      for (const { key } of WHEELS) if (wheels[key]) ids.add(wheels[key].id);
     } else if (widget.bindings[0] === "vehicle.engine_running") ids.add("obd.01.0C");
   }
   return [...ids].filter((id) => sourceInfo(id)?.kind === "number" && stateOf(id).kind !== "unsupported");

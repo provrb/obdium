@@ -81,7 +81,7 @@ fn client_dirs(window: &WebviewWindow) -> Option<ClientDirs> {
 }
 
 fn running_url() -> Option<String> {
-    MCP_SERVER.lock().unwrap().as_ref().map(RunningServer::url)
+    MCP_SERVER.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map(RunningServer::url)
 }
 
 fn send_status(window: &WebviewWindow, error: Option<String>) {
@@ -90,7 +90,7 @@ fn send_status(window: &WebviewWindow, error: Option<String>) {
         .unwrap_or_default();
 
     let status = {
-        let server = MCP_SERVER.lock().unwrap();
+        let server = MCP_SERVER.lock().unwrap_or_else(|p| p.into_inner());
         McpStatus {
             running: server.is_some(),
             url: server.as_ref().map(RunningServer::url),
@@ -122,7 +122,7 @@ fn context_for(window: &Arc<WebviewWindow>) -> McpContext {
 
     let explanation_window = Arc::clone(&window);
     McpContext::new(
-        Arc::new(|| ACTIVE_OBD.lock().unwrap().clone()),
+        Arc::new(|| ACTIVE_OBD.lock().unwrap_or_else(|p| p.into_inner()).clone()),
         Arc::new(move |activity| {
             let _ = window.emit("mcp-activity", activity);
         }),
@@ -155,7 +155,7 @@ async fn ensure_started(window: &Arc<WebviewWindow>) -> Result<String, String> {
     .map_err(|err| format!("Could not start the MCP server: {err}"))?;
 
     let url = running.url();
-    *MCP_SERVER.lock().unwrap() = Some(running);
+    *MCP_SERVER.lock().unwrap_or_else(|p| p.into_inner()) = Some(running);
     send_status(window, None);
 
     let resync_window = Arc::clone(window);
@@ -164,7 +164,7 @@ async fn ensure_started(window: &Arc<WebviewWindow>) -> Result<String, String> {
         let Some(dirs) = client_dirs(&resync_window) else {
             return Vec::new();
         };
-        let _guard = CLIENT_CONFIG_LOCK.lock().unwrap();
+        let _guard = CLIENT_CONFIG_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         mcp_clients::resync(&dirs, &resync_url)
     })
     .await
@@ -199,7 +199,7 @@ pub fn listen_mcp(window: &Arc<WebviewWindow>) {
 
     let window_arc = Arc::clone(window);
     window.listen("mcp-stop", move |_| {
-        let server = MCP_SERVER.lock().unwrap().take();
+        let server = MCP_SERVER.lock().unwrap_or_else(|p| p.into_inner()).take();
         if let Some(server) = server {
             server.stop();
         }
@@ -254,7 +254,7 @@ pub fn listen_mcp(window: &Arc<WebviewWindow>) {
             let result = tauri::async_runtime::spawn_blocking(move || {
                 let dirs = client_dirs(&blocking_window)
                     .ok_or_else(|| "Could not find your home folder".to_string())?;
-                let _guard = CLIENT_CONFIG_LOCK.lock().unwrap();
+                let _guard = CLIENT_CONFIG_LOCK.lock().unwrap_or_else(|p| p.into_inner());
                 mcp_clients::set(&dirs, &payload.client, payload.enabled, &url)
             })
             .await

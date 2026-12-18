@@ -6,7 +6,7 @@ import { Select } from "../../src/components/Select";
 import { Switch } from "../../src/components/Switch";
 import { Dialog } from "../shell/Dialog";
 import type { Widget } from "./document";
-import { sourceInfo } from "./sources";
+import { decimalsOf, sourceInfo } from "./sources";
 import { unitOf } from "./telemetry";
 import { shownRange, toStandard } from "./units";
 import { WINDOW_OPTIONS } from "./graph";
@@ -60,7 +60,7 @@ export function WidgetSettings({
   };
 
   const names = widget.bindings.map((id) => sourceInfo(id)?.name ?? id);
-  const decimals = source && !source.states ? source.decimals : 0;
+  const decimals = source && !source.states ? decimalsOf(source, unit) : 0;
 
   return (
     <Dialog title={`${KIND_NAMES[widget.kind]} settings`} close={onClose}>
