@@ -3,7 +3,7 @@
 // of each Space's layout). Their button is now the app's button everywhere
 // (shell.css, "buttons").
 
-import { Plus } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { scrollFade } from "../../src/lib/scrollFade";
 import { Select } from "../../src/components/Select";
@@ -22,7 +22,7 @@ import {
 import { ImportSpace } from "./Transfer";
 import { LayoutPreview } from "./LayoutPreview";
 import { renameSpace } from "../space/document";
-import { createAndOpen, openSpace } from "./nav";
+import { createAndOpen, openPage, openSpace } from "./nav";
 import { RenameField, SpaceMenu } from "./SpaceMenu";
 
 const create = (templateId?: string) => void createAndOpen(templateId);
@@ -129,6 +129,18 @@ function SpaceRows({ spaces }: { spaces: SpaceEntry[] }) {
   );
 }
 
+/** Opens the trash, once there is something in it. */
+function TrashButton() {
+  const count = useStore(library, (s) => s.trash.length);
+  if (count === 0) return null;
+  return (
+    <button className="btn" title={`${count} deleted ${count === 1 ? "Space" : "Spaces"}`} onClick={() => openPage("trash")}>
+      <Trash2 size={14} />
+      Trash
+    </button>
+  );
+}
+
 /** No Spaces yet: say what a Space is, one button, then the templates. */
 function Welcome() {
   return (
@@ -136,10 +148,14 @@ function Welcome() {
       <div className="sp-welcome caps">
         <h1>Spaces</h1>
         <p>A page with only the readings, graphs and codes you choose.</p>
-        <button className="btn primary" onClick={() => create()}>
-          <Plus size={15} />
-          New Space
-        </button> <ImportSpace />
+        <div className="sp-actions">
+          <button className="btn primary" onClick={() => create()}>
+            <Plus size={15} />
+            New Space
+          </button>
+          <ImportSpace />
+          <TrashButton />
+        </div>
       </div>
       <h2>Or start from a template</h2>
       <Templates />
@@ -256,6 +272,7 @@ export function LibraryPage() {
           </button>
           <ImportSpace />
           <button className="btn" disabled={!!q} aria-pressed={templates} onClick={() => setTemplates(!templates)}>{templates ? "My Spaces" : "Templates"}</button>
+          <TrashButton />
           {(!templates || q) && <Select className="alt-sort" label="Sort Spaces" value={order} onChange={setOrder} options={[{ value: "recent", label: "Last opened" }, { value: "edited", label: "Last edited" }, { value: "name", label: "Name" }]} />}
         </div>
         {/* Title and buttons stay put; only this scrolls, as on the other screens. */}

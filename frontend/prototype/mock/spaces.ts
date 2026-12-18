@@ -195,6 +195,7 @@ export function createMockSpaces(count: number) {
       return commands.spaces_load({ id: made.id });
     },
     spaces_editing: () => undefined,
+    spaces_erase: ({ ids }) => (ids as string[]).forEach((id) => trash.delete(id)),
     spaces_export_review: ({ id }) => {
       const notes = Object.entries(find(id).doc.widgets).filter(([, w]) => w.kind === "notes" && String(w.config?.text ?? "").trim());
       return {

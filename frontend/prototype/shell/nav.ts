@@ -30,6 +30,7 @@ export const PAGES: Page[] = [
   { screen: "settings", title: "Preferences", section: "tools", aliases: ["settings", "units", "options"] },
   { screen: "connect-settings", title: "Connection", section: null, aliases: ["connect", "adapter", "serial port", "baud", "protocol"] },
   { screen: "library", title: "Spaces", section: null, aliases: ["library", "workspaces", "templates"] },
+  { screen: "trash", title: "Trash", section: null, aliases: ["deleted spaces", "restore", "recover", "bin"] },
 ];
 
 export const pageFor = (screen: ScreenId) => PAGES.find((page) => page.screen === screen);

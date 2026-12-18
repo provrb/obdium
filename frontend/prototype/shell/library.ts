@@ -6,7 +6,8 @@
 
 import { createStore } from "../../src/lib/store";
 import * as api from "../../src/spaces/api";
-import { notify } from "../../src/state/notifications";
+import type { TrashEntry } from "../../src/spaces/types";
+import { endNotice, notify } from "../../src/state/notifications";
 import { newDocument, toSpaceEntry } from "../space/convert";
 import type { Widget } from "../space/document";
 import { templateWidgets } from "../space/templates";
@@ -186,7 +187,12 @@ export function generateSpaces(count: number): SpaceEntry[] {
   return spaces;
 }
 
-export const library = createStore({ spaces: [] as SpaceEntry[], loaded: false });
+export const library = createStore({
+  spaces: [] as SpaceEntry[],
+  /** Deleted in the last 30 days, newest first. */
+  trash: [] as TrashEntry[],
+  loaded: false,
+});
 
 /** Says why a Space command was refused. */
 export function reportSpacesError(error: unknown) {
@@ -200,7 +206,8 @@ export function reportSpacesError(error: unknown) {
 export async function loadLibrary() {
   try {
     const view = await api.library();
-    library.set({ spaces: view.index.spaces.map(toSpaceEntry), loaded: true });
+    const trash = [...(view.index.trash ?? [])].sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
+    library.set({ spaces: view.index.spaces.map(toSpaceEntry), trash, loaded: true });
     for (const file of view.quarantined) {
       notify({ key: `space-${file.file}`, kind: "problem", text: `Couldn't read ${file.file}.`, why: `${file.reason}. The file was set aside. Your other Spaces are fine.` });
     }
@@ -278,9 +285,10 @@ export function togglePin(id: string) {
 }
 
 /** Brings a Space back from the trash. False if it couldn't be. */
-export async function restoreSpace({ id, pinned }: SpaceEntry) {
+export async function restoreSpace({ id, pinned }: { id: string; pinned?: boolean }) {
   try {
     await api.restore(id);
+    endDeleted(id);
     // The trash doesn't remember pins.
     if (pinned) await api.setPinned(id, true);
     await loadLibrary();
@@ -291,12 +299,27 @@ export async function restoreSpace({ id, pinned }: SpaceEntry) {
   }
 }
 
+/** Takes away "moved to the trash" and its Undo, once that's out of date. */
+const endDeleted = (id: string) => [`deleted-${id}`, `agent-space-${id}`].forEach(endNotice);
+
+/** Deletes Spaces in the trash for good. */
+export async function eraseSpaces(ids: string[]) {
+  try {
+    await api.erase(ids);
+    ids.forEach(endDeleted);
+  } catch (error) {
+    reportSpacesError(error);
+  }
+  await loadLibrary();
+}
+
 /** Moves a Space to the trash, where it's kept for 30 days. */
 export async function deleteSpace(id: string) {
   const before = library.get().spaces;
   library.set({ spaces: before.filter((space) => space.id !== id) });
   try {
     await api.remove(id);
+    await loadLibrary();
     return true;
   } catch (error) {
     library.set({ spaces: before });

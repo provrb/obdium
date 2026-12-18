@@ -305,6 +305,7 @@ fn main() {
             bridge::spaces::spaces_export,
             bridge::spaces::spaces_import,
             bridge::spaces::spaces_editing,
+            bridge::spaces::spaces_erase,
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

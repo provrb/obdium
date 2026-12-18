@@ -1155,6 +1155,13 @@ body {
 .sp-row-meta.wide {
   width: 130px;
 }
+/* Trash: rows have buttons, so they stand a little taller. */
+.sp-trash-row {
+  height: 46px !important;
+}
+.alt-dialog .btn.danger {
+  color: var(--bad) !important;
+}
 .pid-row-code {
   font: 12px var(--mono) !important;
   color: var(--faint) !important;

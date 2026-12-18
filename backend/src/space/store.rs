@@ -431,16 +431,37 @@ impl SpaceStore {
             });
         self.index.trash = keep;
         for entry in &old {
-            if is_valid_id(&entry.id) {
-                match fs::remove_file(self.trash_path(&entry.id)) {
-                    Ok(()) => {}
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                    Err(e) => return Err(e.into()),
-                }
-            }
+            self.remove_trashed(&entry.id)?;
         }
         self.save_index()?;
         Ok(old.len())
+    }
+
+    fn remove_trashed(&self, id: &str) -> Result<(), StoreError> {
+        if !is_valid_id(id) {
+            return Ok(());
+        }
+        match fs::remove_file(self.trash_path(id)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        }
+    }
+
+    /// Permanently removes Spaces that are in the trash. Ids that aren't
+    /// there are left alone, so this can never touch a Space in use.
+    pub fn erase(&mut self, ids: &[String]) -> Result<(), StoreError> {
+        let mut result = Ok(());
+        for id in ids {
+            if !self.index.trash.iter().any(|t| t.id == *id) {
+                continue;
+            }
+            match self.remove_trashed(id) {
+                Ok(()) => self.index.trash.retain(|t| t.id != *id),
+                Err(error) => result = Err(error),
+            }
+        }
+        self.save_index()?;
+        result
     }
 
     pub fn set_pinned(&mut self, id: &str, pinned: bool) -> Result<(), StoreError> {
@@ -605,6 +626,23 @@ mod tests {
             .join("trash")
             .join(format!("{}.{EXTENSION}", doc.id))
             .exists());
+    }
+
+    #[test]
+    fn erases_only_what_is_in_the_trash() {
+        let dir = TempDir::new("erase");
+        let mut store = SpaceStore::open(&dir.0).unwrap();
+        let kept = store.create(battery()).unwrap();
+        let gone = store.create(battery()).unwrap();
+        store.delete(&gone.id).unwrap();
+
+        store
+            .erase(&[kept.id.clone(), gone.id.clone(), "../index".into()])
+            .unwrap();
+        assert!(store.index().trash.is_empty());
+        assert!(!store.trash_path(&gone.id).exists());
+        assert!(store.load(&kept.id).is_ok());
+        assert!(store.restore(&gone.id).is_err());
     }
 
     #[test]

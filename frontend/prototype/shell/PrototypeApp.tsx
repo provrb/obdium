@@ -28,6 +28,7 @@ import { NavSidebar } from "./NavSidebar";
 import { LibraryPage, SpacePage } from "./Pages";
 import { Palette } from "./Palette";
 import { TitleBar } from "./TitleBar";
+import { TrashPage } from "./TrashPage";
 
 /** The old header's search box, top right, on screens that can be searched. */
 function SearchSlot() {
@@ -35,8 +36,9 @@ function SearchSlot() {
   // Nothing to search on the Spaces welcome page.
   const onLibrary = useStore(ui, (s) => s.screen === "library");
   const noSpaces = useStore(library, (s) => s.spaces.length === 0);
-  const emptyLibrary = onLibrary && noSpaces;
-  return searchable && !emptyLibrary ? (
+  const trashed = useStore(library, (s) => s.trash.length);
+  const emptyTrash = useStore(ui, (s) => s.screen === "trash") && trashed === 0;
+  return searchable && !(onLibrary && noSpaces) && !emptyTrash ? (
     <div className="nv-search-slot">
       <SearchBox />
     </div>
@@ -71,6 +73,7 @@ export function PrototypeApp() {
         <Terminal />
         <Settings about={<About />} />
         <LibraryPage />
+        <TrashPage />
         <SpacePage />
       </div>
 

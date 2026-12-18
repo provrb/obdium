@@ -328,6 +328,12 @@ pub async fn spaces_import<R: Runtime>(app: AppHandle<R>) -> Answer<Option<Loade
     })
 }
 
+/// Deletes Spaces in the trash for good. Agents have no tool for this.
+#[tauri::command]
+pub fn spaces_erase(spaces: State<'_, Spaces>, ids: Vec<String>) -> Answer<()> {
+    with_store(&spaces, |store| Ok(store.erase(&ids)?))
+}
+
 /// Which Space is being edited on screen, if any.
 #[tauri::command]
 pub fn spaces_editing(spaces: State<'_, Spaces>, id: Option<String>) {

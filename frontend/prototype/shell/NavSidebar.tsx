@@ -167,7 +167,8 @@ function shortcutTitle(screen: ScreenId, title: string) {
 }
 
 function PageRow({ screen, title }: { screen: ScreenId; title: string }) {
-  const active = useStore(ui, (s) => s.screen === screen);
+  // The trash is part of Spaces.
+  const active = useStore(ui, (s) => s.screen === screen || (screen === "library" && s.screen === "trash"));
   const Icon = ICONS[screen] ?? LayoutGrid;
   return (
     <button title={shortcutTitle(screen, title)} className={"nv-row" + (active ? " on" : "")} aria-current={active ? "page" : undefined} onClick={() => openPage(screen)}>
@@ -350,7 +351,7 @@ function Rail() {
       {items.map((id) => {
         const Icon = ICONS[id]!;
         const page = PAGES.find((p) => p.screen === id)!;
-        const active = screen === id || (id === "library" && screen === "space");
+        const active = screen === id || (id === "library" && (screen === "space" || screen === "trash"));
         return (
           <button key={id} className={"nv-icon" + (active ? " on" : "")} title={shortcutTitle(id, page.title)} aria-label={page.title} onClick={() => openPage(id)}>
             <Icon size={17} />

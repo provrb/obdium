@@ -21,6 +21,9 @@ export const remove = (id: string) => invoke<void>("spaces_delete", { id });
 
 export const restore = (id: string) => invoke<void>("spaces_restore", { id });
 
+/** Deletes Spaces in the trash for good. */
+export const erase = (ids: string[]) => invoke<void>("spaces_erase", { ids });
+
 export const setPinned = (id: string, pinned: boolean) => invoke<void>("spaces_set_pinned", { id, pinned });
 
 export const markOpened = (id: string) => invoke<void>("spaces_mark_opened", { id });
