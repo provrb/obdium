@@ -1,11 +1,19 @@
 // The library index the sidebar, palette and library read: one small entry
 // per Space, never a Space's document. An entry carries its layout as
 // rectangles and widget kinds, enough to draw a preview with no data in it.
-// In the prototype the index is generated (a count picked in the viewer).
+// It comes from the backend's Space store (src/spaces/api.ts); in the
+// prototype the mock backend generates it (a count picked in the viewer).
 
 import { createStore } from "../../src/lib/store";
+import * as api from "../../src/spaces/api";
+import { addNotification } from "../../src/state/notifications";
+import { newDocument, toSpaceEntry } from "../space/convert";
+import type { Widget } from "../space/document";
+import { templateWidgets } from "../space/templates";
 
-export type WidgetKind = "value" | "graph" | "gauge" | "status" | "notes" | "codes";
+/** "unknown" is a kind made by a newer OBDium: shown as a placeholder and
+ *  kept as it is. */
+export type WidgetKind = "value" | "graph" | "gauge" | "status" | "notes" | "codes" | "unknown";
 
 /** A widget's place on the Space's 12-column grid. */
 export interface LayoutRect {
@@ -21,8 +29,11 @@ export interface SpaceEntry {
   name: string;
   accent: Accent;
   pinned: boolean;
+  /** Made by a newer OBDium: it can be opened, not changed. */
+  readOnly: boolean;
+  revision: number;
   layout: LayoutRect[];
-  /** Milliseconds since the epoch. */
+  /** Milliseconds since the epoch; 0 if never opened. */
   updatedAt: number;
   openedAt: number;
 }
@@ -50,11 +61,11 @@ export interface Template {
 }
 
 export const TEMPLATES: Template[] = [
-  { id: "blank", name: "Blank", description: "An empty Space to build from scratch.", accent: "grey", layout: [] },
+  { id: "blank", name: "Blank", description: "Start with nothing, add what you want.", accent: "grey", layout: [] },
   {
     id: "battery",
     name: "Battery & Charging",
-    description: "Adapter and ECU voltage, resting and charging checks.",
+    description: "Compare adapter supply and ECU voltage.",
     accent: "amber",
     layout: [
       rect(0, 0, 3, 3, "value"),
@@ -68,7 +79,7 @@ export const TEMPLATES: Template[] = [
   {
     id: "engine",
     name: "Engine overview",
-    description: "Speed, load, temperatures and throttle at a glance.",
+    description: "The basics. Speed, load, temps and throttle.",
     accent: "blue",
     layout: [
       rect(0, 0, 4, 4, "gauge"),
@@ -81,7 +92,7 @@ export const TEMPLATES: Template[] = [
   {
     id: "fuel",
     name: "Fuel & combustion",
-    description: "Fuel trims, airflow and oxygen sensors.",
+    description: "Running rich or lean? Fuel trims, airflow and O2 sensors.",
     accent: "green",
     layout: [
       rect(0, 0, 6, 4, "graph"),
@@ -95,7 +106,7 @@ export const TEMPLATES: Template[] = [
   {
     id: "troubleshooting",
     name: "Troubleshooting",
-    description: "Trouble codes, freeze frame and readiness together.",
+    description: "Review codes alongside temperature and notes.",
     accent: "red",
     layout: [rect(0, 0, 7, 5, "codes"), rect(7, 0, 5, 2, "status"), rect(7, 2, 5, 3, "value"), rect(0, 5, 12, 2, "notes")],
   },
@@ -159,6 +170,8 @@ export function generateSpaces(count: number): SpaceEntry[] {
       layout: template?.layout ?? layout,
       // Every fourth of the first few dozen is pinned, enough to show "Show more".
       pinned: i < 40 && i % 4 === 0,
+      readOnly: false,
+      revision: 1,
       updatedAt: now - age,
       openedAt: now - age - Math.floor(next() * 3600 * 1000),
     });
@@ -166,7 +179,29 @@ export function generateSpaces(count: number): SpaceEntry[] {
   return spaces;
 }
 
-export const library = createStore({ spaces: [] as SpaceEntry[] });
+export const library = createStore({ spaces: [] as SpaceEntry[], loaded: false });
+
+/** Says why a Space command was refused. */
+export function reportSpacesError(error: unknown) {
+  const message = api.isSpacesError(error) ? error.message : String(error);
+  const first = api.isSpacesError(error) ? error.report?.issues.find((issue) => issue.severity === "error") : undefined;
+  addNotification("SPACES", first ? `${message}: ${first.message}` : message);
+}
+
+/** Reads the library index. Damaged files the backend moved aside are
+ *  reported once. */
+export async function loadLibrary() {
+  try {
+    const view = await api.library();
+    library.set({ spaces: view.index.spaces.map(toSpaceEntry), loaded: true });
+    for (const file of view.quarantined) {
+      addNotification("SPACE NOT LOADED", `Couldn't read ${file.file} (${file.reason}). It got moved out of the way, and your other Spaces are fine.`);
+    }
+  } catch (error) {
+    library.set({ loaded: true });
+    reportSpacesError(error);
+  }
+}
 
 export function spaceById(id: string | null) {
   return id ? library.get().spaces.find((space) => space.id === id) : undefined;
@@ -180,30 +215,37 @@ export function recentSpaces(spaces: SpaceEntry[], limit: number) {
     .slice(0, limit);
 }
 
-export function touchSpace(id: string) {
-  const now = Date.now();
-  library.set(({ spaces }) => ({
-    spaces: spaces.map((space) => (space.id === id ? { ...space, openedAt: now } : space)),
-  }));
+function patch(id: string, change: Partial<SpaceEntry>) {
+  library.set(({ spaces }) => ({ spaces: spaces.map((space) => (space.id === id ? { ...space, ...change } : space)) }));
 }
 
-let created = 0;
+export function touchSpace(id: string) {
+  patch(id, { openedAt: Date.now() });
+  api.markOpened(id).catch(reportSpacesError);
+}
 
-/** Prototype only: adds an entry to the list in memory. Nothing is saved. */
-export function createSpace(templateId = "blank"): SpaceEntry {
+/** Makes a Space from a template (or a blank one) and resolves to its id,
+ *  or null if it couldn't be made. */
+export async function createSpace(templateId = "blank", initial?: Widget[]): Promise<string | null> {
   const template = TEMPLATES.find((t) => t.id === templateId) ?? TEMPLATES[0];
-  const now = Date.now();
-  const space: SpaceEntry = {
-    id: `new-${++created}`,
-    name: template.id === "blank" ? "Untitled Space" : template.name,
-    accent: template.accent,
-    layout: template.layout,
-    pinned: false,
-    updatedAt: now,
-    openedAt: now,
-  };
-  library.set(({ spaces }) => ({ spaces: [space, ...spaces] }));
-  return space;
+  const name = template.id === "blank" ? "Untitled Space" : template.name;
+  try {
+    const doc = await api.create(newDocument(name, template.accent, initial ?? templateWidgets(name, template.layout)));
+    const entry = toSpaceEntry({
+      id: doc.id,
+      name: doc.meta.name,
+      accent: doc.meta.accent ?? "grey",
+      revision: doc.revision ?? 1,
+      updatedAt: doc.meta.updatedAt,
+      widgetCount: Object.keys(doc.widgets).length,
+      layout: doc.layout.items.map((item) => ({ ...item, kind: doc.widgets[item.i]?.kind ?? "unknown" })),
+    });
+    library.set(({ spaces }) => ({ spaces: [entry, ...spaces] }));
+    return doc.id;
+  } catch (error) {
+    reportSpacesError(error);
+    return null;
+  }
 }
 
 export const widgetCount = (layout: LayoutRect[]) =>
@@ -219,22 +261,25 @@ export function relativeTime(time: number) {
   return days === 1 ? "yesterday" : `${days} days ago`;
 }
 
-// Prototype only: these change the list in memory. Nothing is saved.
-
 export function togglePin(id: string) {
-  library.set(({ spaces }) => ({
-    spaces: spaces.map((space) => (space.id === id ? { ...space, pinned: !space.pinned } : space)),
-  }));
+  const pinned = !spaceById(id)?.pinned;
+  patch(id, { pinned });
+  api.setPinned(id, pinned).catch((error) => {
+    patch(id, { pinned: !pinned });
+    reportSpacesError(error);
+  });
 }
 
-export function renameSpace(id: string, name: string) {
-  const clean = name.trim().slice(0, 80);
-  if (!clean) return;
-  library.set(({ spaces }) => ({
-    spaces: spaces.map((space) => (space.id === id ? { ...space, name: clean, updatedAt: Date.now() } : space)),
-  }));
-}
-
-export function deleteSpace(id: string) {
-  library.set(({ spaces }) => ({ spaces: spaces.filter((space) => space.id !== id) }));
+/** Moves a Space to the trash, where it's kept for 30 days. */
+export async function deleteSpace(id: string) {
+  const before = library.get().spaces;
+  library.set({ spaces: before.filter((space) => space.id !== id) });
+  try {
+    await api.remove(id);
+    return true;
+  } catch (error) {
+    library.set({ spaces: before });
+    reportSpacesError(error);
+    return false;
+  }
 }

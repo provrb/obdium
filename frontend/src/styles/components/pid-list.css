@@ -67,145 +67,174 @@
   background-color: var(--hover);
 }
 
-/* ------------------------------------------------------- custom PID form */
+/* ------------------------------------------------- adding a PID: a panel */
 
+/* Between the toolbar and the list, framed like the list beneath it: the
+   fields in one row with their labels above, then the hint and actions. */
 .pid-form {
-  margin-bottom: 14px;
+  flex: none;
+  margin-bottom: 12px;
   padding: 14px 16px;
-  background-color: var(--raised);
-  border-radius: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r, 6px);
+  font: 13px/1.4 var(--ui, "Montserrat", sans-serif);
+  color: var(--text);
 }
-
 .pid-form-fields {
   display: flex;
   flex-wrap: wrap;
-  gap: 14px 18px;
   align-items: flex-end;
+  gap: 12px 12px;
 }
-
-.pid-form-field {
+.pid-field {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
+  min-width: 0;
 }
-
-.pid-form-field label,
-.pid-form-field .pid-form-label {
-  color: var(--marker);
-  font-weight: 700;
-  font-size: 0.8rem;
+.pid-field > span {
+  color: var(--quiet);
+  font-size: 12.5px;
+  font-weight: 500;
 }
-
-.pid-form-field input {
+.pid-field input,
+.pid-command {
   height: 30px;
-  padding: 0 0 2px 0;
-  background-color: transparent;
-  border: none;
-  border-bottom: 2px solid var(--rule);
+  padding: 0 10px;
+  background: none;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r, 6px);
   outline: none;
   color: var(--text);
-  font-family: "Montserrat", sans-serif;
-  font-weight: 600;
-  font-size: 14px;
-  text-transform: uppercase;
+  font: 13px var(--ui, "Montserrat", sans-serif);
+  color-scheme: dark;
 }
-
-.pid-form-field input::placeholder {
+.pid-field input::placeholder {
   color: var(--fainter);
-  opacity: 1;
 }
-
-.pid-form-field input:focus {
-  border-bottom-color: var(--blue);
+.pid-field input:focus {
+  border-color: #4a4650;
 }
-
-.pid-form-field.name input {
-  width: 230px;
+.pid-field input.code,
+.pid-command {
+  font-family: var(--mono, monospace);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
 }
-
-.pid-form-field.mode input,
-.pid-form-field.pid input {
-  width: 62px;
+/* The unit: a field that opens every unit at once, grouped. */
+.unit-picker {
+  position: relative;
 }
-
-.pid-form-field.equation input {
-  width: 190px;
-}
-
-/* The app's dropdown, sized to sit in the form row */
-.pid-form-field .dropdown {
-  width: 130px;
-  margin-right: 0;
-}
-
-.pid-form-field .dropdown-toggle {
-  height: 30px;
-  padding-top: 0;
-  background-color: var(--raised-2);
-  font-size: 13px;
+.unit-toggle {
   display: flex;
   align-items: center;
   justify-content: space-between;
-}
-
-.pid-form-field .dropdown-toggle::after {
-  float: none;
-  margin: 0;
-  height: 20px;
-}
-
-.pid-form-field .dropdown-menu {
-  max-height: 190px;
-  overflow-y: auto;
-  background-color: var(--raised-2);
-}
-
-.pid-form-field .dropdown-menu::-webkit-scrollbar {
-  width: 10px;
-}
-
-.pid-form-field .dropdown-menu::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.pid-form-field .dropdown-menu::-webkit-scrollbar-thumb {
-  background-color: var(--line-2);
-  border: 3px solid var(--raised-2);
-  border-radius: 10px;
-}
-
-.pid-form-field .dropdown-menu::-webkit-scrollbar-thumb:hover {
-  background-color: var(--fainter);
-}
-
-/* The command the form will send, worked out from MODE and PID */
-.pid-form-command {
+  width: 100%;
   height: 30px;
+  padding: 0 8px 0 10px;
+  background: none;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r, 6px);
+  color: var(--text);
+  font: 13px var(--ui, "Montserrat", sans-serif);
+  cursor: pointer;
+}
+.unit-toggle.none {
+  color: var(--faint);
+}
+.unit-toggle svg {
+  color: var(--faint);
+}
+.unit-toggle:hover,
+.unit-toggle[aria-expanded="true"] {
+  border-color: #4a4650;
+}
+.unit-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  width: 330px;
+  padding: 8px;
+  background: var(--raised);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-card, 8px);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+}
+.unit-group {
   display: flex;
   align-items: center;
-  color: var(--dim);
-  font-family: monospace;
-  font-size: 0.95rem;
+  min-height: 28px;
 }
-
+.unit-group > span {
+  flex: none;
+  width: 88px;
+  padding-left: 6px;
+  color: var(--faint);
+  font-size: 12px;
+}
+.unit-group > div {
+  display: flex;
+}
+.unit-option {
+  height: 26px;
+  padding: 0 8px;
+  background: none;
+  border: none;
+  border-radius: var(--r-in, 4px);
+  color: var(--quiet);
+  font: 12.5px var(--ui, "Montserrat", sans-serif);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.unit-option:hover {
+  background: var(--raised-3);
+  color: var(--text);
+}
+.unit-option.on {
+  background: var(--raised-3);
+  color: var(--text);
+  font-weight: 600;
+}
+.pid-field.name {
+  flex: 1 1 220px;
+}
+.pid-field.mode {
+  width: 64px;
+}
+.pid-field.pid {
+  width: 96px;
+}
+.pid-field.equation {
+  flex: 1 1 170px;
+}
+.pid-field.unit {
+  width: 130px;
+}
+.pid-field.command {
+  width: 110px;
+}
+/* Worked out, not typed: a dashed outline says it isn't a field. */
+.pid-command {
+  display: flex;
+  align-items: center;
+  border-style: dashed;
+  color: var(--quiet);
+}
 .pid-form-footer {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-top: 14px;
 }
-
 .pid-form-hint {
   flex: 1 1 auto;
   min-width: 0;
   color: var(--faint);
-  font-weight: 600;
-  font-size: 0.7rem;
+  font-size: 12.5px;
 }
-
-.pid-form-footer .btn:disabled {
-  background-color: var(--raised-2);
-  color: var(--fainter);
+.pid-form-hint.problem {
+  color: var(--warn);
 }
 
 /* -------------------------------------------------------------- the lists */

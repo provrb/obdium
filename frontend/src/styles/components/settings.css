@@ -1,0 +1,143 @@
+/* Preferences: groups of rows, each framed like the lists on the other
+   screens. Two columns while there is room, then one. */
+
+.set-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: 0;
+  overflow-y: auto;
+  container-type: inline-size;
+}
+.set-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 560px));
+  align-items: start;
+  gap: 0 28px;
+  padding: 0 4px 16px 0;
+}
+@container (max-width: 860px) {
+  .set-columns {
+    grid-template-columns: minmax(0, 620px);
+  }
+}
+
+.set-group {
+  margin-bottom: 26px;
+}
+.set-rows {
+  border: 1px solid var(--line);
+  border-radius: var(--r, 6px);
+  overflow: hidden;
+}
+.set-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 44px;
+  padding: 8px 10px 8px 14px;
+  border-bottom: 1px solid var(--line);
+  font: 13px/1.4 var(--ui, "Montserrat", sans-serif);
+}
+.set-row:last-child {
+  border-bottom: none;
+}
+.set-row.set-stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 12px 14px;
+}
+.set-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.set-label {
+  color: var(--text);
+  font-weight: 500;
+}
+.set-hint {
+  color: var(--dim);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.set-row .switch {
+  flex: 0 0 42px;
+  margin: 0;
+}
+
+/* All the choices side by side; the chosen one is filled. */
+.set-choice {
+  flex: none;
+  display: flex;
+  gap: 2px;
+}
+.set-choice button {
+  height: 26px;
+  min-width: 42px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--r-in, 4px);
+  background: none;
+  color: var(--dim);
+  font: 500 12.5px var(--ui, "Montserrat", sans-serif);
+  cursor: pointer;
+}
+.set-choice button:hover {
+  color: var(--text);
+}
+.set-choice button.on {
+  background: var(--hover-2);
+  color: var(--text);
+}
+.set-choice button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+
+.set-select,
+.set-input {
+  height: 30px;
+  padding: 0 10px;
+  background: none;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-in, 4px);
+  outline: none;
+  color: var(--text);
+  color-scheme: dark;
+  font: 13px var(--ui, "Montserrat", sans-serif);
+}
+.set-select {
+  flex: none;
+  max-width: 210px;
+  cursor: pointer;
+}
+.set-select option {
+  background: var(--panel);
+}
+.set-select:focus,
+.set-input:focus {
+  border-color: #4a4650;
+}
+.set-key {
+  display: flex;
+  gap: 8px;
+}
+.set-key .set-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.set-input::placeholder {
+  color: var(--faint);
+}
+.set-key .btn {
+  flex: none;
+}
+.set-stack .ai-key-status {
+  font: 12px/1.45 var(--ui, "Montserrat", sans-serif);
+}
+.set-stack .ai-key-status:not(.ok, .error) {
+  color: var(--dim);
+}

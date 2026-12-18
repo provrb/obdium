@@ -2,6 +2,7 @@
 // (monitors) have finished running.
 
 import { useEffect, useState } from "react";
+import { scrollFade } from "../lib/scrollFade";
 import { createStore, useStore } from "../lib/store";
 import { isConnected } from "../state/connection";
 import { addNotification } from "../state/notifications";
@@ -44,7 +45,7 @@ listen<Test[] | null>("update-readiness-tests", (payload) => {
   // The backend sends placeholders named "Unknown" when the vehicle gave
   // no answer; those are not tests.
   const tests = (payload ?? []).filter((test) => test.name && test.name !== "Unknown");
-  addNotification("READINESS TESTS", "Updated I/M readiness test information.");
+  addNotification("READINESS TESTS", "Your readiness tests are up to date.");
   readiness.set({ tests });
 });
 
@@ -65,13 +66,13 @@ async function exportTests(tests: Test[]) {
 
   try {
     await writeText(path, JSON.stringify(report, null, 2));
-    addNotification("READINESS TESTS", "Saved the readiness tests.");
+    addNotification("READINESS TESTS", "Saved your readiness tests.");
   } catch (error) {
-    addNotification("READINESS TESTS", `Could not save the file: ${error}`);
+    addNotification("READINESS TESTS", `Couldn't save the file: ${error}`);
   }
 }
 
-const EMPTY = "CONNECT TO A VEHICLE TO SEE WHICH OF ITS EMISSIONS SELF-TESTS HAVE FINISHED RUNNING.";
+const EMPTY = "CONNECT TO YOUR CAR TO SEE WHICH EMISSIONS SELF-TESTS IT'S FINISHED.";
 
 export function Readiness() {
   const tests = useStore(readiness, (s) => s.tests);
@@ -91,16 +92,16 @@ export function Readiness() {
   const waiting = supported.length - ready;
 
   let summary: string;
-  if (tests.length === 0) summary = "VIEW STATUS OF INSPECTION/MAINTENANCE TESTS";
-  else if (supported.length === 0) summary = "THIS VEHICLE DID NOT REPORT ANY SUPPORTED MONITORS";
-  else if (waiting === 0) summary = `ALL ${supported.length} SUPPORTED MONITORS ARE READY`;
+  if (tests.length === 0) summary = "Check emissions monitor readiness";
+  else if (supported.length === 0) summary = "No monitors reported";
+  else if (waiting === 0) summary = `All ${supported.length} monitors are ready`;
   else
-    summary = `${ready} OF ${supported.length} SUPPORTED MONITORS ARE READY | ${waiting} STILL NEED${waiting === 1 ? "S" : ""} TO RUN`;
+    summary = `${ready} of ${supported.length} monitors ready · ${waiting} pending`;
 
   return (
     <Screen id="readiness-tests">
       <div id="readiness-tests-header" className="screen-label">
-        I/M READINESS TESTS
+        I/M readiness tests
       </div>
       <div className="connection-details" id="readiness-summary">
         {summary}
@@ -111,7 +112,7 @@ export function Readiness() {
           className="btn primary"
           onClick={() => {
             if (!isConnected()) {
-              setEmptyText("CONNECT TO A VEHICLE FIRST, THEN REFRESH.");
+              setEmptyText("CONNECT TO YOUR CAR FIRST, THEN HIT REFRESH.");
               return;
             }
             emit("get-readiness-tests");
@@ -133,7 +134,7 @@ export function Readiness() {
       <div className="readiness-empty" id="readiness-empty" style={tests.length === 0 ? undefined : { display: "none" }}>
         {emptyText}
       </div>
-      <div id="readiness-tests-list" className="readiness-list">
+      <div id="readiness-tests-list" className="readiness-list fades" ref={scrollFade}>
         {sorted.map((test) => {
           const status = statusOf(test);
           return (

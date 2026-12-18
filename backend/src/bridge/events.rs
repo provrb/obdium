@@ -26,35 +26,23 @@ use tauri::{Emitter, Listener};
 // All listen events are prefixed with 'listen'
 
 pub fn listen_send_pids(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
-    PAUSE_OBD_COUNT.fetch_add(1, Ordering::Relaxed);
-    std::thread::sleep(Duration::from_millis(50));
-
-    let window_arc = Arc::new(window.clone());
-    let pids = {
-        let mut obd = obd.lock().unwrap();
-        obd.get_service_supported_pids("01")
-    };
-
-    println!("Supported pids list: \n{:?}", pids);
-
-    let supported_pids: Vec<&String> = { pids.values().flatten().collect() };
-
-    let mut supported_pids_info = PID_INFOS.to_owned();
-    supported_pids_info
-        .iter_mut()
-        .for_each(|pid| pid.supported = supported_pids.contains(&&pid.pid.to_string()));
-    supported_pids_info.sort_by_key(|b| std::cmp::Reverse(b.supported));
-
-    if supported_pids_info.is_empty() {
-        supported_pids_info = PID_INFOS.to_vec();
-    }
-
-    PAUSE_OBD_COUNT.fetch_sub(1, Ordering::Relaxed);
-    println!("Supported pids: {supported_pids_info:?}");
-
-    window.listen("get-pids", move |_| {
-        let _ = window_arc.emit("update-pids", &supported_pids_info);
-    });
+    let client = Arc::clone(window);
+    let connection = Arc::clone(obd);
+    for_connection(window.listen("get-pids", move |_| {
+        let mut obd = connection.lock().unwrap_or_else(|p| p.into_inner());
+        if !obd.is_connected() || !obd.vehicle_responding() {
+            return;
+        }
+        let pids = obd.get_service_supported_pids("01");
+        drop(obd);
+        let supported: Vec<&String> = pids.values().flatten().collect();
+        let mut info = PID_INFOS.to_owned();
+        for pid in &mut info {
+            pid.supported = supported.contains(&&pid.pid.to_string());
+        }
+        info.sort_by_key(|pid| std::cmp::Reverse(pid.supported));
+        let _ = client.emit("update-pids", &info);
+    }));
 }
 
 pub fn listen_track_custom_pid(window: &Arc<WebviewWindow>) {
@@ -298,8 +286,30 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
                 *active = Some(Arc::clone(&obd));
             }
 
-            // Usually called once
-            do_send_vehicle_details(&window_arc, &obd);
+            listen_disconnect_elm(&window_arc);
+            listen_set_unit_preferences(&window_arc, &obd);
+            listen_send_connection_status(&window_arc, &obd);
+            listen_change_obd_settings(&window_arc, &obd);
+            listen_send_pids(&window_arc, &obd);
+            listen_send_readiness_test(&window_arc, &obd);
+            listen_send_dtcs(&window_arc, &obd);
+            listen_clear_dtcs(&window_arc, &obd);
+            listen_run_user_command(&window_arc);
+
+            let initially_ready = {
+                let conn = obd.lock().unwrap();
+                let message = if conn.vehicle_responding() {
+                    format!("Connected to {}", conn.serial_port_name().unwrap_or_default())
+                } else {
+                    "Adapter connected. Waiting for a vehicle response.".to_string()
+                };
+                do_send_connection_status(&window_arc, &conn, message, true);
+                conn.vehicle_responding()
+            };
+            if initially_ready {
+                do_send_vehicle_details(&window_arc, &obd);
+                crate::stats::once_calls(&window_arc, &obd);
+            }
 
             // Live tracking data
             track_data(&window_arc, &obd);
@@ -309,7 +319,7 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
             let window_arc_clone = Arc::clone(&window_arc);
             let obd_clone = Arc::clone(&obd);
             std::thread::spawn(move || {
-                let mut was_responding = true;
+                let mut was_responding = initially_ready;
                 loop {
                     std::thread::sleep(Duration::from_secs(1));
                     let mut obd = obd_clone.lock().unwrap_or_else(|p| p.into_inner());
@@ -355,22 +365,16 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
                             "The adapter is still connected, but the vehicle stopped answering. Turn the ignition on to resume.".to_string()
                         };
                         do_send_connection_status(&window_arc_clone, &obd, message, true);
+                        if responding {
+                            drop(obd);
+                            do_send_vehicle_details(&window_arc_clone, &obd_clone);
+                            crate::stats::once_calls(&window_arc_clone, &obd_clone);
+                        }
                     }
                 }
             });
 
-            listen_disconnect_elm(&window_arc);
 
-            listen_set_unit_preferences(&window_arc, &obd);
-            listen_send_connection_status(&window_arc, &obd);
-            listen_change_obd_settings(&window_arc, &obd);
-
-            listen_send_pids(&window_arc, &obd);
-            listen_send_readiness_test(&window_arc, &obd);
-            listen_send_dtcs(&window_arc, &obd);
-            listen_clear_dtcs(&window_arc, &obd);
-
-            listen_run_user_command(&window_arc);
         }
     });
 }

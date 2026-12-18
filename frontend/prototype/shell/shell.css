@@ -24,6 +24,17 @@
   --ui: "Inter Variable", "Segoe UI", system-ui, sans-serif;
   --brand: "Montserrat", sans-serif;
   --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  /* Corners go by size, so whatever sits next to each other looks equally
+     round (the same number on a small button looks far rounder than on a
+     card):
+     - --r-in: small things inside a frame, like a button in a row;
+     - --r: buttons, fields, and the lists and graphs beside them;
+     - --r-card: cards and widgets;
+     - --r-pop: what floats over the page. */
+  --r-in: 4px;
+  --r: 6px;
+  --r-card: 8px;
+  --r-pop: 10px;
 }
 
 .nv-side,
@@ -34,6 +45,18 @@
   line-height: 1.4;
   font-feature-settings: "cv11", "ss01";
   color: var(--text);
+}
+
+.nv-side, .sp-page, .nv-palette {
+  user-select: none;
+  caret-color: transparent;
+}
+:is(.nv-side, .sp-page, .nv-palette) :is(input, textarea, [contenteditable="true"]) {
+  user-select: text;
+  caret-color: var(--text);
+}
+.sp-page .wd:not(.editable) :is(.wd-number, .wd-pid, .wd-legend b) {
+  user-select: text;
 }
 
 .nv-side button,
@@ -74,27 +97,36 @@
   border-right: 1px solid var(--line);
 }
 
+/* The app's name and build, small and plain. */
+.nv-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 38px;
+  flex: none;
+  padding: 0 8px 0 16px;
+}
+.nv-wordmark {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--quiet);
+}
+.nv-wordmark span {
+  margin-left: 7px;
+  font: 11px var(--mono);
+  color: var(--faint);
+}
+
 .nv-veh {
   display: flex;
-  align-items: flex-start;
-  gap: 4px;
-  padding: 10px 8px 10px 4px;
+  flex-direction: column;
+  padding: 0 16px 12px;
   border-bottom: 1px solid var(--line);
   margin-bottom: 8px;
-}
-
-.nv-veh-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  padding: 4px 8px;
-  border-radius: 6px;
-}
-
-.nv-veh-main:hover,
-.nv-veh.on .nv-veh-main {
-  background: var(--hover) !important;
 }
 
 .nv-veh-status {
@@ -160,7 +192,7 @@
   flex: none;
   display: grid;
   place-items: center;
-  border-radius: 6px;
+  border-radius: var(--r);
   color: var(--quiet) !important;
   position: relative;
 }
@@ -170,7 +202,6 @@
   color: var(--text) !important;
 }
 .nv-collapse {
-  margin-top: 2px;
   color: var(--faint) !important;
 }
 
@@ -182,7 +213,7 @@
   gap: 8px;
   padding: 0 8px;
   border: 1px solid var(--line-2) !important;
-  border-radius: 6px;
+  border-radius: var(--r);
   color: var(--faint) !important;
 }
 .nv-search:hover {
@@ -217,7 +248,7 @@
   align-items: center;
   gap: 9px;
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: var(--r);
   color: var(--quiet) !important;
   white-space: nowrap;
 }
@@ -277,7 +308,7 @@
   margin-left: -1px;
   padding-left: 14px;
   border-left: 1px solid transparent;
-  border-radius: 0 6px 6px 0;
+  border-radius: 0 var(--r) var(--r) 0;
 }
 .nv-row.nv-sub.on {
   border-left-color: var(--text);
@@ -324,7 +355,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 6px 4px 8px;
+  padding: 10px 6px 3px 8px;
   font-size: 11.5px;
   font-weight: 500;
   color: var(--faint) !important;
@@ -374,39 +405,6 @@
   margin: 4px 0;
 }
 
-/* ---------------------------------------------------------- build tag */
-
-/* The interface build, at the end of the list (not a footer: it scrolls
-   with the list). Quiet until hovered; click copies it for bug reports. */
-.nv-build {
-  margin-top: auto;
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 18px 8px 12px !important;
-  font: 500 10.5px/1.3 var(--mono) !important;
-  letter-spacing: 0.01em;
-  color: var(--faint) !important;
-  transition: color 150ms ease-out;
-}
-.nv-build-id {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.nv-build-detail {
-  color: #4d4954;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.nv-build:hover {
-  color: var(--quiet) !important;
-}
-.nv-build:hover .nv-build-detail {
-  color: var(--faint);
-}
 /* ------------------------------------------------- top-right search */
 
 /* The search box, top right on every searchable screen (sized and styled
@@ -434,10 +432,10 @@
   width: auto !important;
   min-width: 0 !important;
   height: 30px !important;
-  padding: 0 12px !important;
+  padding: 0 14px !important;
   gap: 6px;
   border: 1px solid var(--line-2) !important;
-  border-radius: 6px !important;
+  border-radius: var(--r) !important;
   background: transparent !important;
   color: var(--text) !important;
   font: 500 13px/1 var(--ui) !important;
@@ -448,6 +446,14 @@
   transition:
     background-color 150ms ease-out,
     border-color 150ms ease-out;
+}
+/* An icon takes the place of some of the padding on its side. */
+.btn:has(> svg:first-child) {
+  padding-left: 11px !important;
+}
+.btn.icon,
+.btn.icon:has(> svg) {
+  padding: 0 !important;
 }
 .btn:hover:not(:disabled) {
   background: var(--hover) !important;
@@ -499,7 +505,7 @@
   flex-direction: column;
   background: var(--raised);
   border: 1px solid var(--line-2);
-  border-radius: 10px;
+  border-radius: var(--r-pop);
   box-shadow: 0 24px 64px rgb(0 0 0 / 0.55);
   overflow: hidden;
   animation: nv-rise 150ms ease-out;
@@ -544,7 +550,7 @@
   gap: 10px;
   height: 36px;
   padding: 0 10px;
-  border-radius: 6px;
+  border-radius: var(--r);
   color: var(--quiet);
   cursor: pointer;
 }
@@ -627,8 +633,82 @@
    .screen-label (top 0, 29 px line) and .connection-details (48 to 67). */
 .sp-page h1 {
   margin: 0;
-  font: 600 24px/29px var(--ui);
-  letter-spacing: -0.015em;
+  font: 700 24px/29px "Montserrat", sans-serif;
+  letter-spacing: normal;
+}
+/* The app's signature: page titles and their summary lines in Montserrat
+   capitals, as on every other screen. A Space's own name is the user's, so
+   it keeps their capitals; its summary line is still in caps. */
+.sp-head.caps h1,
+.sp-welcome.caps h1 {
+  text-transform: uppercase;
+}
+.sp-head p {
+  font: 500 15.2px/19px "Montserrat", sans-serif !important;
+  text-transform: uppercase;
+  color: var(--text) !important;
+}
+/* The open Space's name: click to rename, as a document title is in Notion
+   or Google Docs. Hover shows it's editable without a pencil icon. */
+.sp-head-text {
+  flex: 1;
+  min-width: 0;
+}
+/* The name is text you can click into, as a note title is in Obsidian:
+   no box, no hover fill, just the caret. */
+.sp-title {
+  display: block;
+  max-width: 100%;
+  margin: 0;
+  padding: 0 !important;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: none !important;
+  border: none;
+  color: inherit !important;
+  font: inherit !important;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: text;
+}
+.sp-title:disabled {
+  cursor: default;
+}
+.sp-title:focus-visible {
+  outline: none;
+  text-decoration: underline 1px var(--line-2);
+  text-underline-offset: 6px;
+}
+.sp-rename.sp-title-field {
+  display: block;
+  width: 100%;
+  height: 29px;
+  margin: 0;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 0;
+  outline: none !important;
+  box-shadow: none !important;
+  caret-color: var(--text);
+  font: 700 24px/29px "Montserrat", sans-serif;
+  letter-spacing: normal;
+}
+.sp-rename.sp-title-field::selection {
+  background: rgb(90 162 230 / 0.35);
+}
+/* In the Space header the "⋯" is always there, beside Edit layout. */
+.sp-toolbar .sp-menu-button {
+  width: 30px;
+  height: 30px;
+  opacity: 1;
+  border: 1px solid var(--line-2) !important;
+  color: var(--quiet) !important;
+}
+.sp-toolbar .sp-menu-list {
+  left: 0;
+  right: auto;
 }
 .sp-page h2 {
   margin: 24px 0 10px;
@@ -675,7 +755,7 @@
   min-width: 0;
   background: var(--raised) !important;
   border: 1px solid var(--line) !important;
-  border-radius: 10px;
+  border-radius: var(--r-card);
   /* No overflow: hidden, or the "⋯" menu is clipped; the preview rounds itself. */
   transition:
     border-color 150ms ease-out,
@@ -708,7 +788,7 @@
   height: 150px;
   border-bottom: none;
   border-right: 1px solid var(--line);
-  border-radius: 9px 0 0 9px;
+  border-radius: 7px 0 0 7px;
 }
 .sp-card.large .sp-card-foot {
   flex: 1;
@@ -720,7 +800,7 @@
 
 .sp-card-preview {
   height: 116px;
-  border-radius: 9px 9px 0 0;
+  border-radius: 7px 7px 0 0;
   padding: 10px 12px 0;
   color: var(--text);
   position: relative;
@@ -740,7 +820,7 @@
   place-items: center;
   color: var(--faint);
   border: 1px dashed var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--r-card);
 }
 
 .sp-card-foot {
@@ -790,7 +870,7 @@
   height: 24px;
   display: grid !important;
   place-items: center;
-  border-radius: 6px;
+  border-radius: var(--r);
   color: var(--faint) !important;
   opacity: 0;
 }
@@ -816,14 +896,14 @@
   flex-direction: column;
   background: var(--raised);
   border: 1px solid var(--line-2);
-  border-radius: 10px;
+  border-radius: var(--r-card);
   box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
   font: 13px var(--ui);
 }
 .sp-menu-list button {
   height: 30px;
   padding: 0 10px !important;
-  border-radius: 6px;
+  border-radius: var(--r-in);
   color: var(--quiet) !important;
   background: none;
   border: none;
@@ -853,7 +933,7 @@
   padding: 0 6px;
   background: #0f0f0f;
   border: 1px solid #4a4650;
-  border-radius: 6px;
+  border-radius: var(--r);
   outline: none;
   color: var(--text);
   font: 500 13px var(--ui);
@@ -864,7 +944,8 @@
 /* One list for the whole app: the Spaces library (past 40 Spaces), PIDs,
    Readiness and the Graphs readings. A hairline frame, 38 px rows split by
    hairlines, the name in Inter 500, details quiet on the right. Colours on
-   a row only where they mean something (supported, ready, custom). */
+   a row only where they mean something (supported, ready, custom).
+   Like everything else, its corners are --r. */
 .sp-rows,
 .pid-list,
 .readiness-list,
@@ -874,7 +955,7 @@
   gap: 0 !important;
   padding: 0 !important;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--r);
   background: none !important;
   font: 13px var(--ui);
   font-feature-settings: "cv11", "ss01";
@@ -930,10 +1011,10 @@
 /* The Spaces list doesn't clip (its "⋯" menus open past it), so its
    corners round themselves. */
 .sp-row:first-child {
-  border-radius: 9px 9px 0 0 !important;
+  border-radius: 5px 5px 0 0 !important;
 }
 .sp-row:last-child {
-  border-radius: 0 0 9px 9px !important;
+  border-radius: 0 0 5px 5px !important;
 }
 
 .sp-row-name {
@@ -977,9 +1058,13 @@
   color: var(--faint) !important;
 }
 
-/* PIDs: the details under an opened row. */
+/* PIDs: the details under an opened row. Opening a row doesn't fill it;
+   hovering does, and an open row fills as one, details and all. */
 .pid-row.expanded .pid-row-main {
-  background: var(--hover);
+  background: none !important;
+}
+.pid-row.expanded:hover {
+  background: var(--hover) !important;
 }
 .pid-row-details {
   padding: 10px 12px 12px !important;
@@ -997,7 +1082,7 @@
   height: 28px !important;
   padding: 0 10px !important;
   border: 1px solid var(--line-2) !important;
-  border-radius: 6px !important;
+  border-radius: var(--r-in) !important;
   background: none !important;
   color: var(--text) !important;
   font: 500 12.5px var(--ui) !important;
@@ -1044,6 +1129,7 @@
 }
 .sp-welcome h1 {
   font-size: 26px;
+  line-height: 32px;
 }
 .sp-welcome p {
   margin: 10px 0 22px;
@@ -1082,9 +1168,7 @@
 /* One rhythm and one set of corners for every screen, old and new:
    - title at the top, subtitle under it, buttons 12 px below, content
      14 px below the buttons;
-   - 10 px corners on anything that holds content (cards, graphs, lists,
-     panels, dialogs, notifications), 6 px on anything you click or type in
-     (buttons, fields, search, filters, dropdowns). */
+   - corners by size, matching their neighbours (see --r at the top). */
 
 /* Buttons own no margin; rows and toolbars do the spacing. */
 .btn {
@@ -1107,15 +1191,19 @@
   margin-top: 10px !important;
 }
 
-/* Containers: 10 px. */
-.card,
+/* Containers, each matching what's beside it. */
 .graph-card,
 .graph-empty,
 .terminal-output,
-.agent-activity,
-.dtc-modal,
+.agent-activity {
+  border-radius: var(--r) !important;
+}
+.card,
 .notification {
-  border-radius: 10px !important;
+  border-radius: var(--r-card) !important;
+}
+.dtc-modal {
+  border-radius: var(--r-pop) !important;
 }
 .card,
 .graph-card,
@@ -1130,7 +1218,7 @@
   border-color: var(--line-2) !important;
 }
 
-/* Controls: 6 px. */
+/* Controls: --r. */
 .pid-filter,
 .dropdown-toggle,
 .dropdown-locked-content,
@@ -1139,13 +1227,16 @@
 .terminal-input,
 .search-clear,
 .graph-card-close,
+.graph-drag-chip {
+  border-radius: var(--r) !important;
+}
 .agent-entry,
 .agent-entry-detail,
-.graph-drag-chip {
-  border-radius: 6px !important;
+.agent-entry-state {
+  border-radius: var(--r-in) !important;
 }
 .dropdown-menu {
-  border-radius: 0 0 6px 6px !important;
+  border-radius: 0 0 var(--r) var(--r) !important;
 }
 
 /* Filters beside the buttons: the same height and type, quieter. */
@@ -1175,7 +1266,7 @@
   height: 26px !important;
   padding: 0 10px !important;
   border: 1px solid var(--line-2) !important;
-  border-radius: 6px !important;
+  border-radius: var(--r-in) !important;
   background: none !important;
   color: var(--text) !important;
   font: 500 12.5px var(--ui) !important;
@@ -1191,7 +1282,7 @@
 .agent-clients {
   gap: 0 !important;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--r);
   overflow: hidden;
 }
 .agent-client {
@@ -1204,8 +1295,20 @@
 .agent-client:last-child {
   border-bottom: none;
 }
+/* Names in the app's capitals, like the notes beside them. */
 .agent-client-name {
-  font: 500 13px var(--ui) !important;
+  font: 600 12.5px "Montserrat", sans-serif !important;
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+}
+.agent-client.agent-permission {
+  height: auto !important;
+  padding-top: 10px !important;
+  padding-bottom: 10px !important;
+}
+.agent-client-hint {
+  font: 600 11px/1.45 "Montserrat", sans-serif;
+  color: var(--faint);
 }
 
 /* Terminal: output and input are two boxes, so they need a gap; the input
@@ -1253,7 +1356,7 @@
   gap: 8px !important;
   background: none !important;
   border: 1px solid var(--line-2) !important;
-  border-radius: 6px !important;
+  border-radius: var(--r) !important;
 }
 .nv-search-slot .search-container:focus-within {
   border-color: #4a4650 !important;
@@ -1312,4 +1415,60 @@
     animation: none;
     transition: none;
   }
+}
+
+/* ------------------------------------------------------ an empty Space */
+
+/* The grid's whole width, with room to breathe: what a Space is for, the
+   one button, then templates (the library's cards, filling this Space). */
+.sp-start-intro {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 56px 24px 52px;
+  text-align: center;
+  border: 1px dashed var(--line-2);
+  border-radius: var(--r-card);
+}
+.sp-start-intro b {
+  font: 600 16px var(--ui);
+  color: var(--text);
+}
+.sp-start-intro span {
+  max-width: 52ch;
+  color: var(--quiet);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+.sp-start-intro .btn {
+  margin-top: 12px !important;
+}
+.sp-start-hint {
+  margin-top: 6px;
+  color: var(--faint) !important;
+  font-size: 12.5px !important;
+}
+.sp-start h2 {
+  margin-top: 28px;
+}
+
+/* ------------------------------------------------------------ switches */
+
+/* A size down, in step with 13 px rows and 26 px buttons. */
+.switch:not(:has(.settings-label)) {
+  width: 34px !important;
+  height: 18px;
+  flex-basis: 34px !important;
+}
+.switch:not(:has(.settings-label)) .slider::before {
+  width: 12px;
+  height: 12px;
+}
+.switch:not(:has(.settings-label)) input:checked + .slider::before {
+  transform: translateX(16px);
+}
+.switch input:focus-visible + .slider {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
 }

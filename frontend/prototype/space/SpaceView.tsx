@@ -2,22 +2,27 @@
 //
 // Edit mode works on a copy. Every change goes on an undo stack; Done keeps
 // the result, Cancel puts back the Space as it was when editing began.
-// Dragging snaps to the grid and shows where the widget will land; what it
-// lands on moves down. Keyboard: arrows move the selected widget, Shift +
+// Dragging previews free placements and swaps. Arrow keys move, Shift +
 // arrows resize it, Delete removes it, Ctrl Z / Ctrl Shift Z undo and redo.
 
 import { Copy, Pencil, Plus, Redo2, Trash2, Undo2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { emit } from "../../src/tauri";
+import { Dialog } from "../shell/Dialog";
+import { scrollFade } from "../../src/lib/scrollFade";
 import { useStore } from "../../src/lib/store";
 import { connection } from "../../src/state/connection";
 import { Screen } from "../../src/screens/Screen";
-import { addNotification } from "../../src/state/notifications";
-import { library, relativeTime, widgetCount, type WidgetKind } from "../shell/library";
+import { library, relativeTime, TEMPLATES, widgetCount, type Template, type WidgetKind } from "../shell/library";
+import { TemplateCard } from "../shell/Pages";
 import { nav } from "../shell/nav";
-import { docs, MAX_WIDGETS, newWidgetId, saveWidgets, widgetsOf, type Widget } from "./document";
-import { arrange, clampRect, COLUMNS, compact, firstFree, GAP, ROW_HEIGHT, rows, SIZES } from "./grid";
+import { RenameField, SpaceMenu } from "../shell/SpaceMenu";
+import { loadDocument, MAX_WIDGETS, newWidgetId, renameSpace, saveWidgets, useSpaceDocument, type Widget } from "./document";
+import { arrange, besides, clampRect, COLUMNS, firstFree, GAP, place, ROW_HEIGHT, rows, SIZES } from "./grid";
 import { Picker, type PickerResult } from "./Picker";
+import { templateWidgets } from "./templates";
 import { sourceInfo } from "./sources";
+import { unsupported } from "./telemetry";
 import { demandOf, WidgetBody } from "./Widgets";
 
 interface History {
@@ -35,6 +40,7 @@ const KIND_NAMES: Record<WidgetKind, string> = {
   status: "Status",
   notes: "Notes",
   codes: "Trouble codes",
+  unknown: "Unknown widget",
 };
 
 /** What most of the Space is waiting on, said once in the header instead
@@ -42,9 +48,9 @@ const KIND_NAMES: Record<WidgetKind, string> = {
 function useLinkNote() {
   const link = useStore(connection, (s) => `${s.connected}|${s.vehicleQuiet}|${s.demo}`);
   const [connected, quiet, demo] = link.split("|").map((v) => v === "true");
-  if (!connected) return { tone: "quiet", text: "Not connected · readings appear when you connect" };
-  if (demo) return { tone: "good", text: "Demo mode · recorded replies, not your car" };
-  if (quiet) return { tone: "warn", text: "Adapter connected · vehicle not answering" };
+  if (!connected) return { tone: "quiet", text: "Not connected · hook up your car to see readings" };
+  if (demo) return { tone: "quiet", text: "Demo mode · this isn't your car" };
+  if (quiet) return { tone: "warn", text: "Adapter's connected · your car isn't answering" };
   return null;
 }
 
@@ -56,9 +62,10 @@ function requestsPerSecond(widgets: Widget[]) {
 export function SpaceView() {
   const id = useStore(nav, (s) => s.openSpace);
   const space = useStore(library, (s) => s.spaces.find((entry) => entry.id === id));
-  // Re-read the document when it's saved.
-  useStore(docs, (s) => (id ? s.bySpace.get(id) : undefined));
-  const saved = useMemo(() => (space ? widgetsOf(space) : []), [space]);
+  const loaded = useSpaceDocument(space ? space.id : null);
+  const saved = useMemo(() => (loaded?.status === "ready" ? loaded.widgets : []), [loaded]);
+  const readOnly = !!space?.readOnly || (loaded?.status === "ready" && loaded.readOnly);
+  const [saving, setSaving] = useState(false);
 
   const [history, setHistory] = useState<History | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -66,12 +73,31 @@ export function SpaceView() {
   const editing = history !== null;
   const widgets = history?.present ?? saved;
   const note = useLinkNote();
+  // A Space just made opens with its name ready to type, as a new document
+  // does in Notion or Google Docs.
+  const [renaming, setRenaming] = useState(false);
 
-  // Leaving the Space ends editing without saving, like Cancel.
+  const leaving = useStore(nav, s => s.leaving);
+  const dirty = !!history && history.present !== history.base;
+  useStore(unsupported, s => s.ids);
+  const demand = space ? JSON.stringify(demandOf(widgets)) : "";
+  useEffect(() => {
+    emit("space-demand", demand ? JSON.parse(demand) : null);
+  }, [demand]);
+  useLayoutEffect(() => {
+    nav.set({ dirty, saving });
+    if (!dirty && !saving) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty, saving]);
   useEffect(() => {
     setHistory(null);
     setSelected(null);
     setPicker(null);
+    const fresh = nav.get().fresh === id;
+    setRenaming(fresh);
+    if (fresh) nav.set({ fresh: null });
   }, [id]);
 
   const change = useCallback((next: Widget[]) => {
@@ -85,21 +111,30 @@ export function SpaceView() {
     setHistory(null);
     setSelected(null);
   };
-  const done = () => {
+  // Done saves; if the save is refused, editing carries on with nothing
+  // lost (unless the Space changed elsewhere: then it has been reloaded).
+  const done = async () => {
     if (space && history && history.present !== history.base) {
-      saveWidgets(space.id, history.present);
-      addNotification("SPACE SAVED", "Prototype only: kept until you reload, nothing on disk changed.");
+      setSaving(true);
+      const result = await saveWidgets(space.id, history.present);
+      setSaving(false);
+      if (result === "failed") return;
     }
     cancel();
+    if (leaving) {
+      nav.set({ leaving: null, dirty: false, saving: false });
+      leaving();
+    }
   };
 
   const remove = (widgetId: string) => {
-    change(compact(widgets.filter((w) => w.id !== widgetId)));
+    change(widgets.filter((w) => w.id !== widgetId));
     if (selected === widgetId) setSelected(null);
   };
   const duplicate = (widget: Widget) => {
     if (widgets.length >= MAX_WIDGETS) return;
-    const copy = { ...widget, id: newWidgetId(), ...firstFree(widgets, widget) };
+    // Beside the original when its row has room, otherwise just below.
+    const copy = { ...widget, id: newWidgetId(), ...besides(widgets, widget) };
     change([...widgets, copy]);
     setSelected(copy.id);
   };
@@ -108,6 +143,15 @@ export function SpaceView() {
     if (!picker) return;
     if (picker.mode === "change") {
       change(widgets.map((w) => (w.id === picker.widget.id ? { ...w, bindings: result.bindings, label: undefined } : w)));
+    } else if (result.separate && result.bindings.length > 1) {
+      // A graph for each reading, placed one after another.
+      const size = SIZES.graph.default;
+      const added: Widget[] = [];
+      for (const binding of result.bindings.slice(0, MAX_WIDGETS - widgets.length)) {
+        added.push({ id: newWidgetId(), kind: "graph", ...size, ...firstFree([...widgets, ...added], size), bindings: [binding], window: 60 });
+      }
+      change([...widgets, ...added]);
+      setSelected(added[0]?.id ?? null);
     } else if (widgets.length < MAX_WIDGETS) {
       const size = SIZES[result.kind].default;
       const added: Widget = {
@@ -127,15 +171,15 @@ export function SpaceView() {
 
   // A widget just added or moved by keyboard stays in view.
   useEffect(() => {
-    if (selected) document.querySelector(`#space [data-id="${selected}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [selected, widgets]);
+    if (selected && !document.querySelector(".sp-canvas.dragging")) document.querySelector(`#space [data-id="${selected}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [widgets]);
 
   // Keyboard, in edit mode only, and never while typing in a field.
   useEffect(() => {
     if (!editing) return;
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
-      if (picker || target.closest("input, textarea, select, [contenteditable]")) return;
+      if (leaving || saving || picker || target.closest("input, textarea, select, [contenteditable]")) return;
       const mod = event.ctrlKey || event.metaKey;
       if (mod && event.key.toLowerCase() === "z") {
         event.preventDefault();
@@ -166,8 +210,8 @@ export function SpaceView() {
       const [dx, dy] = move;
       change(
         event.shiftKey
-          ? arrange(widgets, item.id, { w: item.w + dx, h: item.h + dy })
-          : arrange(widgets, item.id, { x: item.x + dx, y: item.y + dy }, dy >= 0 ? false : true),
+          ? arrange(widgets, item.id, { w: Math.min(COLUMNS - item.x, item.w + dx), h: item.h + dy })
+          : arrange(widgets, item.id, { x: item.x + dx, y: item.y + dy }),
       );
     };
     window.addEventListener("keydown", onKey);
@@ -187,10 +231,37 @@ export function SpaceView() {
 
   return (
     <Screen id="space">
+      {leaving && <Dialog title="Save your layout?" close={() => nav.set({ leaving: null })}>
+        <p>You have unsaved changes in {space.name}.</p>
+        <footer>
+          <button className="btn" disabled={saving} onClick={() => nav.set({ leaving: null })}>Stay</button>
+          <button className="btn" disabled={saving} onClick={() => {
+            cancel();
+            nav.set({ leaving: null, dirty: false });
+            leaving();
+          }}>Discard</button>
+          <button className="btn primary" disabled={saving} onClick={() => void done()}>Save and leave</button>
+        </footer>
+      </Dialog>}
       <div className={"sp-page" + (editing ? " editing" : "")}>
         <div className="sp-head">
-          <div>
-            <h1>{space.name}</h1>
+          <div className="sp-head-text">
+            {renaming ? (
+              <RenameField
+                className="sp-title-field"
+                name={space.name}
+                onDone={(name) => {
+                  setRenaming(false);
+                  if (name !== null && name.trim() && name.trim() !== space.name) void renameSpace(space.id, name.trim());
+                }}
+              />
+            ) : (
+              <h1>
+                <button className="sp-title" onClick={() => !readOnly && setRenaming(true)} disabled={readOnly} title={readOnly ? undefined : "Rename"}>
+                  {space.name}
+                </button>
+              </h1>
+            )}
             <p>
               {widgetCount(widgets)} · edited {relativeTime(space.updatedAt)}
               {space.pinned && " · pinned"}
@@ -200,61 +271,79 @@ export function SpaceView() {
         <div className="sp-toolbar">
           {editing ? (
             <>
-              <button className="btn primary" onClick={() => setPicker({ mode: "add" })} disabled={widgets.length >= MAX_WIDGETS}>
+              <button className="btn" onClick={() => setPicker({ mode: "add" })} disabled={widgets.length >= MAX_WIDGETS}>
                 <Plus size={15} />
                 Add widget
               </button>
+              <span className="sp-divider" aria-hidden="true" />
               <button className="btn icon" onClick={undo} disabled={!history.past.length} title="Undo (Ctrl Z)" aria-label="Undo">
                 <Undo2 size={15} />
               </button>
               <button className="btn icon" onClick={redo} disabled={!history.future.length} title="Redo (Ctrl Shift Z)" aria-label="Redo">
                 <Redo2 size={15} />
               </button>
-              <span className="sp-budget" title="Readings this Space asks for, and the requests a second that takes at their normal rate">
+              <span className="sp-budget" title="How many readings this Space needs, and how often it has to ask your car">
                 {readings} {readings === 1 ? "reading" : "readings"} · about {Math.round(rate)} requests a second
               </span>
               <span className="sp-toolbar-end">
                 <button className="btn" onClick={cancel}>
                   Cancel
                 </button>
-                <button className="btn primary" onClick={done}>
-                  Done
+                <button className="btn primary" onClick={() => void done()} disabled={saving}>
+                  {saving ? "Saving" : "Done"}
                 </button>
               </span>
             </>
           ) : (
             <>
-              <button className="btn" onClick={startEditing}>
-                <Pencil size={14} />
-                Edit
-              </button>
+              {readOnly ? (
+                <span className="sp-link warn" title="A newer OBDium made this, so you can look but not edit. It won't get overwritten.">
+                  Made by a newer OBDium · read only
+                </span>
+              ) : (
+                widgets.length > 0 && (
+                  <button className="btn" onClick={startEditing} disabled={loaded?.status !== "ready"}>
+                    <Pencil size={14} />
+                    Edit layout
+                  </button>
+                )
+              )}
+              <SpaceMenu space={space} onRename={() => setRenaming(true)} />
               {note && (
                 <span className={`sp-link ${note.tone}`}>
-                  <i />
                   {note.text}
                 </span>
               )}
             </>
           )}
         </div>
-        <div className="sp-body">
-          {widgets.length === 0 ? (
+        <div className="sp-body fades" ref={scrollFade}>
+          {loaded?.status === "error" ? (
             <div className="sp-empty">
-              <b>This Space is empty</b>
-              <span>Add a reading, a graph or your notes.</span>
-              <button
-                className="btn primary"
-                onClick={() => {
-                  if (!editing) startEditing();
-                  setPicker({ mode: "add" });
-                }}
-              >
-                <Plus size={15} />
-                Add widget
+              <b>Couldn't open this Space</b>
+              <span>{loaded.message}</span>
+              <button className="btn" onClick={() => void loadDocument(space.id)}>
+                Try again
               </button>
             </div>
+          ) : loaded?.status !== "ready" ? null : widgets.length === 0 ? (
+            <EmptySpace
+              editing={editing}
+              readOnly={readOnly}
+              onAdd={() => {
+                startEditing();
+                setPicker({ mode: "add" });
+              }}
+              onTemplate={(template) => {
+                // Fills this Space from the template; an untitled Space
+                // takes the template's name too.
+                void saveWidgets(space.id, templateWidgets(template.name, template.layout));
+                if (space.name === "Untitled Space") void renameSpace(space.id, template.name);
+              }}
+            />
           ) : (
             <Canvas
+              key={space.id}
               widgets={widgets}
               editing={editing}
               selected={selected}
@@ -265,7 +354,7 @@ export function SpaceView() {
               onConfigure={(widget) => setPicker({ mode: "change", widget })}
               // Outside edit mode these save straight away: they're settings
               // of a widget, not the layout.
-              onQuiet={(next) => !editing && saveWidgets(space.id, next, false)}
+              onQuiet={editing || readOnly ? undefined : (next) => void saveWidgets(space.id, next)}
             />
           )}
         </div>
@@ -275,14 +364,57 @@ export function SpaceView() {
   );
 }
 
+/** A Space with nothing in it: what goes in one, how to add the first
+ *  widget, and the templates to start from instead. */
+function EmptySpace({ editing, readOnly, onAdd, onTemplate }: { editing: boolean; readOnly: boolean; onAdd: () => void; onTemplate: (template: Template) => void }) {
+  return (
+    <div className="sp-start">
+      <div className="sp-start-intro">
+        <b>Build this Space</b>
+        <span>Throw in whatever you need: readings, graphs, gauges, notes. Put them where you want and they stay there.</span>
+        {editing ? (
+          <span className="sp-start-hint">Hit Add widget up top to start.</span>
+        ) : (
+          !readOnly && (
+            <button className="btn primary" onClick={onAdd}>
+              <Plus size={15} />
+              Add widget
+            </button>
+          )
+        )}
+      </div>
+      {!editing && !readOnly && (
+        <>
+          <h2>Or start from a template</h2>
+          <div className="sp-grid">
+            {TEMPLATES.filter((template) => template.layout.length > 0).map((template) => (
+              <TemplateCard key={template.id} template={template} onPick={onTemplate} />
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 interface Drag {
-  id: string;
-  mode: "move" | "resize";
+  pointerId: number;
   startX: number;
   startY: number;
+  id: string;
+  mode: "move" | "resize";
   base: Widget[];
   origin: Widget;
+  /** Moving: where in the widget it was picked up. Resizing: how far the
+   *  pointer is from the widget's bottom-right corner. In pixels. */
+  grabX: number;
+  grabY: number;
 }
+
+/** Pixels from the pointer to the edge of the scrolling area at which it
+ *  starts scrolling, and the fastest it scrolls, per frame. */
+const EDGE = 56;
+const MAX_SCROLL = 10;
 
 function Canvas({
   widgets,
@@ -303,11 +435,17 @@ function Canvas({
   onRemove: (id: string) => void;
   onDuplicate: (widget: Widget) => void;
   onConfigure: (widget: Widget) => void;
-  onQuiet: (widgets: Widget[]) => void;
+  onQuiet?: (widgets: Widget[]) => void;
 }) {
   const canvas = useRef<HTMLDivElement>(null);
+  const pending = useRef<Drag | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [preview, setPreview] = useState<Widget[] | null>(null);
+  const positions = useRef(new Map<string, { x: number; y: number }>());
+  const pointer = useRef({ x: 0, y: 0 });
+  const lastCell = useRef("");
+  /** The preview, readable when the drag ends. */
+  const landing = useRef<Widget[] | null>(null);
   const shown = preview ?? widgets;
 
   const cell = () => {
@@ -316,90 +454,229 @@ function Canvas({
   };
 
   const begin = (event: React.PointerEvent, widget: Widget, mode: Drag["mode"]) => {
-    if (!editing || event.button !== 0) return;
+    if (!editing || !event.isPrimary || event.button !== 0 || drag) return;
     event.preventDefault();
     event.stopPropagation();
     onSelect(widget.id);
-    try {
-      (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-    } catch {
-      // Not an active pointer (a synthetic event): dragging still works
-      // while the pointer stays over the canvas.
-    }
-    setDrag({ id: widget.id, mode, startX: event.clientX, startY: event.clientY, base: widgets, origin: widget });
+    const box = (event.currentTarget as HTMLElement).closest(".wd")!.getBoundingClientRect();
+    const grabX = mode === "move" ? event.clientX - box.left : box.right - event.clientX;
+    const grabY = mode === "move" ? event.clientY - box.top : box.bottom - event.clientY;
+    pointer.current = { x: event.clientX, y: event.clientY };
+    lastCell.current = "";
+    canvas.current!.setPointerCapture(event.pointerId);
+    pending.current = { id: widget.id, mode, base: widgets, origin: widget, grabX, grabY,
+      pointerId: event.pointerId, startX: event.clientX, startY: event.clientY };
   };
 
-  const move = (event: React.PointerEvent) => {
-    if (!drag) return;
+  // Everything is measured against the canvas as it is now, so scrolling
+  // mid-drag (by wheel or at the edges) keeps the widget under the pointer.
+  const update = useCallback(() => {
+    if (!drag || !canvas.current) return;
+    const root = canvas.current;
+    const box = root.getBoundingClientRect();
     const size = cell();
-    const dx = Math.round((event.clientX - drag.startX) / size.x);
-    const dy = Math.round((event.clientY - drag.startY) / size.y);
-    const { origin } = drag;
-    const next =
-      drag.mode === "move"
-        ? arrange(drag.base, drag.id, { x: origin.x + dx, y: origin.y + dy }, false)
-        : arrange(drag.base, drag.id, { w: origin.w + dx, h: origin.h + dy }, false);
-    setPreview(next);
-  };
-
-  const end = () => {
-    if (!drag) return;
-    if (preview) {
-      const target = preview.find((w) => w.id === drag.id)!;
-      const changed = target.x !== drag.origin.x || target.y !== drag.origin.y || target.w !== drag.origin.w || target.h !== drag.origin.h;
-      if (changed) onChange(arrange(drag.base, drag.id, { x: target.x, y: target.y, w: target.w, h: target.h }));
+    const { x: px, y: py } = pointer.current;
+    let key: string;
+    let next: () => Widget[];
+    if (drag.mode === "move") {
+      const left = px - box.left - drag.grabX;
+      const top = py - box.top - drag.grabY;
+      // Only the floating card follows sub-cell motion. Keep the plots
+      // and the other widgets out of the pointer-move render path.
+      const xPx = Math.max(0, Math.min(left, box.width - drag.origin.w * size.x + GAP));
+      const yPx = Math.max(0, top);
+      root.style.setProperty("--carry", `translate3d(${xPx}px, ${yPx}px, 0)`);
+      positions.current.set(drag.id, { x: xPx, y: yPx });
+      const x = Math.round(left / size.x);
+      const y = Math.max(0, Math.round(top / size.y));
+      key = `${x},${y}`;
+      next = () => place(drag.base, drag.id, { x, y }, size.x);
+    } else {
+      const right = px - box.left + drag.grabX;
+      const bottom = py - box.top + drag.grabY;
+      const w = Math.min(COLUMNS - drag.origin.x, Math.round((right - drag.origin.x * size.x + GAP) / size.x));
+      const h = Math.round((bottom - drag.origin.y * size.y + GAP) / size.y);
+      key = `${w}x${h}`;
+      next = () => arrange(drag.base, drag.id, { w, h });
     }
-    setDrag(null);
-    setPreview(null);
-  };
+    // The layout only changes when the target cell does.
+    if (key !== lastCell.current) {
+      lastCell.current = key;
+      landing.current = next();
+      setPreview(landing.current);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drag]);
 
-  const height = rows(shown) + (editing ? 3 : 0);
-  const quietChange = (widgetId: string, patch: Partial<Widget>) => onQuiet(widgets.map((w) => (w.id === widgetId ? { ...w, ...patch } : w)));
+  useLayoutEffect(() => {
+    if (!drag) return;
+    const scroller = canvas.current?.closest(".sp-body") as HTMLElement | null;
+    let frame = 0;
+    // Near the top or bottom of the scrolling area, scroll, faster the
+    // closer the pointer is to the edge.
+    const tick = () => {
+      frame = requestAnimationFrame(tick);
+      if (!scroller) return;
+      const box = scroller.getBoundingClientRect();
+      const y = pointer.current.y;
+      const speed = y < box.top + EDGE ? -(box.top + EDGE - y) / EDGE : y > box.bottom - EDGE ? (y - (box.bottom - EDGE)) / EDGE : 0;
+      if (speed) scroller.scrollTop += Math.max(-1, Math.min(1, speed)) * MAX_SCROLL;
+    };
+    frame = requestAnimationFrame(tick);
+    const onMove = (event: PointerEvent) => {
+      if (event.pointerId !== drag.pointerId) return;
+      pointer.current = { x: event.clientX, y: event.clientY };
+      update();
+    };
+    let finished = false;
+    const finish = (commit: boolean) => {
+      if (finished) return;
+      finished = true;
+      const result = commit ? landing.current : null;
+      landing.current = null;
+      setDrag(null);
+      setPreview(null);
+      if (!result) return;
+      const changed = result.some((w) => {
+        const before = drag.base.find((b) => b.id === w.id);
+        return !before || before.x !== w.x || before.y !== w.y || before.w !== w.w || before.h !== w.h;
+      });
+      // What the preview showed is what's kept: no settling afterwards.
+      if (changed) onChange(result);
+    };
+    const onEnd = (event: PointerEvent) => {
+      if (event.pointerId !== drag.pointerId) return;
+      if (event.type === "pointerup") onMove(event);
+      finish(event.type === "pointerup");
+    };
+    const cancelDrag = () => finish(false);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") cancelDrag();
+      event.stopPropagation();
+    };
+    window.addEventListener("blur", cancelDrag);
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("lostpointercapture", onEnd);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onEnd);
+    window.addEventListener("pointercancel", onEnd);
+    scroller?.addEventListener("scroll", update);
+    update();
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("blur", cancelDrag);
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("lostpointercapture", onEnd);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onEnd);
+      window.removeEventListener("pointercancel", onEnd);
+      scroller?.removeEventListener("scroll", update);
+    };
+  }, [drag, update, onChange]);
+
+  // Widgets that change place glide there instead of jumping, as icons do
+  // on a phone's home screen. Positions are kept relative to the canvas,
+  // so scrolling doesn't count as moving.
+  useLayoutEffect(() => {
+    const root = canvas.current;
+    if (!root) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const next = new Map<string, { x: number; y: number }>();
+    root.querySelectorAll<HTMLElement>(".wd").forEach((el) => {
+      const id = el.dataset.id!;
+      const before = positions.current.get(id);
+      const carried = drag?.id === id && drag.mode === "move";
+      const at = carried && before ? before : { x: el.offsetLeft, y: el.offsetTop };
+      next.set(id, at);
+      const motion = el.getAnimations().find(a => a.id === "space-move");
+      if (still || !before || el.classList.contains("dragged")) {
+        motion?.cancel();
+        return;
+      }
+      if (before.x === at.x && before.y === at.y) return;
+      const offset = motion ? new DOMMatrixReadOnly(getComputedStyle(el).transform) : null;
+      motion?.cancel();
+      const dx = before.x - at.x + (offset?.m41 ?? 0);
+      const dy = before.y - at.y + (offset?.m42 ?? 0);
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+      el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { id: "space-move", duration: 155, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
+    });
+    positions.current = next;
+  }, [shown, drag]);
+
+  const height = Math.max(rows(shown), drag ? rows(drag.base) : 0) + (drag ? 1 : 0);
+  const quietChange = (widgetId: string, patch: Partial<Widget>) => onQuiet?.(widgets.map((w) => (w.id === widgetId ? { ...w, ...patch } : w)));
 
   return (
     <div
       ref={canvas}
       className={"sp-canvas" + (editing ? " editing" : "") + (drag ? " dragging" : "")}
-      style={{ gridTemplateRows: `repeat(${Math.max(height, 1)}, ${ROW_HEIGHT}px)` }}
+      style={{
+        gridTemplateColumns: `repeat(${COLUMNS}, minmax(0, 1fr))`,
+        gridTemplateRows: `repeat(${Math.max(height, 1)}, ${ROW_HEIGHT}px)`,
+        gap: GAP,
+        backgroundSize: `calc((100% + ${GAP}px) / ${COLUMNS}) ${ROW_HEIGHT + GAP}px`,
+        backgroundPosition: `${-GAP / 2}px ${-GAP / 2}px`,
+      }}
+      onPointerMove={(event) => {
+        const start = pending.current;
+        if (!start || event.pointerId !== start.pointerId || !(event.buttons & 1)) return;
+        if (Math.hypot(event.clientX - start.startX, event.clientY - start.startY) < 5) return;
+        pending.current = null;
+        pointer.current = { x: event.clientX, y: event.clientY };
+        setDrag(start);
+      }}
+      onLostPointerCapture={() => { pending.current = null; }}
       onPointerDown={(event) => event.target === event.currentTarget && onSelect(null)}
-      onPointerMove={move}
-      onPointerUp={end}
-      onPointerCancel={end}
     >
-      {editing && (
-        <div className="sp-guides" aria-hidden="true">
-          {Array.from({ length: COLUMNS }, (_, i) => (
-            <i key={i} />
-          ))}
-        </div>
-      )}
+      {drag?.mode === "move" &&
+        (() => {
+          // Where it will land: the slot under the widget being carried.
+          const target = clampRect(shown.find((w) => w.id === drag.id)!);
+          return <div className="sp-drop" aria-hidden="true" style={{ gridColumn: `${target.x + 1} / span ${target.w}`, gridRow: `${target.y + 1} / span ${target.h}` }} />;
+        })()}
       {shown.map((widget) => {
         const isDragged = drag?.id === widget.id;
+        const floating = isDragged && drag.mode === "move";
         const settled = clampRect(widget);
+        const configurable = widget.kind !== "notes" && widget.kind !== "codes" && widget.kind !== "unknown";
         return (
           <div
             key={widget.id}
             className={"wd" + (editing ? " editable" : "") + (selected === widget.id ? " selected" : "") + (isDragged ? " dragged" : "")}
-            style={{ gridColumn: `${settled.x + 1} / span ${settled.w}`, gridRow: `${settled.y + 1} / span ${settled.h}` }}
+            // --tools: how many tool buttons, so the title ends before them.
+            style={
+              floating
+                ? {
+                    position: "absolute",
+                    left: 0,
+                    top: 0,
+                    transform: "var(--carry)",
+                    width: settled.w * cell().x - GAP,
+                    height: settled.h * cell().y - GAP,
+                    ["--tools" as string]: configurable ? 3 : 2,
+                  }
+                : { gridColumn: `${settled.x + 1} / span ${settled.w}`, gridRow: `${settled.y + 1} / span ${settled.h}`, ["--tools" as string]: configurable ? 3 : 2 }
+            }
             data-kind={widget.kind}
             data-id={widget.id}
             onPointerDown={(event) => {
               if (!editing) return;
               const target = event.target as HTMLElement;
-              if (target.closest("button, textarea, input, .wd-resize")) return;
+              if (target.closest("button, textarea, input, select, .wd-resize")) return;
               begin(event, widget, "move");
             }}
             aria-label={editing ? `${KIND_NAMES[widget.kind]} widget, ${settled.w} by ${settled.h}` : undefined}
           >
             <WidgetBody
               widget={widget}
-              onWindow={(seconds) => (editing ? onChange(widgets.map((w) => (w.id === widget.id ? { ...w, window: seconds } : w))) : quietChange(widget.id, { window: seconds }))}
-              onText={editing ? undefined : (text) => quietChange(widget.id, { text: text.slice(0, 20000) })}
+              onWindow={!editing && !onQuiet ? undefined : (seconds) => (editing ? onChange(widgets.map((w) => (w.id === widget.id ? { ...w, window: seconds } : w))) : quietChange(widget.id, { window: seconds }))}
+              onText={!onQuiet ? undefined : (text) => quietChange(widget.id, { text: text.slice(0, 20000) })}
             />
             {editing && (
               <>
                 <div className="wd-tools">
-                  {widget.kind !== "notes" && widget.kind !== "codes" && (
+                  {configurable && (
                     <button onClick={() => onConfigure(widget)} title="Change reading" aria-label="Change reading">
                       <Pencil size={13} />
                     </button>

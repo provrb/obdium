@@ -1,15 +1,11 @@
-// Timestamped samples for every source, kept outside React. Widgets read
-// from here and never keep copies. In the app the acquisition engine fills
-// this through a Tauri Channel; in the prototype it is filled from the mock
-// backend's update-card events (and a prototype-only adapter voltage event),
-// timestamped as they arrive.
-//
-// Rules this keeps, from the proposal:
+// Desktop and preview share timestamped update-card readings outside React.
+// Each widget subscribes to its source IDs.
 // - a missing value is a gap (null), never 0;
 // - every source has a state that says why it has no value;
 // - subscribers hear about changes at most once per animation frame.
 
 import { useSyncExternalStore } from "react";
+import { createStore } from "../../src/lib/store";
 import { connection } from "../../src/state/connection";
 import { listen } from "../../src/tauri";
 import { sourceForLegacy, sourceInfo, type SourceInfo } from "./sources";
@@ -53,6 +49,7 @@ function notifySoon() {
 
 function push(id: string, v: number | null, unit?: string) {
   const entry = seriesFor(id);
+  if (unit && entry.unit && unit !== entry.unit && v !== null) entry.samples.length = 0;
   entry.samples.push({ t: performance.now(), v });
   if (entry.samples.length > CAPACITY) entry.samples.splice(0, entry.samples.length - CAPACITY);
   if (unit !== undefined && v !== null) entry.unit = unit;
@@ -60,23 +57,42 @@ function push(id: string, v: number | null, unit?: string) {
   notifySoon();
 }
 
-listen<{ name: string; value: number; unit: string }>("update-card", (payload) => {
-  const source = sourceForLegacy(payload.name ?? "");
-  if (!source) return;
-  const noData = (payload.unit ?? "").trim().toUpperCase() === "NO DATA";
-  push(source.id, noData ? null : payload.value, noData ? undefined : payload.unit);
+// A successful Mode 01 survey can rule out bindings. An empty response
+// is inconclusive, and must not suppress all readings on a quiet bus.
+export const unsupported = createStore({ ids: new Set<string>() });
+listen<{ mode: string; pid: string; supported: boolean }[] | null>("update-pids", rows => {
+  if (!rows?.some(r => r.supported) || !connection.get().connected) return;
+  const ids = new Set(rows.filter(r => r.mode === "01" && !r.supported).map(r => "obd.01." + r.pid.toUpperCase()));
+  unsupported.set({ ids });
+  clock++;
+  notifySoon();
 });
 
-// The mock backend's ATRV reply. The real backend has no such event yet:
-// adapter voltage arrives with the acquisition engine (Phase 4).
-listen<{ volts: number }>("prototype-adapter-voltage", (payload) => push("adapter.voltage", payload.volts, "V"));
+listen<{ name: string; value: number; unit: string }>("update-card", (payload) => {
+  const source = sourceForLegacy(payload.name ?? "");
+  if (!source || !connection.get().connected || (source.requires === "vehicle" && connection.get().vehicleQuiet)) return;
+  const noData = !Number.isFinite(payload.value) || (payload.unit ?? "").trim().toUpperCase() === "NO DATA";
+  push(source.id, noData ? null : payload.value, noData ? undefined : payload.unit);
+});
 
 // When the link drops, every series gets a gap, so no line is drawn across
 // the time the app wasn't reading.
 let wasConnected = connection.get().connected;
+let wasQuiet = connection.get().vehicleQuiet;
 connection.subscribe(() => {
-  const { connected } = connection.get();
-  if (wasConnected && !connected) for (const id of series.keys()) push(id, null);
+  const { connected, vehicleQuiet } = connection.get();
+  if (!wasConnected && connected) {
+    series.clear();
+    unsupported.set({ ids: new Set() });
+    running = null;
+  }
+  if (wasConnected && (!connected || vehicleQuiet !== wasQuiet)) {
+    for (const id of series.keys()) {
+      if (!connected || sourceInfo(id)?.requires === "vehicle") push(id, null);
+    }
+  }
+  wasQuiet = vehicleQuiet;
+  clock++;
   wasConnected = connected;
   notifySoon();
 });
@@ -115,7 +131,7 @@ export function stateOf(id: string): SourceState {
   const source = sourceInfo(id);
   const link = connection.get();
   if (!source) return { kind: "unsupported", why: "Unknown reading" };
-  if (source.supported === false) return { kind: "unsupported", why: "This vehicle doesn't report it" };
+  if (source.supported === false || (link.connected && unsupported.get().ids.has(id))) return { kind: "unsupported", why: "This vehicle doesn't report it" };
   if (!link.connected) return { kind: "disconnected" };
   if (link.demo && source.requires === "adapter" && source.kind === "number")
     return { kind: "unsupported", why: "The demo recording has no adapter readings" };
@@ -173,7 +189,7 @@ export function explainState(state: SourceState): { title: string; detail: strin
     case "waiting":
       return { title: "Waiting", detail: "Requested, no reply yet." };
     case "no-data":
-      return { title: "No data", detail: "The vehicle answered without a value." };
+      return { title: "No data", detail: "No valid reading was returned." };
     case "unsupported":
       return { title: "Not supported", detail: state.why + "." };
     case "needs-vehicle":

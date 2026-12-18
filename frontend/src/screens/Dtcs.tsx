@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Dropdown } from "../components/Dropdown";
 import { HoldButton } from "../components/HoldButton";
+import { scrollFade } from "../lib/scrollFade";
 import { useStore } from "../lib/store";
 import {
   NOT_SIGNED_IN,
@@ -55,6 +56,7 @@ export function Dtcs() {
   const hideAi = useStore(settings, (state) => state.values.hideAi);
   const query = useSearchQuery("view-dtcs");
   const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => scrollFade(listRef.current), []);
 
   const counts: Record<string, number> = { all: s.codes.length, STORED: 0, PENDING: 0, PERMANENT: 0 };
   for (const dtc of s.codes) counts[dtc.status] = (counts[dtc.status] || 0) + 1;
@@ -75,8 +77,8 @@ export function Dtcs() {
   });
 
   let summary: string;
-  if (!s.scanned) summary = "SCAN FOR CODES, SEE WHAT THEY MEAN, CLEAR THEM, OR EXPORT TO FILE";
-  else if (s.codes.length === 0) summary = "NO TROUBLE CODES FOUND";
+  if (!s.scanned) summary = "Scan for diagnostic trouble codes";
+  else if (s.codes.length === 0) summary = "No codes found";
   else summary = STATUSES.map((status) => `${counts[status]} ${status}`).join(" | ");
 
   const popupCode = setupCode();
@@ -84,7 +86,7 @@ export function Dtcs() {
   return (
     <Screen id="view-dtcs">
       <div id="dtc-header" className="screen-label">
-        {`DIAGNOSTIC TROUBLE CODES (${s.codes.length})`}
+        {`Trouble codes (${s.codes.length})`}
       </div>
       <div className="connection-details" id="dtc-summary">
         {summary}
@@ -95,7 +97,7 @@ export function Dtcs() {
           {s.scanning ? "Scanning…" : "Scan"}
         </button>
         <HoldButton className="btn dtc-hold" id="dtc-clear-button" title="Hold to clear codes" fillId="btn-hold-fill" onActivate={clearDtcs}>
-          <span>Clear</span>
+          <span>Clear codes</span>
         </HoldButton>
         <button className="btn" id="dtc-log-file" disabled={s.codes.length === 0} onClick={() => exportDtcs(false)}>
           Export
@@ -120,10 +122,10 @@ export function Dtcs() {
         style={{ display: s.codes.length ? "none" : "block" }}
       >
         {!s.scanned
-          ? "CONNECT TO A VEHICLE AND PRESS SCAN TO READ ITS TROUBLE CODES."
-          : "NO STORED, PENDING OR PERMANENT CODES. NOTHING TO FIX RIGHT NOW."}
+          ? "CONNECT TO YOUR CAR AND HIT SCAN TO SEE IF IT HAS ANY CODES."
+          : "NO CODES. NOTHING STORED, PENDING OR PERMANENT RIGHT NOW."}
       </div>
-      <div id="dtc-list" className="dtc-list" ref={listRef}>
+      <div id="dtc-list" className="dtc-list fades" ref={listRef}>
         {visible.map((dtc) => (
           <DtcRow key={rowId(dtc)} dtc={dtc} open={s.openRows.has(rowId(dtc))} hideAi={hideAi} popupCode={popupCode} />
         ))}
@@ -193,7 +195,7 @@ function DtcRow({ dtc, open, hideAi, popupCode }: { dtc: Dtc; open: boolean; hid
           <CopyButton code={dtc.name} />
         </span>
         <span className="dtc-row-text">
-          <span className="dtc-desc">{hasDescription(dtc) ? dtc.description : "No description available"}</span>
+          <span className="dtc-desc">{hasDescription(dtc) ? dtc.description : "No description for this one"}</span>
           <span className="dtc-meta">{codeMeta(dtc)}</span>
         </span>
         <span className="dtc-tag">{sentence(dtc.status.toLowerCase())}</span>
@@ -218,7 +220,7 @@ function DtcDetail({ dtc, hideAi, popupCode }: { dtc: Dtc; hideAi: boolean; popu
             <>
               {" "}
               <span className="dtc-facts-note">
-                {`This is a manufacturer-specific code, so its meaning depends on the make and the description above may not apply to ${knownMake() ?? "your car's make"}.`}
+                {`Every brand uses this code differently, so the description above might be wrong for ${knownMake() ?? "your car"}.`}
               </span>
             </>
           )}
@@ -240,7 +242,7 @@ function FreezeFrameBox({ snapshot }: { snapshot: FreezeFrame }) {
     <section className="dtc-freeze">
       <div className="dtc-section-title">WHEN THIS CODE WAS SET</div>
       <p className="dtc-freeze-note">
-        What the car's sensors read at the moment it saved this code. Useful for repeating the conditions on a test drive.
+        What your sensors were reading when the car saved this code. Handy if you're trying to make it happen again.
       </p>
       <dl className="dtc-freeze-grid">
         {snapshot.readings!.map((reading, index) => (
@@ -297,7 +299,7 @@ function ExplanationArea({ dtc, popupCode }: { dtc: Dtc; popupCode: string | nul
           Explain
         </button>
         <span className="dtc-explain-note">
-          {`What it means on ${car ? `your ${car}` : "your car"}, likely causes, and what to check first.` +
+          {`What it means on ${car ? `your ${car}` : "your car"}, what usually causes it, and what to check first.` +
             (provider.ready ? ` Uses ${provider.name}.` : "")}
         </span>
       </div>
@@ -376,7 +378,7 @@ function ExplanationView({ dtc, shown, writing = false }: { dtc: Dtc; shown: Sho
       )}
 
       {e.confidence === "low" && (
-        <p className="dtc-caution">The AI wasn't sure what this code means on your car, so treat this as a starting point.</p>
+        <p className="dtc-caution">The AI wasn't sure about this one on your car, so don't go buying parts off it.</p>
       )}
 
       {writing ? (
@@ -386,7 +388,7 @@ function ExplanationView({ dtc, shown, writing = false }: { dtc: Dtc; shown: Sho
         </div>
       ) : (
         <div className="dtc-answer-foot">
-          <span>{`${by}${car ? ` for your ${car}` : ""}. Check before replacing parts.`}</span>
+          <span>{`${by}${car ? ` for your ${car}` : ""}. It gets stuff wrong sometimes, so check before you buy parts.`}</span>
           <button
             className="dtc-small-btn"
             onClick={(event) => {
@@ -482,7 +484,7 @@ function KeySetup({ code }: { code: string }) {
   let text: string;
   const actions: ReactNode[] = [];
   if (provider.kind === "api") {
-    text = `You only do this once. Each explanation costs a few cents on your ${provider.name} account, and the key is stored in your system keychain.`;
+    text = `You only do this once. Each explanation costs a few cents on your ${provider.name} account. Your key stays in your system keychain.`;
     // Opens the key page in the user's browser, not the app window.
     actions.push(
       <button key="get" className="btn" onClick={() => openInBrowser(provider.keyUrl)}>
@@ -496,9 +498,9 @@ function KeySetup({ code }: { code: string }) {
     // Installed but signed out: one click opens the app's own sign-in page
     // in the browser, and the code is explained as soon as that's done.
     if (signingIn === provider.id) {
-      text = `Finish signing in to ${provider.name} in your browser. OBDium will explain ${code} as soon as you're done.`;
+      text = `Finish signing in to ${provider.name} in your browser. ${code} gets explained as soon as you're done.`;
     } else {
-      text = `${provider.name} is installed but not signed in. Sign in once in your browser and OBDium will explain ${code} straight away.`;
+      text = `You've got ${provider.name} but you're not signed in. Sign in once in your browser and you're good.`;
       actions.push(
         <button key="signin" className="btn primary" onClick={() => signInAndExplain(code)}>
           Sign in and explain
@@ -506,14 +508,14 @@ function KeySetup({ code }: { code: string }) {
       );
     }
   } else if (provider.ready) {
-    text = `${provider.name} is installed. OBDium runs it in the background with your existing sign-in, in an empty folder with no access to your files.`;
+    text = `You've already got ${provider.name}, so there's nothing to set up. It runs in an empty folder and can't see your files.`;
     actions.push(
       <button key="explain" className="btn primary" onClick={() => explain(code)}>
         Explain
       </button>,
     );
   } else {
-    text = `${provider.name} isn't installed on this computer. Install it and sign in, then check again.`;
+    text = `You don't have ${provider.name} on this computer. Install it, sign in, then check again.`;
     actions.push(
       <button key="check" className="btn primary" onClick={() => emit("get-ai-status")}>
         Check again

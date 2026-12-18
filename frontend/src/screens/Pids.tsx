@@ -1,8 +1,9 @@
 // PID List screen: every PID OBDium knows about, whether this vehicle
 // supports it, and the user's own custom PIDs.
 
+import { ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Dropdown } from "../components/Dropdown";
+import { scrollFade } from "../lib/scrollFade";
 import { createStore, useStore } from "../lib/store";
 import { addNotification } from "../state/notifications";
 import { removeCard } from "../state/readings";
@@ -82,7 +83,7 @@ listen<IndexPid[] | null>("update-pids", (payload) => {
   const supported = (list: IndexPid[]) => list.filter((pid) => pid.supported).length;
   const shownNothing = before.length === 0 && pids.get().customPids.length === 0;
   if (supported(before) !== supported(indexPids) || shownNothing) {
-    addNotification("PID INDEX", "Updated list of supported parameter ID's.");
+    addNotification("PID INDEX", "Got the list of what your car supports.");
   }
   pids.set({ indexPids });
 });
@@ -160,15 +161,15 @@ export function Pids() {
 
   const summary =
     indexPids.length === 0
-      ? "CONNECT TO A VEHICLE TO SEE WHICH PIDS IT SUPPORTS"
-      : `THIS VEHICLE SUPPORTS ${counts.supported} OF ${indexPids.length} KNOWN PIDS`;
+      ? "Connect to see supported PIDs"
+      : `${counts.supported} of ${indexPids.length} known PIDs supported`;
 
   let emptyText = "";
   if (visible === 0) {
-    if (all.length === 0) emptyText = "NOTHING TO SHOW YET. CONNECT TO A VEHICLE, OR ADD A PID OF YOUR OWN.";
+    if (all.length === 0) emptyText = "NOTHING HERE YET. CONNECT TO YOUR CAR, OR ADD YOUR OWN PID.";
     else if (filter === "custom" && customPids.length === 0)
-      emptyText = "YOU HAVE NOT ADDED ANY PIDS. CLICK 'ADD PID' TO TRACK ONE OF YOUR OWN.";
-    else emptyText = "NO PIDS MATCH.";
+      emptyText = "YOU HAVEN'T ADDED ANY YET. HIT ADD PID TO TRACK YOUR OWN.";
+    else emptyText = "NOTHING MATCHES THAT.";
   }
 
   const toggleRow = (key: string) =>
@@ -182,7 +183,7 @@ export function Pids() {
   return (
     <Screen id="edit">
       <div id="pid-list-header" className="screen-label">
-        PID LIST
+        PIDs
       </div>
       <div className="connection-details" id="pid-summary">
         {summary}
@@ -207,7 +208,7 @@ export function Pids() {
       <div className="pid-empty" id="pid-empty" style={visible > 0 ? { display: "none" } : undefined}>
         {emptyText}
       </div>
-      <div id="pid-list" className="pid-list">
+      <div id="pid-list" className="pid-list fades" ref={scrollFade}>
         {all.map((entry) => (
           <div
             key={entry.key}
@@ -258,37 +259,93 @@ function Detail({ label, value }: { label: string; value: string }) {
   );
 }
 
-const UNITS: { value: string; label: string }[] = [
-  { value: "", label: "NONE" },
-  { value: "%", label: "%" },
-  { value: "RPM", label: "RPM" },
-  { value: "°C", label: "°C" },
-  { value: "°F", label: "°F" },
-  { value: "°", label: "° (DEGREES)" },
-  { value: "kPa", label: "KPA" },
-  { value: "Pa", label: "PA" },
-  { value: "PSI", label: "PSI" },
-  { value: "V", label: "V" },
-  { value: "mA", label: "MA" },
-  { value: "km/h", label: "KM/H" },
-  { value: "mph", label: "MPH" },
-  { value: "km", label: "KM" },
-  { value: "mi", label: "MI" },
-  { value: "m", label: "M" },
-  { value: "ft", label: "FT" },
-  { value: "s", label: "S" },
-  { value: "mins", label: "MINS" },
-  { value: "h", label: "H" },
-  { value: "g/s", label: "G/S" },
-  { value: "Kg/s", label: "KG/S" },
-  { value: "L/h", label: "L/H" },
-  { value: "gal/h", label: "GAL/H" },
-  { value: "Nm", label: "NM" },
-  { value: "ft-lb", label: "FT-LB" },
-  { value: "ppm", label: "PPM" },
-  { value: "mg/stroke", label: "MG/STROKE" },
-  { value: "ratio", label: "RATIO" },
+// Grouped by what they measure, so you look in one row instead of reading a
+// list of thirty.
+const UNIT_GROUPS: { name: string; units: string[] }[] = [
+  { name: "Temperature", units: ["°C", "°F"] },
+  { name: "Speed", units: ["RPM", "km/h", "mph"] },
+  { name: "Pressure", units: ["kPa", "Pa", "PSI"] },
+  { name: "Electrical", units: ["V", "mA"] },
+  { name: "Flow", units: ["g/s", "Kg/s", "L/h", "gal/h", "mg/stroke"] },
+  { name: "Torque", units: ["Nm", "ft-lb"] },
+  { name: "Distance", units: ["km", "mi", "m", "ft"] },
+  { name: "Time", units: ["s", "mins", "h"] },
+  { name: "Other", units: ["%", "°", "ppm", "ratio"] },
 ];
+
+// The backend spells this one with a capital.
+const unitLabel = (unit: string) => (unit === "Kg/s" ? "kg/s" : unit);
+
+function UnitPicker({ value, onChange }: { value: string; onChange: (unit: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPress = (event: PointerEvent) => !box.current?.contains(event.target as Node) && setOpen(false);
+    // Escape closes this, not the form around it.
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      setOpen(false);
+      toggle.current?.focus();
+    };
+    document.addEventListener("pointerdown", onPress);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPress);
+      document.removeEventListener("keydown", onKey, true);
+    };
+  }, [open]);
+
+  const option = (unit: string, label: string) => (
+    <button
+      key={unit}
+      type="button"
+      className={"unit-option" + (unit === value ? " on" : "")}
+      aria-pressed={unit === value}
+      onClick={() => {
+        onChange(unit);
+        setOpen(false);
+        toggle.current?.focus();
+      }}
+    >
+      {label}
+    </button>
+  );
+
+  return (
+    <div className="unit-picker" ref={box}>
+      <button
+        type="button"
+        className={"unit-toggle" + (value ? "" : " none")}
+        id="pid-form-unit"
+        ref={toggle}
+        aria-label={`Unit: ${value ? unitLabel(value) : "none"}`}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        {value ? unitLabel(value) : "None"}
+        <ChevronDown size={14} />
+      </button>
+      {open && (
+        <div className="unit-menu" role="group" aria-label="Unit">
+          {UNIT_GROUPS.map((group) => (
+            <div className="unit-group" key={group.name}>
+              <span>{group.name}</span>
+              <div>{group.units.map((unit) => option(unit, unitLabel(unit)))}</div>
+            </div>
+          ))}
+          <div className="unit-group">
+            <span>No unit</span>
+            <div>{option("", "None")}</div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface FormValues {
   name: string;
@@ -300,26 +357,36 @@ interface FormValues {
 
 // The first thing still wrong with the form, or null when it can be tracked.
 function formProblem({ name, mode, pid, equation }: FormValues, customPids: CustomPid[]): string | null {
-  if (!name) return "GIVE THE PID A NAME. IT BECOMES THE TITLE OF ITS CARD ON THE OBD OVERVIEW.";
+  if (!name) return "Give it a name. That's what shows up on Live data.";
   if (customPids.some((other) => other.name.toUpperCase() === name.toUpperCase())) {
-    return "YOU ALREADY HAVE A PID WITH THAT NAME.";
+    return "You've already got one with that name.";
   }
-  if (!/^[0-9A-F]{2}$/.test(mode)) return "MODE IS TWO HEX DIGITS, FOR EXAMPLE 01 OR 22.";
-  if (!/^([0-9A-F]{2}){1,3}$/.test(pid)) return "PID IS TWO, FOUR OR SIX HEX DIGITS, FOR EXAMPLE 0C OR 1234.";
-  if (!equation) return "ENTER THE EQUATION THAT TURNS THE REPLY INTO A VALUE, FOR EXAMPLE (256*A+B)/4.";
+  if (!/^[0-9A-F]{2}$/.test(mode)) return "Mode is two hex digits, like 01 or 22.";
+  if (!/^([0-9A-F]{2}){1,3}$/.test(pid)) return "PID is two, four or six hex digits, like 0C or 1234.";
+  if (!equation) return "Now the math that turns the reply into a number, like (256*A+B)/4.";
   if (!/^[A-E0-9+\-*/%^().\s]+$/.test(equation)) {
-    return "THE EQUATION CAN USE THE BYTES A TO E, NUMBERS, AND + - * / ( ).";
+    return "Only A to E, numbers and + - * / ( ) work in here.";
   }
-  if (!/[A-E]/.test(equation)) return "THE EQUATION NEEDS AT LEAST ONE REPLY BYTE: A, B, C, D OR E.";
+  if (!/[A-E]/.test(equation)) return "Use at least one byte from the reply: A, B, C, D or E.";
   return null;
 }
 
+/** Adding a PID of your own: a panel between the toolbar and the list,
+ *  the fields in one row, and the command it will send worked out as you
+ *  type. */
 function PidForm({ customPids, onClose }: { customPids: CustomPid[]; onClose: () => void }) {
   const [raw, setRaw] = useState({ name: "", mode: "", pid: "", equation: "" });
   const [unit, setUnit] = useState("");
+  // What's wrong shows after trying to add, not while the form is empty.
+  const [tried, setTried] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
 
-  useEffect(() => nameInput.current?.focus(), []);
+  useEffect(() => {
+    nameInput.current?.focus();
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   const values: FormValues = {
     name: raw.name.trim(),
@@ -329,7 +396,9 @@ function PidForm({ customPids, onClose }: { customPids: CustomPid[]; onClose: ()
     unit,
   };
   const problem = formProblem(values, customPids);
+  const command = values.mode && values.pid ? `${values.mode}${values.pid}` : null;
   const field = (key: keyof typeof raw) => ({
+    id: `pid-form-${key}`,
     value: raw[key],
     onChange: (event: { target: { value: string } }) => setRaw((r) => ({ ...r, [key]: event.target.value })),
     spellCheck: false,
@@ -338,6 +407,7 @@ function PidForm({ customPids, onClose }: { customPids: CustomPid[]; onClose: ()
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    setTried(true);
     if (problem !== null) return;
 
     const customPid: CustomPid = {
@@ -352,56 +422,48 @@ function PidForm({ customPids, onClose }: { customPids: CustomPid[]; onClose: ()
     pids.set(({ customPids }) => ({ customPids: [...customPids, customPid] }));
     saveCustomPids();
     emit("track-custom-pid", customPid);
-    addNotification("CUSTOM PID", `Now tracking ${customPid.name} on the OBD Overview.`);
+    addNotification("CUSTOM PID", `Tracking ${customPid.name}. It's on Live data now.`);
     onClose();
   };
 
   return (
-    <form className="pid-form" id="pid-form" onSubmit={submit}>
+    <form className="pid-form" id="pid-form" aria-label="Add PID" onSubmit={submit}>
       <div className="pid-form-fields">
-        <div className="pid-form-field name">
-          <label htmlFor="pid-form-name">NAME</label>
-          <input type="text" id="pid-form-name" placeholder="E.G. TRANS FLUID TEMP" maxLength={55} ref={nameInput} {...field("name")} />
+        <label className="pid-field name">
+          <span>Name</span>
+          <input type="text" placeholder="Transmission fluid temperature" maxLength={55} ref={nameInput} {...field("name")} />
+        </label>
+        <label className="pid-field mode">
+          <span>Mode</span>
+          <input type="text" className="code" placeholder="22" maxLength={2} {...field("mode")} />
+        </label>
+        <label className="pid-field pid">
+          <span>PID</span>
+          <input type="text" className="code" placeholder="1234" maxLength={6} {...field("pid")} />
+        </label>
+        <label className="pid-field equation">
+          <span>Equation</span>
+          <input type="text" className="code" placeholder="(256*A+B)/4" title="A to E are the bytes of the reply, in order" {...field("equation")} />
+        </label>
+        <div className="pid-field unit">
+          <span>Unit</span>
+          <UnitPicker value={unit} onChange={setUnit} />
         </div>
-        <div className="pid-form-field mode">
-          <label htmlFor="pid-form-mode">MODE</label>
-          <input type="text" id="pid-form-mode" placeholder="22" maxLength={2} {...field("mode")} />
-        </div>
-        <div className="pid-form-field pid">
-          <label htmlFor="pid-form-pid">PID</label>
-          <input type="text" id="pid-form-pid" placeholder="1234" maxLength={6} {...field("pid")} />
-        </div>
-        <div className="pid-form-field equation">
-          <label htmlFor="pid-form-equation">EQUATION</label>
-          <input type="text" id="pid-form-equation" placeholder="(256*A+B)/4" {...field("equation")} />
-        </div>
-        <div className="pid-form-field">
-          <span className="pid-form-label">UNIT</span>
-          <Dropdown
-            menuKey="pid-form-unit"
-            toggleId="pid-form-unit"
-            menuId="pid-form-unit-menu"
-            text={UNITS.find((u) => u.value === unit)?.label ?? "NONE"}
-            items={UNITS}
-            onSelect={(value) => setUnit(value)}
-          />
-        </div>
-        <div className="pid-form-field">
-          <span className="pid-form-label">COMMAND</span>
-          <div className="pid-form-command" id="pid-form-command">
-            {values.mode && values.pid ? `${values.mode}${values.pid}` : "--"}
+        <div className="pid-field command">
+          <span>Command</span>
+          <div className="pid-command" id="pid-form-command">
+            {command ?? "–"}
           </div>
         </div>
       </div>
       <div className="pid-form-footer">
-        <div className="pid-form-hint" id="pid-form-hint">
-          {problem ??
-            `READY. OBDIUM WILL SEND ${values.mode}${values.pid} EVERY SECOND AND SHOW THE RESULT ON THE OBD OVERVIEW.`}
-        </div>
+        <span className={"pid-form-hint" + (tried && problem ? " problem" : "")} id="pid-form-hint">
+          {problem ?? `Good to go. Asks your car for ${command} every second and puts it on Live data.`}
+        </span>
         <button type="button" className="btn" id="pid-form-cancel" onClick={onClose}>
           Cancel
         </button>
-        <button type="submit" className="btn primary" id="pid-form-track" disabled={problem !== null}>
+        <button type="submit" className="btn primary" id="pid-form-track">
           Track PID
         </button>
       </div>

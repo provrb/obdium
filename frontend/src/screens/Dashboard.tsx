@@ -1,4 +1,6 @@
+import { AddReading } from "../../prototype/space/AddReading";
 import { memo, useEffect } from "react";
+import { scrollFade } from "../lib/scrollFade";
 import { useStore } from "../lib/store";
 import { clearCards, dashboard, toggleDimmed, togglePaused, type Card } from "../state/readings";
 import { reportMatches, useSearchQuery } from "../state/ui";
@@ -17,9 +19,9 @@ export function Dashboard() {
   return (
     <Screen id="dashboard">
       <div id="dashboard-header" className="screen-label">
-        OBD OVERVIEW
+        Live data
       </div>
-      <div className="connection-details">MONITOR REAL-TIME VEHICLE OBD VALUES</div>
+      <div className="connection-details">Current readings from your vehicle</div>
       <div className="button-row" style={{ marginBottom: 20 }}>
         <div className="btn" id="obd-pause" style={quietButton} onClick={togglePaused}>
           {paused ? "Resume" : "Pause"}
@@ -29,7 +31,7 @@ export function Dashboard() {
         </div>
       </div>
 
-      <div className="grid" id="dashboard-cards" style={{ display: "grid" }}>
+      <div className="grid fades" id="dashboard-cards" ref={scrollFade} style={{ display: "grid" }}>
         {cards.map((card) => (
           <ReadingCard key={card.name} card={card} hidden={!card.name.toUpperCase().includes(query)} />
         ))}
@@ -45,9 +47,10 @@ const ReadingCard = memo(function ReadingCard({ card, hidden }: { card: Card; hi
     <div
       className={card.dimmed ? "card dimmed" : "card"}
       style={hidden ? { display: "none" } : undefined}
-      onClick={() => toggleDimmed(card.name)}
+      onClick={event => { if (event.currentTarget.contains(event.target as Node)) toggleDimmed(card.name); }}
     >
       <h3>{card.name}</h3>
+      <AddReading name={card.name}/>
       <div className="value">
         {noData ? "N/A" : String(card.value)}{" "}
         <span className="unit">{noData ? "" : card.unit}</span>

@@ -15,6 +15,7 @@ import {
   VEHICLE,
   VIN_DECODED,
 } from "./data";
+import { createMockSpaces } from "./spaces";
 
 /** How the prototype starts: picked in the viewer (prototype/index.html). */
 export type LinkState = "not-connected" | "adapter-only" | "connected" | "demo";
@@ -62,8 +63,7 @@ function startReadings() {
 }
 
 // The adapter's own supply voltage (ATRV), twice a second. Only from a real
-// adapter: the demo recording has none. Prototype-only event; the real
-// backend sends this once the acquisition engine exists.
+// adapter: the demo recording has none. Use the same card event as the desktop app.
 function startAdapterVoltage() {
   if (atrvTicker !== null) clearInterval(atrvTicker);
   atrvTicker = null;
@@ -72,7 +72,7 @@ function startAdapterVoltage() {
   const base = link === "connected" ? 14.1 : 12.4;
   atrvTicker = window.setInterval(() => {
     const volts = Math.round((base + (Math.random() - 0.5) * 0.12) * 10) / 10;
-    send("prototype-adapter-voltage", { volts });
+    send("update-card", { name: "Adapter supply voltage", value: volts, unit: "V" });
   }, 500);
 }
 
@@ -120,7 +120,8 @@ const handlers: Record<string, (payload: unknown) => void> = {
   "get-ai-status": () => send("ai-status", AI_STATUS, 100),
 };
 
-export function createMockBridge(start: LinkState): Bridge {
+export function createMockBridge(start: LinkState, spaceCount: number): Bridge {
+  const spaces = createMockSpaces(spaceCount);
   link = start;
   return {
     async emit(event, payload) {
@@ -140,10 +141,8 @@ export function createMockBridge(start: LinkState): Bridge {
     async open(url) {
       window.open(url, "_blank", "noopener");
     },
-    async invoke(command) {
-      // The prototype keeps its Spaces in memory (prototype/shell/library.ts)
-      // and doesn't call the backend's Space commands.
-      throw { code: "unavailable", message: `${command}: not in the prototype` };
+    async invoke<T>(command: string, args?: Record<string, unknown>) {
+      return spaces<T>(command, args);
     },
   };
 }

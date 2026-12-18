@@ -8,11 +8,13 @@ interface Props {
   onChange: (checked: boolean) => void;
   className?: string;
   title?: string;
+  /** Its name, where the label is drawn apart from the switch. */
+  ariaLabel?: string;
   labelStyle?: CSSProperties;
 }
 
 /** The app's toggle switch (styles in forms.css). */
-export function Switch({ label, id, checked, disabled, onChange, className, title, labelStyle }: Props) {
+export function Switch({ label, id, checked, disabled, onChange, className, title, ariaLabel, labelStyle }: Props) {
   return (
     <label className={className ? `switch ${className}` : "switch"} title={title}>
       {label !== undefined && (
@@ -23,6 +25,7 @@ export function Switch({ label, id, checked, disabled, onChange, className, titl
       <input
         type="checkbox"
         id={id}
+        aria-label={ariaLabel}
         checked={checked}
         disabled={disabled}
         onChange={(event) => onChange(event.target.checked)}

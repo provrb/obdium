@@ -20,3 +20,7 @@ export const BUILD_ID = `${BUILD.product}-${BUILD.codename}-v${BUILD.generation}
 
 /** What "copy" puts on the clipboard, for a bug report. */
 export const BUILD_REPORT = `${BUILD_ID} (OBDium ${BUILD.version}, ${BUILD.kind})`;
+
+/** The name people see. The sidebar and the window carry it; the build name
+ *  above is for bug reports (Preferences, About). */
+export const NAME = "OBDium Alterra";

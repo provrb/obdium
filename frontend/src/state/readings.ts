@@ -2,6 +2,7 @@
 // cards, and the latest value of everything the Graphs screen can plot.
 
 import { createStore } from "../lib/store";
+import { connection } from "./connection";
 import { listen } from "../tauri";
 
 export interface Card {
@@ -31,6 +32,17 @@ export const dashboard = createStore({
 export const graphReadings = createStore({
   /** By upper-case name. */
   readings: new Map<string, Reading>(),
+});
+
+let lastLink = "";
+connection.subscribe(() => {
+  const { connected, vehicleQuiet, demo } = connection.get();
+  const link = [connected, vehicleQuiet, demo].join("/");
+  if (lastLink && link !== lastLink) {
+    dashboard.set({ cards: [], paused: false });
+    graphReadings.set({ readings: new Map() });
+  }
+  lastLink = link;
 });
 
 interface CardPayload {

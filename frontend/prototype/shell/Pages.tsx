@@ -5,25 +5,26 @@
 
 import { Plus } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { scrollFade } from "../../src/lib/scrollFade";
 import { useStore } from "../../src/lib/store";
 import { Screen } from "../../src/screens/Screen";
 import { reportMatches, useSearchQuery } from "../../src/state/ui";
 import {
   ACCENTS,
-  createSpace,
   library,
   relativeTime,
-  renameSpace,
   TEMPLATES,
   widgetCount,
   type SpaceEntry,
   type Template,
 } from "./library";
+import { ImportSpace } from "./Transfer";
 import { LayoutPreview } from "./LayoutPreview";
-import { openSpace } from "./nav";
+import { renameSpace } from "../space/document";
+import { createAndOpen, openSpace } from "./nav";
 import { RenameField, SpaceMenu } from "./SpaceMenu";
 
-const create = (templateId?: string) => openSpace(createSpace(templateId).id);
+const create = (templateId?: string) => void createAndOpen(templateId);
 
 function SpaceName({ space, renaming, setRenaming }: { space: SpaceEntry; renaming: boolean; setRenaming: (on: boolean) => void }) {
   if (!renaming) return <b>{space.name}</b>;
@@ -47,13 +48,13 @@ function SpaceCard({ space, large = false }: { space: SpaceEntry; large?: boolea
     : `${relativeTime(space.updatedAt)} · ${widgetCount(space.layout)}`;
   return (
     <div className={"sp-card" + (large ? " large" : "")}>
-      <button className="sp-card-hit" aria-label={`Open ${space.name}`} onClick={() => openSpace(space.id)} />
+      <button className="sp-card-hit" title={space.name + " · " + widgetCount(space.layout)} aria-label={`Open ${space.name}`} onClick={() => openSpace(space.id)} />
       <div className="sp-card-preview">
         <LayoutPreview layout={space.layout} accent={ACCENTS[space.accent]} rows={large ? 7 : 6} />
       </div>
       <div className="sp-card-foot">
         <div className="sp-card-text">
-          {large && <span className="sp-eyebrow">Last opened</span>}
+          {large && <span className="sp-eyebrow">{space.openedAt ? "Last opened" : "Recently added"}</span>}
           <SpaceName space={space} renaming={renaming} setRenaming={setRenaming} />
           <span>{large ? `Edited ${relativeTime(space.updatedAt)} · ${widgetCount(space.layout)}` : detail}</span>
         </div>
@@ -63,10 +64,12 @@ function SpaceCard({ space, large = false }: { space: SpaceEntry; large?: boolea
   );
 }
 
-function TemplateCard({ template }: { template: Template }) {
+/** A template: makes a new Space from it, or with `onPick`, does what the
+ *  caller wants with it (an empty Space fills itself from one). */
+export function TemplateCard({ template, onPick }: { template: Template; onPick?: (template: Template) => void }) {
   const accent = ACCENTS[template.accent];
   return (
-    <button className="sp-card template" onClick={() => create(template.id)}>
+    <button title={template.description} className="sp-card template" onClick={() => (onPick ? onPick(template) : create(template.id))}>
       <div className="sp-card-preview">
         {template.id === "blank" ? (
           <div className="sp-blank">
@@ -101,6 +104,7 @@ function SpaceListRow({ space }: { space: SpaceEntry }) {
   return (
     <div className="sp-row">
       <button className="sp-card-hit" aria-label={`Open ${space.name}`} onClick={() => openSpace(space.id)} />
+      <span className="alt-thumbnail"><LayoutPreview layout={space.layout} accent={ACCENTS[space.accent]} /></span>
       <span className="sp-row-name">
         <SpaceName space={space} renaming={renaming} setRenaming={setRenaming} />
       </span>
@@ -113,13 +117,13 @@ function SpaceListRow({ space }: { space: SpaceEntry }) {
 }
 
 function SpaceRows({ spaces }: { spaces: SpaceEntry[] }) {
+  const [limit, setLimit] = useState(100);
   return (
     <div className="sp-rows">
-      {/* The real library virtualizes this; the prototype caps it. */}
-      {spaces.slice(0, 200).map((space) => (
+      {spaces.slice(0, limit).map((space) => (
         <SpaceListRow key={space.id} space={space} />
       ))}
-      {spaces.length > 200 && <div className="sp-note">and {spaces.length - 200} more</div>}
+      {spaces.length > limit && <button className="btn" onClick={() => setLimit(limit + 100)}>Show more ({spaces.length - limit} remaining)</button>}
     </div>
   );
 }
@@ -128,13 +132,13 @@ function SpaceRows({ spaces }: { spaces: SpaceEntry[] }) {
 function Welcome() {
   return (
     <>
-      <div className="sp-welcome">
+      <div className="sp-welcome caps">
         <h1>Spaces</h1>
-        <p>Put the readings, graphs and trouble codes you need for a job on one page.</p>
+        <p>One page with just the stuff you care about. Pick your readings, graphs and codes, skip the rest.</p>
         <button className="btn primary" onClick={() => create()}>
           <Plus size={15} />
           New Space
-        </button>
+        </button> <ImportSpace />
       </div>
       <h2>Or start from a template</h2>
       <Templates />
@@ -147,17 +151,22 @@ export function LibraryPage() {
   // The same top-right search as every other screen (upper case, from ui.ts).
   const q = useSearchQuery("library");
 
-  const sorted = useMemo(() => spaces.slice().sort((a, b) => b.openedAt - a.openedAt), [spaces]);
+  const [order, setOrder] = useState("recent");
+  const [templates, setTemplates] = useState(false);
+  const sorted = useMemo(() => spaces.slice().sort((a, b) => order === "name" ? a.name.localeCompare(b.name)
+    : order === "edited" ? b.updatedAt - a.updatedAt : b.openedAt - a.openedAt), [spaces, order]);
   const shown = useMemo(() => (q ? sorted.filter((space) => space.name.toUpperCase().includes(q)) : sorted), [sorted, q]);
   useEffect(() => reportMatches("library", shown.length), [shown.length, q]);
   const pinned = sorted.filter((space) => space.pinned);
   const asList = spaces.length > 40;
+  const pinnedRest = pinned.filter(space => space !== sorted[0]);
+  const remaining = sorted.slice(1).filter(space => asList || !space.pinned);
 
   if (spaces.length === 0) {
     return (
       <Screen id="library">
         <div className="sp-page">
-          <div className="sp-body">
+          <div className="sp-body fades" ref={scrollFade}>
             <Welcome />
           </div>
         </div>
@@ -166,10 +175,12 @@ export function LibraryPage() {
   }
 
   let body;
-  if (q) {
+  if (templates && !q) {
+    body = <Templates />;
+  } else if (q || order !== "recent") {
     body =
       shown.length === 0 ? (
-        <div className="sp-note">No Spaces match your search.</div>
+        <div className="sp-note">Nothing matches that.</div>
       ) : asList ? (
         <SpaceRows spaces={shown} />
       ) : (
@@ -200,22 +211,22 @@ export function LibraryPage() {
         <div className="sp-grid">
           <SpaceCard space={sorted[0]} large />
         </div>
-        {pinned.length > 0 && (
+        {pinnedRest.length > 0 && !asList && (
           <>
             <h2>Pinned</h2>
             <div className="sp-grid">
-              {pinned.map((space) => (
+              {pinnedRest.map((space) => (
                 <SpaceCard key={space.id} space={space} />
               ))}
             </div>
           </>
         )}
-        <h2>All Spaces</h2>
+        {remaining.length > 0 && <h2>Other Spaces</h2>}
         {asList ? (
-          <SpaceRows spaces={sorted} />
+          <SpaceRows spaces={remaining} />
         ) : (
           <div className="sp-grid">
-            {sorted.map((space) => (
+            {remaining.map((space) => (
               <SpaceCard key={space.id} space={space} />
             ))}
           </div>
@@ -227,7 +238,7 @@ export function LibraryPage() {
   return (
     <Screen id="library">
       <div className="sp-page">
-        <div className="sp-head">
+        <div className="sp-head caps">
           <div>
             <h1>Spaces</h1>
             <p>
@@ -242,9 +253,12 @@ export function LibraryPage() {
             <Plus size={15} />
             New Space
           </button>
+          <ImportSpace />
+          <button className="btn" disabled={!!q} aria-pressed={templates} onClick={() => setTemplates(!templates)}>{templates ? "My Spaces" : "Templates"}</button>
+          {(!templates || q) && <select className="alt-sort" aria-label="Sort Spaces" value={order} onChange={e => setOrder(e.target.value)}><option value="recent">Last opened</option><option value="edited">Last edited</option><option value="name">Name</option></select>}
         </div>
         {/* Title and buttons stay put; only this scrolls, as on the other screens. */}
-        <div className="sp-body">{body}</div>
+        <div className="sp-body fades" ref={scrollFade}>{body}</div>
       </div>
     </Screen>
   );

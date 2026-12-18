@@ -8,7 +8,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use tauri::{Emitter, WebviewWindow};
+use tauri::{Emitter, Listener, WebviewWindow};
 
 use crate::bridge::CUSTOM_PIDS_TRACKED;
 
@@ -61,7 +61,7 @@ where
         value: round_for_display(scalar.value, scalar.unit),
     };
 
-    window.emit("update-card", card).unwrap();
+    let _ = window.emit("update-card", card);
 }
 
 /// Locks the connection, even if a thread panicked while holding it.
@@ -74,7 +74,14 @@ fn lock(obd: &Mutex<OBD>) -> MutexGuard<'_, OBD> {
 ///
 /// Serial reads block, so polling runs on plain threads rather than on the
 /// async runtime, where a slow adapter would hold up its worker threads.
-fn poll_every<F>(period: Duration, obd: &Arc<Mutex<OBD>>, mut tick: F)
+fn poll_every<F>(period: Duration, obd: &Arc<Mutex<OBD>>, tick: F)
+where
+    F: FnMut(&Mutex<OBD>) + Send + 'static,
+{
+    poll_loop(period, obd, false, tick);
+}
+
+fn poll_loop<F>(period: Duration, obd: &Arc<Mutex<OBD>>, focused: bool, mut tick: F)
 where
     F: FnMut(&Mutex<OBD>) + Send + 'static,
 {
@@ -83,10 +90,15 @@ where
         let mut next = Instant::now();
         loop {
             if PAUSE_OBD_COUNT.load(Ordering::Relaxed) == 0 {
-                if !lock(&obd).is_connected() {
+                let conn = lock(&obd);
+                if !conn.is_connected() {
                     break;
                 }
-                tick(&obd);
+                let use_space = !conn.vehicle_responding() || DEMAND.lock().unwrap().is_some();
+                drop(conn);
+                if use_space == focused {
+                    tick(&obd);
+                }
             }
 
             // Wait for the next tick. After a tick that overran its period,
@@ -100,6 +112,99 @@ where
             }
         }
     });
+}
+
+// None runs Live data. Some(empty) is a Space with no numeric readings.
+// Only source identifiers cross the bridge. Serial commands stay in Rust.
+static DEMAND: Mutex<Option<Vec<String>>> = Mutex::new(None);
+
+fn unique_sources(mut ids: Vec<String>) -> Vec<String> {
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+pub fn listen_demand(window: &WebviewWindow) {
+    window.listen("space-demand", |event| {
+        if let Ok(ids) = serde_json::from_str::<Option<Vec<String>>>(event.payload()) {
+            *DEMAND.lock().unwrap() = ids.map(unique_sources);
+        }
+    });
+}
+
+fn read_source(obd: &mut OBD, id: &str) -> Option<(&'static str, Scalar)> {
+    if id == "adapter.voltage" {
+        let value = obd.adapter_voltage().map_or_else(Scalar::no_data, |value| Scalar {
+            value,
+            unit: Unit::Volts,
+        });
+        return Some(("Adapter supply voltage", value));
+    }
+    if !obd.vehicle_responding() {
+        return None;
+    }
+    Some(match id {
+        "obd.01.0C" => ("Engine Speed", obd.rpm()),
+        "obd.01.0D" => ("Vehicle Speed", obd.vehicle_speed()),
+        "obd.01.42" => ("Control Module Voltage", obd.control_module_voltage()),
+        "obd.01.04" => ("Engine Load", obd.engine_load()),
+        "obd.01.11" => ("Throttle Pos.", obd.throttle_position()),
+        "obd.01.0E" => ("Timing Advance", obd.timing_advance()),
+        "obd.01.05" => ("Coolant Temp.", obd.coolant_temp()),
+        "obd.01.0F" => ("Intake Air Temp.", obd.intake_air_temp()),
+        "obd.01.5C" => ("Engine Oil Temp. (Mode 01)", obd.engine_oil_temp(Service::Mode01)),
+        "obd.01.10" => ("MAF Airflow Rate", obd.maf_air_flow_rate()),
+        "obd.01.0B" => ("Intake Manifold Abs. Pressure", obd.intake_manifold_abs_pressure()),
+        "obd.01.06" => ("Short Term Fuel Trim (Bank 1)", obd.short_term_fuel_trim(&BankNumber::Bank1)),
+        "obd.01.07" => ("Long Term Fuel Trim (Bank 1)", obd.long_term_fuel_trim(&BankNumber::Bank1)),
+        "obd.01.14" => ("O2 Sensor (1) Voltage (1)", obd.read_oxygen_sensor(&SensorNumber::Sensor1).0),
+        "obd.01.22" => ("Fuel Rail Pressure", obd.fuel_rail_pressure()),
+        "obd.01.23" => ("Fuel Rail Gauge Pressure", obd.fuel_rail_guage_pressure()),
+        "obd.01.2F" => ("Fuel Tank Level", obd.fuel_tank_level()),
+        "obd.01.33" => ("Absolute Barometric Pressure", obd.abs_barometric_pressure()),
+        "obd.01.2C" => ("Commanded EGR", obd.commanded_egr()),
+        _ => return None,
+    })
+}
+
+pub fn space_calls(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
+    let window = Arc::clone(window);
+    let mut due = std::collections::HashMap::new();
+    poll_loop(Duration::from_millis(500), obd, true, move |obd| {
+        let demand = DEMAND.lock().unwrap().clone();
+        let adapter = [String::from("adapter.voltage")];
+        let sources = demand.as_deref().unwrap_or(&adapter);
+        due.retain(|id, _| sources.contains(id));
+        for id in sources {
+            if due.get(id).is_some_and(|time| *time > Instant::now()) {
+                continue;
+            }
+            let mut conn = lock(obd);
+            if !conn.is_connected() || PAUSE_OBD_COUNT.load(Ordering::Relaxed) != 0
+                || *DEMAND.lock().unwrap() != demand {
+                break;
+            }
+            let start = Instant::now();
+            let result = read_source(&mut conn, id);
+            drop(conn);
+            if let Some((name, value)) = result {
+                let ms = match id.as_str() {
+                    "adapter.voltage" => 500,
+                    "obd.01.2F" => 6000,
+                    _ => 1000,
+                };
+                due.insert(id.clone(), start + Duration::from_millis(ms));
+                update_card(&window, name, value);
+            }
+        }
+    });
+}
+
+#[test]
+fn a_shared_rpm_binding_schedules_one_read() {
+    let rpm = String::from("obd.01.0C");
+    assert_eq!(unique_sources(vec![rpm.clone(), rpm.clone()]), [rpm]);
+    assert!(read_source(&mut OBD::new(), "ATZ").is_none());
 }
 
 pub fn critical_frequency_calls(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {

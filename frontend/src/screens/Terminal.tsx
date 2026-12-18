@@ -14,21 +14,40 @@ export function appendTerminalOutput(message: string) {
 
 listen<string>("update-command-output", appendTerminalOutput);
 
+const clearTerminal = () => terminal.set({ output: "" });
+
 const PROMPT = "> ";
 
 export function Terminal() {
   const output = useStore(terminal, (s) => s.output);
   const [input, setInput] = useState(PROMPT);
   const outputBox = useRef<HTMLDivElement>(null);
+  // Follow new output to the bottom, unless the user turns it off to read
+  // something further up while replies keep arriving.
+  const [follow, setFollow] = useState(true);
 
   useLayoutEffect(() => {
-    if (outputBox.current) outputBox.current.scrollTop = outputBox.current.scrollHeight;
-  }, [output]);
+    if (follow && outputBox.current) outputBox.current.scrollTop = outputBox.current.scrollHeight;
+  }, [output, follow]);
 
   return (
     <Screen id="terminal">
-      <div className="screen-label">TERMINAL</div>
-      <div className="connection-details">SEND COMMANDS VIA ELM</div>
+      <div className="screen-label">Terminal</div>
+      <div className="connection-details">Send commands through the serial port</div>
+      <div className="button-row terminal-toolbar">
+        <button className="btn" id="terminal-clear" disabled={output === ""} onClick={clearTerminal}>
+          Clear
+        </button>
+        <button
+          className={follow ? "pid-filter active" : "pid-filter"}
+          id="terminal-follow"
+          aria-pressed={follow}
+          title="Keep the newest output in view"
+          onClick={() => setFollow((on) => !on)}
+        >
+          Auto-scroll {follow ? "on" : "off"}
+        </button>
+      </div>
       <div className="terminal-output" id="terminal-output" ref={outputBox} style={{ whiteSpace: "pre-line" }}>
         {output}
       </div>

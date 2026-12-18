@@ -686,3 +686,31 @@ fn end_to_end_random_replies() {
         assert_eq!(got, case.expected, "case {i}: {:?}", case.raw);
     }
 }
+
+#[test]
+fn adapter_survives_a_silent_ecu_and_recovers() {
+    let (mut obd, log) = fake_obd(&[
+        ("0100", "UNABLE TO CONNECT\r"),
+        ("ATI", "ELM327 v1.5\r"),
+        ("ATRV", "12.4V\r"),
+        ("010C", "7E8 04 41 0C 0C 80\r"),
+    ]);
+    obd.verify_vehicle_responds().unwrap();
+    assert!(obd.is_connected());
+    assert!(!obd.vehicle_responding());
+    assert_eq!(obd.adapter_voltage(), Some(12.4));
+    assert!(!obd.check_vehicle_responding(std::time::Duration::from_secs(4)));
+    assert_eq!(obd.rpm().value, 800.0);
+    assert!(obd.check_vehicle_responding(std::time::Duration::from_secs(4)));
+    obd.disconnect();
+    assert_eq!(obd.adapter_voltage(), None);
+    assert_eq!(*log.lock().unwrap(), ["0100", "ATI", "ATRV", "010C"]);
+}
+
+#[test]
+fn demo_mode_never_simulates_adapter_voltage() {
+    let mut obd = OBD::new();
+    obd.connect("DEMO MODE", 38400, 0).unwrap();
+    assert!(obd.vehicle_responding());
+    assert_eq!(obd.adapter_voltage(), None);
+}

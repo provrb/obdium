@@ -3,7 +3,7 @@
 
 import { createStore } from "../../src/lib/store";
 import { showScreen, ui, type ScreenId } from "../../src/state/ui";
-import { touchSpace } from "./library";
+import { createSpace, touchSpace } from "./library";
 
 export type SectionId = "spaces" | "diagnostics" | "vehicle" | "tools";
 
@@ -56,12 +56,18 @@ export const RAIL_WIDTH = 52;
 export const nav = createStore({
   ...load(),
   openSpace: null as string | null,
+  /** A Space just made: it opens with its name ready to edit. */
+  fresh: null as string | null,
   paletteOpen: false,
+  dirty: false,
+  leaving: null as null | (() => void),
+  saving: false,
 });
 
 nav.subscribe(() => {
   const { collapsed, width, closed, showAllPinned } = nav.get();
-  localStorage.setItem(KEY, JSON.stringify({ collapsed, width, closed, showAllPinned }));
+  try { localStorage.setItem(KEY, JSON.stringify({ collapsed, width, closed, showAllPinned })); }
+  catch { /* Navigation still works without local preferences. */ }
 });
 
 export function toggleCollapsed() {
@@ -74,14 +80,33 @@ export function toggleSection(section: SectionId) {
   }));
 }
 
+// Delay the action itself, including creation, until the user decides.
+function defer(action: () => void) {
+  if (nav.get().saving) return true;
+  if (!nav.get().dirty) return false;
+  nav.set({ leaving: action });
+  return true;
+}
+
 export function openPage(screen: ScreenId) {
+  if (defer(() => openPage(screen))) return;
   nav.set({ openSpace: null });
   showScreen(screen);
 }
 
 export function openSpace(id: string) {
+  if (nav.get().openSpace === id || defer(() => openSpace(id))) return;
   touchSpace(id);
   nav.set({ openSpace: id });
   // "space" is one screen whose content follows the open Space.
   if (ui.get().screen !== "space") showScreen("space");
+}
+
+/** Makes a Space from a template (or blank) and opens it. */
+export async function createAndOpen(templateId?: string) {
+  if (defer(() => void createAndOpen(templateId))) return;
+  const id = await createSpace(templateId);
+  if (!id) return;
+  nav.set({ fresh: id });
+  openSpace(id);
 }

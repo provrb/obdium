@@ -18,6 +18,8 @@ import { Terminal } from "../../src/screens/Terminal";
 import { Vin } from "../../src/screens/Vin";
 import { connection } from "../../src/state/connection";
 import { SEARCH_PLACEHOLDERS, ui } from "../../src/state/ui";
+import { Welcome } from "./Welcome";
+import { About } from "./About";
 import { library } from "./library";
 import { NavSidebar } from "./NavSidebar";
 import { LibraryPage, SpacePage } from "./Pages";
@@ -49,6 +51,7 @@ export function PrototypeApp() {
       <NavSidebar />
 
       <div className="main nv-main">
+        <Welcome />
         <SearchSlot />
         <Connect />
         <Dashboard />
@@ -59,7 +62,7 @@ export function PrototypeApp() {
         <Vin />
         <Agent />
         <Terminal />
-        <Settings />
+        <Settings about={<About />} />
         <LibraryPage />
         <SpacePage />
       </div>

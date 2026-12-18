@@ -35,7 +35,7 @@ export function Connect() {
   return (
     <Screen id="connect-settings">
       <div id="connect-header" className="screen-label">
-        CONNECTION SETTINGS
+        Connection
       </div>
 
       <div className="connection-details" id="connection-details">
@@ -131,8 +131,8 @@ export function Connect() {
           <path d="M12 16v-4" />
           <path d="M12 8h.01" />
         </svg>
-        CHOOSE A SERIAL PORT AND CLICK 'CONNECT'. IF YOUR ADAPTER'S PORT SAYS 'NO REPLY', YOU CAN STILL PICK IT AND SET
-        THE BAUD RATE YOURSELF.
+        PICK YOUR ADAPTER'S PORT AND HIT CONNECT. IF IT SAYS 'NO REPLY' YOU CAN STILL TRY IT, JUST SET THE BAUD RATE
+        YOURSELF.
       </div>
     </Screen>
   );

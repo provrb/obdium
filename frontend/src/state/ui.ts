@@ -16,6 +16,7 @@ export type ScreenId =
   | "settings"
   // Not screens of the 1:1 port: the Spaces prototype's pages.
   | "space"
+  | "welcome"
   | "library";
 
 /** Screens the header can search, and what the box says on each. */

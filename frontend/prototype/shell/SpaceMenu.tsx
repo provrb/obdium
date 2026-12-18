@@ -2,6 +2,7 @@
 // rename, delete. It appears on hover or focus, as in ChatGPT's and
 // Claude's chat lists.
 
+import { ExportSpace } from "./Transfer";
 import { MoreHorizontal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { addNotification } from "../../src/state/notifications";
@@ -9,6 +10,7 @@ import { deleteSpace, togglePin, type SpaceEntry } from "./library";
 import { nav, openPage } from "./nav";
 
 export function SpaceMenu({ space, onRename }: { space: SpaceEntry; onRename: () => void }) {
+  const [exporting, setExporting] = useState(false);
   const [open, setOpen] = useState(false);
   // Opens upward when there's no room below (rows near the window's bottom).
   const [up, setUp] = useState(false);
@@ -35,11 +37,16 @@ export function SpaceMenu({ space, onRename }: { space: SpaceEntry; onRename: ()
     action();
   };
 
-  const remove = () => {
-    if (nav.get().openSpace === space.id) openPage("library");
-    deleteSpace(space.id);
-    // The real app keeps a deleted Space for ten minutes so it can be undone.
-    addNotification("SPACE DELETED", `${space.name}. Prototype only: nothing on disk changed.`);
+  const remove = async () => {
+    const active = nav.get().openSpace === space.id;
+    if (active && (nav.get().dirty || nav.get().saving)) {
+      addNotification("Unsaved layout", "Save or cancel your edits before deleting this Space.");
+      return;
+    }
+    if (await deleteSpace(space.id)) {
+      if (nav.get().openSpace === space.id) openPage("library");
+      addNotification("Space deleted", space.name + " was moved to trash for 30 days.");
+    }
   };
 
   return (
@@ -52,12 +59,13 @@ export function SpaceMenu({ space, onRename }: { space: SpaceEntry; onRename: ()
         onClick={(event) => {
           event.stopPropagation();
           const below = window.innerHeight - event.currentTarget.getBoundingClientRect().bottom;
-          setUp(below < 120);
+          setUp(below < 162);
           setOpen(!open);
         }}
       >
         <MoreHorizontal size={15} />
       </button>
+      {exporting && <ExportSpace space={space} close={() => setExporting(false)} />}
       {open && (
         <div className={"sp-menu-list" + (up ? " up" : "")} role="menu">
           <button role="menuitem" onClick={run(() => togglePin(space.id))}>
@@ -66,6 +74,7 @@ export function SpaceMenu({ space, onRename }: { space: SpaceEntry; onRename: ()
           <button role="menuitem" onClick={run(onRename)}>
             Rename
           </button>
+          <button role="menuitem" onClick={run(() => setExporting(true))}>Export…</button>
           <button role="menuitem" className="danger" onClick={run(remove)}>
             Delete
           </button>
@@ -76,7 +85,7 @@ export function SpaceMenu({ space, onRename }: { space: SpaceEntry; onRename: ()
 }
 
 /** The name as a field while renaming. Enter or leaving saves, Escape cancels. */
-export function RenameField({ name, onDone }: { name: string; onDone: (name: string | null) => void }) {
+export function RenameField({ name, onDone, className }: { name: string; onDone: (name: string | null) => void; className?: string }) {
   const [value, setValue] = useState(name);
   const done = useRef(false);
   const finish = (result: string | null) => {
@@ -86,7 +95,7 @@ export function RenameField({ name, onDone }: { name: string; onDone: (name: str
   };
   return (
     <input
-      className="sp-rename"
+      className={"sp-rename" + (className ? ` ${className}` : "")}
       autoFocus
       value={value}
       maxLength={80}

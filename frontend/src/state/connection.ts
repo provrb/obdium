@@ -50,7 +50,7 @@ export const connection = createStore({
   headerLabel: "ELM327 NOT CONNECTED",
   headerIcon: "/assets/icons/not-connected.png",
   vehicleQuiet: false,
-  details: "NO CONNECTION ESTABLISHED",
+  details: "Not connected yet",
   demo: false,
   /** Recording and replaying responses only works with a real adapter. */
   recordReplayEnabled: false,
@@ -114,7 +114,7 @@ function showVehicleState(payload: ConnectionStatus, notify: boolean) {
   if (payload.vehicleResponding === false) {
     connection.set({
       headerLabel: "ELM327 CONNECTED · VEHICLE NOT RESPONDING",
-      details: `ADAPTER CONNECTED THROUGH ${port}, BUT THE VEHICLE IS NOT RESPONDING. IS THE IGNITION ON?`,
+      details: `Adapter connected on ${port} · Waiting for the vehicle`,
       headerIcon: "/assets/icons/connected.png",
       vehicleQuiet: true,
     });
@@ -122,7 +122,7 @@ function showVehicleState(payload: ConnectionStatus, notify: boolean) {
   } else {
     connection.set({
       headerLabel: `ELM327 CONNECTED VIA ${port}`,
-      details: `CONNECTED THROUGH SERIAL PORT ${port}`,
+      details: port === "DEMO MODE" ? "Demo mode · Recorded readings" : `Connected on ${port}`,
       headerIcon: "/assets/icons/connected.png",
       vehicleQuiet: false,
     });
@@ -137,7 +137,13 @@ listen<ConnectionStatus>("connection-status", async (payload) => {
   if (payload.connected) {
     if (isConnected()) {
       // Already connected: this is the vehicle starting or stopping to answer.
+      const resumed = connection.get().vehicleQuiet && payload.vehicleResponding === true;
       showVehicleState(payload, true);
+      if (resumed) {
+        emit("get-pids");
+        emit("get-readiness-tests");
+        if (settings.get().values.autoCheckCodes) emit("get-dtcs");
+      }
       return;
     }
 
@@ -163,13 +169,14 @@ listen<ConnectionStatus>("connection-status", async (payload) => {
     });
 
     const values = settings.get().values;
-    if (values.autoCheckCodes) emit("get-dtcs");
+    if (!connection.get().vehicleQuiet && values.autoCheckCodes) emit("get-dtcs");
     emit("set-unit-preferences", values.unitPreferences);
 
     // Let the first readings arrive before asking for the slower lists,
     // unless this connection has ended (or been replaced) by then.
     const thisConnection = ++connectionCount;
-    const stillConnected = () => isConnected() && connectionCount === thisConnection;
+    if (connection.get().vehicleQuiet) return;
+    const stillConnected = () => isConnected() && !connection.get().vehicleQuiet && connectionCount === thisConnection;
     await sleep(demo ? 15000 : 7000);
     if (!stillConnected()) return;
     emit("get-pids");
@@ -193,12 +200,13 @@ listen<ConnectionStatus>("connection-status", async (payload) => {
     connected: false,
     connectDisabled: false,
     headerLabel: "ELM327 NOT CONNECTED",
-    details: "NO CONNECTION ESTABLISHED",
+    details: "Not connected yet",
     headerIcon: "/assets/icons/not-connected.png",
     vehicleQuiet: false,
     recordReplayEnabled: false,
     demo: false,
   });
+  vehicle.set({ details: null });
   addNotification("DISCONNECTED FROM ELM", payload.message);
 });
 

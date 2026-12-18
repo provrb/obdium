@@ -8,93 +8,122 @@ const CELL = 10; // 12 columns -> 120 units wide
 const ROW = 8;
 const GAP = 1.6;
 
+// Each sketch is the widget in miniature, the way a document thumbnail
+// shows text as lines: a title line top left, a number where the number
+// goes. Lines have square ends, like text, not rounded "pill" ends, and
+// they're neutral. Colour is kept for what stands for data: a graph's line
+// and a gauge's arc.
 function Sketch({ r, accent }: { r: LayoutRect; accent: string }) {
   const x = r.x * CELL + GAP;
   const y = r.y * ROW + GAP;
   const w = r.w * CELL - GAP * 2;
   const h = r.h * ROW - GAP * 2;
   const pad = Math.min(3, w / 6);
-  const line = (lx: number, ly: number, lw: number, opacity = 0.35) => (
-    <rect x={lx} y={ly} width={lw} height={1.2} rx={0.6} fill="currentColor" opacity={opacity} />
+  /** A line of text: `size` is its height, `opacity` how strong it reads. */
+  const text = (lx: number, ly: number, lw: number, size = 1.1, opacity = 0.32) => (
+    <rect x={lx} y={ly} width={Math.max(0, lw)} height={size} rx={0.2} fill="currentColor" opacity={opacity} />
   );
+  const title = text(x + pad, y + pad, Math.min(w * 0.45, 22));
 
   let body;
   switch (r.kind) {
-    case "value":
+    case "value": {
+      // A large number with its unit, then the min and max line.
+      const size = Math.min(4, h * 0.26);
+      const base = y + h - pad - (h > 14 ? 3 : 0);
       body = (
         <>
-          {line(x + pad, y + pad, w * 0.45)}
-          <rect x={x + pad} y={y + h - pad - Math.min(5, h * 0.35)} width={w * 0.4} height={Math.min(5, h * 0.35)} rx={1} fill={accent} opacity={0.85} />
+          {title}
+          {text(x + pad, base - size, Math.min(w * 0.3, 14), size, 0.78)}
+          {text(x + pad + Math.min(w * 0.3, 14) + 1, base - 1.3, 2.4, 1.1, 0.4)}
+          {h > 14 && text(x + pad, y + h - pad - 1, Math.min(w * 0.42, 20), 0.9, 0.22)}
         </>
       );
       break;
+    }
     case "graph": {
-      const points = Array.from({ length: 9 }, (_, i) => {
-        const px = x + pad + ((w - pad * 2) * i) / 8;
-        const wave = Math.sin(i * 1.3 + r.x) * 0.3 + Math.cos(i * 0.7 + r.y) * 0.2;
-        const py = y + h * 0.58 + wave * (h * 0.45);
+      const top = y + pad + 4;
+      const bottom = y + h - pad - (h > 18 ? 3.5 : 1);
+      const points = Array.from({ length: 13 }, (_, i) => {
+        const px = x + pad + ((w - pad * 2) * i) / 12;
+        const wave = Math.sin(i * 0.9 + r.x) * 0.32 + Math.cos(i * 0.45 + r.y) * 0.18;
+        const py = (top + bottom) / 2 + wave * (bottom - top);
         return `${px.toFixed(1)},${py.toFixed(1)}`;
       });
       body = (
         <>
-          {line(x + pad, y + pad, w * 0.3)}
-          <polyline points={points.join(" ")} fill="none" stroke={accent} strokeWidth={1.1} strokeLinejoin="round" opacity={0.9} />
+          {title}
+          {[top, (top + bottom) / 2, bottom].map((gy) => (
+            <line key={gy} x1={x + pad} x2={x + w - pad} y1={gy} y2={gy} stroke="currentColor" strokeOpacity={0.08} strokeWidth={0.4} />
+          ))}
+          <polyline points={points.join(" ")} fill="none" stroke={accent} strokeWidth={0.9} strokeLinejoin="round" opacity={0.85} />
+          {h > 18 && text(x + pad, y + h - pad - 1, Math.min(w * 0.35, 24), 0.9, 0.22)}
         </>
       );
       break;
     }
     case "gauge": {
       const cx = x + w / 2;
-      const cy = y + h * 0.68;
-      const rad = Math.min(w, h) * 0.36;
+      const rad = Math.min(w * 0.34, h * 0.48);
+      const cy = y + h * 0.36 + rad * 0.75;
       const arc = (end: number) => {
-        const a0 = Math.PI * 0.85;
-        const a1 = a0 + (Math.PI * 1.3) * end;
-        const large = a1 - a0 > Math.PI ? 1 : 0;
-        return `M ${cx + rad * Math.cos(a0)} ${cy + rad * Math.sin(a0)} A ${rad} ${rad} 0 ${large} 1 ${cx + rad * Math.cos(a1)} ${cy + rad * Math.sin(a1)}`;
+        const a0 = Math.PI;
+        const a1 = a0 + Math.PI * end;
+        return `M ${cx + rad * Math.cos(a0)} ${cy + rad * Math.sin(a0)} A ${rad} ${rad} 0 0 1 ${cx + rad * Math.cos(a1)} ${cy + rad * Math.sin(a1)}`;
       };
+      const size = Math.min(2.6, rad * 0.5);
       body = (
         <>
-          <path d={arc(1)} fill="none" stroke="currentColor" strokeWidth={1.6} opacity={0.18} strokeLinecap="round" />
-          <path d={arc(0.62)} fill="none" stroke={accent} strokeWidth={1.6} opacity={0.9} strokeLinecap="round" />
+          {title}
+          <path d={arc(1)} fill="none" stroke="currentColor" strokeWidth={1.2} opacity={0.14} />
+          <path d={arc(0.58)} fill="none" stroke={accent} strokeWidth={1.2} opacity={0.85} />
+          {text(cx - rad * 0.4, cy - size, rad * 0.8, size, 0.7)}
         </>
       );
       break;
     }
-    case "status":
+    case "status": {
+      // One word.
+      const cy = y + h - pad - 2;
       body = (
         <>
-          <circle cx={x + pad + 1.6} cy={y + h / 2} r={1.6} fill={accent} opacity={0.9} />
-          {line(x + pad + 5, y + h / 2 - 0.6, w * 0.5, 0.45)}
+          {title}
+          {text(x + pad, cy - 1, Math.min(w * 0.4, 16), 2, 0.6)}
         </>
       );
       break;
+    }
     case "notes":
       body = (
         <>
-          {line(x + pad, y + pad, w * 0.2, 0.5)}
-          {line(x + pad, y + pad + 3.4, w * 0.7, 0.25)}
-          {h > 10 && line(x + pad, y + pad + 6.4, w * 0.55, 0.25)}
+          {title}
+          {text(x + pad, y + pad + 4, w * 0.78, 1, 0.24)}
+          {h > 10 && text(x + pad, y + pad + 6.6, w * 0.6, 1, 0.24)}
+          {h > 14 && text(x + pad, y + pad + 9.2, w * 0.7, 1, 0.24)}
         </>
       );
       break;
     case "codes":
+      // Rows of a code and its description, as the list shows them.
       body = (
         <>
-          {[0, 1, 2, 3].filter((i) => pad + i * 5 + 3 < h).map((i) => (
+          {title}
+          {[0, 1, 2, 3, 4].filter((i) => pad + 5 + i * 4 + 2 < h).map((i) => (
             <g key={i}>
-              <rect x={x + pad} y={y + pad + i * 5} width={6} height={2.2} rx={0.6} fill={i === 0 ? accent : "currentColor"} opacity={i === 0 ? 0.9 : 0.35} />
-              {line(x + pad + 8, y + pad + i * 5 + 0.5, w * 0.45, 0.25)}
+              {text(x + pad, y + pad + 5 + i * 4, 6, 1.5, 0.6)}
+              {text(x + pad + 8, y + pad + 5.25 + i * 4, Math.min(w * 0.5, w - pad * 2 - 8), 1, 0.24)}
             </g>
           ))}
         </>
       );
       break;
+    default:
+      body = title;
   }
 
   return (
     <g>
-      <rect x={x} y={y} width={w} height={h} rx={1.8} fill="currentColor" fillOpacity={0.045} stroke="currentColor" strokeOpacity={0.1} strokeWidth={0.5} />
+      <rect x={x} y={y} width={w} height={h} rx={1.4} fill="currentColor" fillOpacity={0.04} stroke="currentColor" strokeOpacity={0.1} strokeWidth={0.4} />
       {body}
     </g>
   );

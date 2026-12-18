@@ -3,6 +3,7 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 import { Switch } from "../components/Switch";
+import { scrollFade } from "../lib/scrollFade";
 import { useStore } from "../lib/store";
 import {
   agent,
@@ -22,32 +23,45 @@ export function Agent() {
 
   return (
     <Screen id="agent">
-      <div className="screen-label">AGENT ACCESS (MCP)</div>
+      <div className="screen-label">Agent access (MCP)</div>
       <div className="connection-details" id="agent-status-line">
         {s.statusLine}
       </div>
 
       <div className="agent-panes">
-        <div className="agent-setup">
+        <div className="agent-setup fades" ref={scrollFade}>
           <div className="agent-heading">SERVER</div>
-          <div className="agent-server-row">
-            <button className="btn connect agent-server-btn primary" id="agent-start" disabled={s.running || s.starting} onClick={startServer}>
-              Start server
-            </button>
-            <button className="btn disconnect agent-server-btn" id="agent-stop" disabled={!s.running || s.stopping} onClick={stopServer}>
-              Stop server
-            </button>
-          </div>
-
-          <Switch
-            className="agent-switch"
-            id="agent-allow-writes"
-            label="LET AGENTS CHANGE THE VEHICLE"
-            checked={s.allowWrites}
-            onChange={setAllowWrites}
-          />
-          <div className="text-hint agent-switch-hint">
-            OFF: AGENTS CAN ONLY READ. ON: THEY CAN ALSO CLEAR TROUBLE CODES AND SEND RAW COMMANDS.
+          {/* The server and what agents may do, as rows like the agents
+              below: a name, a note, and the control on the right. */}
+          <div className="agent-clients agent-server">
+            <div className={"agent-client" + (s.running ? " connected" : "")}>
+              <span className="agent-client-dot"></span>
+              <span className="agent-client-name">MCP server</span>
+              <span className="agent-client-note">
+                {s.starting ? "STARTING..." : s.stopping ? "STOPPING..." : s.running ? "RUNNING" : "STOPPED"}
+              </span>
+              {s.running ? (
+                <button className="agent-small-btn" id="agent-stop" disabled={s.stopping} onClick={stopServer}>
+                  Stop server
+                </button>
+              ) : (
+                <button className="agent-small-btn" id="agent-start" disabled={s.starting} onClick={startServer}>
+                  Start server
+                </button>
+              )}
+            </div>
+            <div className="agent-client agent-permission">
+              <span className="agent-client-dot" style={{ visibility: "hidden" }}></span>
+              <span className="agent-client-text">
+                <span className="agent-client-name">Let agents change stuff on your car</span>
+                <span className="agent-client-hint">
+                  {s.allowWrites
+                    ? "ON: THEY CAN CLEAR YOUR CODES AND SEND RAW COMMANDS, NOT JUST READ."
+                    : "OFF: THEY CAN LOOK BUT NOT TOUCH."}
+                </span>
+              </span>
+              <Switch id="agent-allow-writes" ariaLabel="Let agents change stuff on your car" checked={s.allowWrites} onChange={setAllowWrites} />
+            </div>
           </div>
 
           <div className="agent-heading">AGENTS</div>
@@ -87,6 +101,7 @@ function ClientRow({ client, busy, pendingEnabled }: { client: McpClient; busy: 
       <span className="agent-client-note">{note}</span>
       {/* While busy the switch keeps the position the user just put it in. */}
       <Switch
+        ariaLabel={client.name}
         checked={busy ? Boolean(pendingEnabled) : client.enabled}
         disabled={busy || missing}
         onChange={(enabled) => setClient(client.id, enabled)}
@@ -156,7 +171,7 @@ function ActivityFeed({ activity }: { activity: Map<string | number, Activity> }
       </div>
       <div className="agent-activity" id="agent-activity" ref={list} onScroll={() => (pinned.current = atBottom())}>
         <div className="agent-empty" id="agent-empty" style={count > 0 ? { display: "none" } : undefined}>
-          NOTHING YET. ONCE A CONNECTED AGENT USES THE VEHICLE, EVERY REQUEST IT MAKES SHOWS UP HERE.
+          NOTHING YET. EVERYTHING AN AGENT ASKS YOUR CAR FOR SHOWS UP HERE.
         </div>
         {[...activity.values()].map((entry) => (
           <ActivityEntry key={entry.id} activity={entry} />

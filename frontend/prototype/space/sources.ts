@@ -60,6 +60,7 @@ export const SOURCES: SourceInfo[] = [
     id: "adapter.voltage",
     name: "Adapter supply voltage",
     technical: "ATRV",
+    legacy: "Adapter supply voltage",
     kind: "number",
     unit: "V",
     decimals: 1,
@@ -83,7 +84,8 @@ export const SOURCES: SourceInfo[] = [
   obd("06", "Short term fuel trim, bank 1", "%", 1, [-25, 25], "Fuel and air", "Short Term Fuel Trim (Bank 1)"),
   obd("07", "Long term fuel trim, bank 1", "%", 1, [-25, 25], "Fuel and air", "Long Term Fuel Trim (Bank 1)"),
   obd("14", "Oxygen sensor 1 voltage", "V", 2, [0, 1.275], "Fuel and air", "O2 Sensor (1) Voltage (1)"),
-  obd("23", "Fuel rail pressure", "kPa", 0, [0, 20000], "Fuel and air", "Fuel Rail Pressure"),
+  obd("22", "Fuel rail pressure", "kPa", 0, [0, 5200], "Fuel and air", "Fuel Rail Pressure"),
+  obd("23", "Fuel rail gauge pressure", "kPa", 0, [0, 20000], "Fuel and air", "Fuel Rail Gauge Pressure"),
   // Read slowly: it barely changes, so it spends part of each cycle stale.
   obd("2F", "Fuel tank level", "%", 1, [0, 100], "Fuel and air", "Fuel Tank Level", { interval: 6000 }),
   obd("33", "Barometric pressure", "kPa", 0, [70, 110], "Fuel and air", "Absolute Barometric Pressure"),
@@ -121,6 +123,8 @@ export const SOURCES: SourceInfo[] = [
 
 const byId = new Map(SOURCES.map((source) => [source.id, source]));
 const byLegacy = new Map(SOURCES.filter((s) => s.legacy).map((source) => [source.legacy!.toLowerCase(), source]));
+
+byLegacy.set("engine oil temp. (mode 01)", byId.get("obd.01.5C")!);
 
 export const sourceInfo = (id: string) => byId.get(id);
 export const sourceForLegacy = (name: string) => byLegacy.get(name.trim().toLowerCase());

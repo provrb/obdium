@@ -10,6 +10,7 @@
   align-items: center;
   justify-content: center;
   border: none;
+  background-color: var(--raised-3);
   color: var(--text);
   width: 120px;
   height: 30px;
@@ -43,6 +44,12 @@
   color: #aaa;
   cursor: not-allowed;
   opacity: 0.6;
+}
+
+/* Beside a field or another control, they line up instead. */
+.terminal-toolbar .btn,
+.set-key .btn {
+  margin-top: 0;
 }
 
 .btn-hold-fill {

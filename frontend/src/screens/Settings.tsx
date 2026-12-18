@@ -1,36 +1,38 @@
-import { useState } from "react";
-import { Dropdown } from "../components/Dropdown";
+// Preferences: rows in framed groups, like Agent access. Each row has a
+// name, a line on what it does, and its control on the right.
+
+import { useState, type ReactNode } from "react";
 import { Switch } from "../components/Switch";
+import { scrollFade } from "../lib/scrollFade";
 import { createStore, useStore } from "../lib/store";
 import { connection } from "../state/connection";
-import { currentProvider, dtcs } from "../state/dtcs";
+import { chooseProvider, currentProvider, dtcs } from "../state/dtcs";
 import { saveUnitPreference, settings, updateSettings, type UnitPreferences } from "../state/settings";
 import { chooseSavePath, emit, openInBrowser, sleep } from "../tauri";
-import { ProviderDropdown } from "./Dtcs";
 import { Screen } from "./Screen";
 
 const UNIT_CHOICES: { type: keyof UnitPreferences; label: string; items: { value: string; label: string }[] }[] = [
   {
     type: "speed",
-    label: "SPEED",
+    label: "Speed",
     items: [
-      { value: "KilometersPerHour", label: "KMH" },
-      { value: "MilesPerHour", label: "MPH" },
+      { value: "KilometersPerHour", label: "km/h" },
+      { value: "MilesPerHour", label: "mph" },
     ],
   },
   {
     type: "distance",
-    label: "DISTANCE",
+    label: "Distance",
     items: [
-      { value: "Meters", label: "METERS" },
-      { value: "Kilometers", label: "KILOMETERS" },
-      { value: "Miles", label: "MILES" },
-      { value: "Feet", label: "FEET" },
+      { value: "Meters", label: "m" },
+      { value: "Kilometers", label: "km" },
+      { value: "Miles", label: "mi" },
+      { value: "Feet", label: "ft" },
     ],
   },
   {
     type: "temperature",
-    label: "TEMPERATURE",
+    label: "Temperature",
     items: [
       { value: "Celsius", label: "°C" },
       { value: "Fahrenheit", label: "°F" },
@@ -38,28 +40,28 @@ const UNIT_CHOICES: { type: keyof UnitPreferences; label: string; items: { value
   },
   {
     type: "torque",
-    label: "TORQUE",
+    label: "Torque",
     items: [
-      { value: "NewtonMeters", label: "NM" },
-      { value: "FootPounds", label: "FT-LB" },
+      { value: "NewtonMeters", label: "N·m" },
+      { value: "FootPounds", label: "ft-lb" },
     ],
   },
   {
     type: "pressure",
-    label: "PRESSURE",
+    label: "Pressure",
     items: [
-      { value: "Pascal", label: "PA" },
+      { value: "Pascal", label: "Pa" },
       // The backend's unit is "KiloPascal"; "Kilopascal" was rejected.
-      { value: "KiloPascal", label: "KPA" },
-      { value: "PSI", label: "PSI" },
+      { value: "KiloPascal", label: "kPa" },
+      { value: "PSI", label: "psi" },
     ],
   },
   {
     type: "flowRate",
-    label: "FLOW RATE",
+    label: "Fuel flow",
     items: [
-      { value: "LitresPerHour", label: "L/H" },
-      { value: "GallonsPerHour", label: "GAL/H" },
+      { value: "LitresPerHour", label: "L/h" },
+      { value: "GallonsPerHour", label: "gal/h" },
     ],
   },
 ];
@@ -84,153 +86,193 @@ async function setRecordReplay(which: "record-responses" | "replay-responses", c
   }
 }
 
-export function Settings() {
+export function SettingsGroup({ title, className, children }: { title: string; className?: string; children: ReactNode }) {
+  return (
+    <section className={className ? `set-group ${className}` : "set-group"}>
+      <div className="agent-heading">{title}</div>
+      <div className="set-rows">{children}</div>
+    </section>
+  );
+}
+
+export function SettingsRow({ label, hint, children }: { label: string; hint?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="set-row">
+      <div className="set-text">
+        <span className="set-label">{label}</span>
+        {hint && <span className="set-hint">{hint}</span>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+interface ToggleProps {
+  id: string;
+  label: string;
+  hint: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}
+
+function ToggleRow({ id, label, hint, checked, disabled, onChange }: ToggleProps) {
+  return (
+    <SettingsRow label={label} hint={hint}>
+      <Switch id={id} ariaLabel={label} checked={checked} disabled={disabled} onChange={onChange} />
+    </SettingsRow>
+  );
+}
+
+/** Every choice in view, one click each: there are at most four. */
+function UnitRow({ type, label, items }: (typeof UNIT_CHOICES)[number]) {
+  const saved = useStore(settings, (s) => s.values.unitPreferences[type]);
+  const current = items.find((item) => item.value.toLowerCase() === saved?.toLowerCase()) ?? items[0];
+  return (
+    <SettingsRow label={label}>
+      <div className="set-choice" role="radiogroup" aria-label={label}>
+        {items.map((item) => (
+          <button
+            key={item.value}
+            type="button"
+            role="radio"
+            aria-checked={item === current}
+            className={item === current ? "on" : undefined}
+            onClick={() => saveUnitPreference(type, item.value)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+    </SettingsRow>
+  );
+}
+
+/** `about` is the last group, for a shell that has something to say there. */
+export function Settings({ about }: { about?: ReactNode }) {
   const values = useStore(settings, (s) => s.values);
   const logFilePath = useStore(settings, (s) => s.logFilePath);
   const canRecord = useStore(connection, (s) => s.recordReplayEnabled);
   const { recording, replaying } = useStore(recordReplay, (s) => s);
 
-  const unitLabel = (type: keyof UnitPreferences, items: { value: string; label: string }[]) =>
-    items.find((item) => item.value.toLowerCase() === values.unitPreferences[type]?.toLowerCase())?.label ?? items[0].label;
+  const chooseLogFile = async () => {
+    const path = await chooseSavePath({
+      title: "Save as JSON",
+      defaultPath: "requests.json",
+      filters: [{ name: "JSON", extensions: ["json"] }],
+    });
+    if (path) settings.set({ logFilePath: path });
+  };
 
   return (
     <Screen id="settings">
       <div id="settings-header" className="screen-label">
-        PREFERENCES
+        Preferences
       </div>
-      <div className="connection-details">CONFIGURE SAVED SETTINGS, OPTIONS, AND PREFERENCES</div>
+      <div className="connection-details">Customize OBDium</div>
 
-      <div style={{ display: "flex" }}>
-        <div>
-          <div className="screen-label" style={{ marginBottom: 8 }}>
-            LOGGING
-          </div>
-          <Switch
-            label="RECORD OBD RESPONSES"
-            id="record-responses"
-            checked={recording}
-            disabled={!canRecord}
-            onChange={(checked) => setRecordReplay("record-responses", checked)}
-          />
-          <Switch
-            label="REPLAY SAVED RESPONSES"
-            id="replay-responses"
-            checked={replaying}
-            disabled={!canRecord}
-            onChange={(checked) => setRecordReplay("replay-responses", checked)}
-          />
-          <Switch
-            label="HIDE NOTIFICATIONS"
-            id="hide-notifications"
-            checked={values.hideNotifications}
-            onChange={(hideNotifications) => updateSettings({ hideNotifications })}
-          />
+      <div className="set-scroll fades" ref={scrollFade}>
+        <div className="set-columns">
+          <div className="set-column">
+            <SettingsGroup title="Units">
+              {UNIT_CHOICES.map((choice) => (
+                <UnitRow key={choice.type} {...choice} />
+              ))}
+            </SettingsGroup>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <label
-              className="btn"
-              id="log-file-button"
-              style={{
-                marginTop: 0,
-                backgroundColor: "#1f1f1f",
-                color: "#625e68",
-                width: 145,
-                fontWeight: 700,
-                fontSize: "0.9rem",
-                fontFamily: '"Montserrat"',
-              }}
-              onClick={async () => {
-                const path = await chooseSavePath({
-                  title: "Save as JSON",
-                  defaultPath: "requests.json",
-                  filters: [{ name: "JSON", extensions: ["json"] }],
-                });
-                if (!path) {
-                  settings.set({ logFilePath: "./requests.json" });
-                  return;
-                }
-                settings.set({ logFilePath: path });
-              }}
-            >
-              Choose a file
-            </label>
-            <label className="settings-label">LOG FILE PATH</label>
-          </div>
-          <label id="log-file-path" className="settings-label" style={{ fontSize: "0.6rem", marginTop: 4, marginBottom: 20 }}>
-            {logFilePath === "./requests.json" ? "" : logFilePath}
-          </label>
-        </div>
+            <SettingsGroup title="Recording">
+              <ToggleRow
+                id="record-responses"
+                label="Record responses"
+                hint={canRecord ? "Saves what your car says so you can play it back later." : "Connect to your car first."}
+                checked={recording}
+                disabled={!canRecord}
+                onChange={(checked) => setRecordReplay("record-responses", checked)}
+              />
+              <ToggleRow
+                id="replay-responses"
+                label="Replay saved responses"
+                hint={canRecord ? "Plays your recording back instead of reading your car." : "Connect to your car first."}
+                checked={replaying}
+                disabled={!canRecord}
+                onChange={(checked) => setRecordReplay("replay-responses", checked)}
+              />
+              <SettingsRow label="Recording file" hint={<span id="log-file-path">{logFilePath || "recording.json, in OBDium's app folder"}</span>}>
+                <button type="button" className="agent-small-btn" id="log-file-button" onClick={chooseLogFile}>
+                  Choose file
+                </button>
+              </SettingsRow>
+            </SettingsGroup>
 
-        <div style={{ marginLeft: 50 }}>
-          <div className="screen-label" style={{ marginBottom: 8 }}>
-            DIAGNOSTICS
+            {about}
           </div>
-          <Switch label="SAVE TROUBLE CODES" id="save-dtcs" checked={values.saveDtcs} onChange={(saveDtcs) => updateSettings({ saveDtcs })} />
-          <Switch
-            label="AUTO. CHECK FOR CODES"
-            id="auto-check-codes"
-            checked={values.autoCheckCodes}
-            onChange={(autoCheckCodes) => updateSettings({ autoCheckCodes })}
-          />
-          <Switch
-            label="AUTO. CONNECT ON STARTUP"
-            id="auto-connect"
-            checked={values.autoConnect}
-            onChange={(autoConnect) => updateSettings({ autoConnect })}
-          />
-        </div>
 
-        <div style={{ marginLeft: 150 }}>
-          <div className="screen-label" style={{ marginBottom: 8 }}>
-            PRIVACY
+          <div className="set-column">
+            <SettingsGroup title="Connection and codes">
+              <ToggleRow
+                id="auto-connect"
+                label="Connect on startup"
+                hint="Uses whatever adapter you had last time."
+                checked={values.autoConnect}
+                onChange={(autoConnect) => updateSettings({ autoConnect })}
+              />
+              <ToggleRow
+                id="auto-check-codes"
+                label="Check for codes on connect"
+                hint="Runs a scan every time you connect."
+                checked={values.autoCheckCodes}
+                onChange={(autoCheckCodes) => updateSettings({ autoCheckCodes })}
+              />
+              <ToggleRow
+                id="save-dtcs"
+                label="Save trouble codes"
+                hint="Saves every scan to dtc_log.json. The new one replaces the old one."
+                checked={values.saveDtcs}
+                onChange={(saveDtcs) => updateSettings({ saveDtcs })}
+              />
+              <ToggleRow
+                id="hide-notifications"
+                label="Hide notifications"
+                hint="No popups in the corner. That includes errors."
+                checked={values.hideNotifications}
+                onChange={(hideNotifications) => updateSettings({ hideNotifications })}
+              />
+            </SettingsGroup>
+
+            <SettingsGroup title="Privacy">
+              <ToggleRow
+                id="hide-vin"
+                label="Show partial VIN"
+                hint="Hides most of the VIN under your car's name. Good for screenshots."
+                checked={values.showPartialVin}
+                onChange={(showPartialVin) => updateSettings({ showPartialVin })}
+              />
+              <ToggleRow
+                id="del-logs"
+                label="Delete logs on exit"
+                hint="Deletes your recording and saved codes when you close OBDium."
+                checked={values.deleteLogsOnExit}
+                onChange={(deleteLogsOnExit) => updateSettings({ deleteLogsOnExit })}
+              />
+              <ToggleRow
+                id="hide-ai"
+                label="Hide AI features"
+                hint="No AI explanations, no Agent access, and the agent server shuts off."
+                checked={values.hideAi}
+                onChange={(hideAi) => updateSettings({ hideAi })}
+              />
+            </SettingsGroup>
+
+            <AiSettings />
           </div>
-          <Switch
-            label="SHOW PARTIAL VIN"
-            id="hide-vin"
-            checked={values.showPartialVin}
-            onChange={(showPartialVin) => updateSettings({ showPartialVin })}
-          />
-          <Switch
-            label="DELETE LOGS ON EXIT APP"
-            id="del-logs"
-            checked={values.deleteLogsOnExit}
-            onChange={(deleteLogsOnExit) => updateSettings({ deleteLogsOnExit })}
-          />
-          <Switch
-            label="HIDE AI FEATURES"
-            id="hide-ai"
-            title="Hides code explanations and the Agent (MCP) screen"
-            checked={values.hideAi}
-            onChange={(hideAi) => updateSettings({ hideAi })}
-          />
         </div>
       </div>
-
-      <div className="screen-label">UNIT CONVERSION</div>
-      <div style={{ display: "flex" }}>
-        {UNIT_CHOICES.map(({ type, label, items }) => (
-          <Dropdown
-            key={type}
-            menuKey={`unit-${type}`}
-            style={{ width: 150, marginBottom: 8 }}
-            header={<div className="settings-label">{label}</div>}
-            text={unitLabel(type, items)}
-            items={items}
-            onSelect={(unit) => saveUnitPreference(type, unit)}
-          />
-        ))}
-      </div>
-
-      <div className="screen-label ai-settings-label" style={{ marginTop: 14 }}>
-        CODE EXPLANATIONS
-      </div>
-      <AiSettings />
     </Screen>
   );
 }
 
 function AiSettings() {
-  useStore(dtcs, (s) => s.providers);
+  const providers = useStore(dtcs, (s) => s.providers);
   useStore(dtcs, (s) => s.chosenProvider);
   const aiError = useStore(dtcs, (s) => s.aiError);
   const [key, setKey] = useState("");
@@ -248,14 +290,14 @@ function AiSettings() {
   if (aiError) status = aiError;
   else if (api) {
     status = provider.ready
-      ? `${provider.name} key saved (${provider.keyHint}). Uses ${provider.model}. Each explanation costs a few cents on your ${provider.name} account.`
-      : `No ${provider.name} key saved.`;
+      ? `Your key's saved (${provider.keyHint}). It uses ${provider.model}, and each explanation costs you a few cents.`
+      : `No ${provider.name} key yet. Explanations won't work without one.`;
   } else if (provider.ready) {
-    status = `${provider.name} is installed. OBDium runs it in the background with your existing sign-in, with no access to your files.`;
+    status = `You've already got ${provider.name}, so there's nothing to set up. It can't see your files.`;
   } else if (provider.needsSignIn) {
-    status = `${provider.name} is installed but not signed in. Press EXPLAIN on a trouble code to sign in.`;
+    status = `You've got ${provider.name} but you're not signed in. Hit Explain on a code to sign in.`;
   } else {
-    status = `${provider.name} isn't installed on this computer.`;
+    status = `You don't have ${provider.name} on this computer.`;
   }
 
   let statusClass = "ai-key-status";
@@ -263,48 +305,65 @@ function AiSettings() {
   else if (provider.ready) statusClass += " ok";
 
   return (
-    <div className="ai-settings">
-      <div className="ai-settings-text">
-        Pick the AI that writes code explanations on the Trouble Codes screen. OBDium sends it the codes and your car's
-        year, make, model, engine and transmission, never the VIN.
-      </div>
-      <div className="ai-key-row">
-        <div id="ai-provider">
-          <ProviderDropdown menuKey="settings-provider" />
+    <SettingsGroup title="Code explanations" className="ai-settings">
+      <SettingsRow
+        label="Explained by"
+        hint="It gets your codes and your car's year, make, model, engine and transmission. Never your VIN."
+      >
+        <select
+          id="ai-provider"
+          className="set-select"
+          aria-label="Explained by"
+          value={provider.id}
+          onChange={(event) => chooseProvider(event.target.value)}
+        >
+          {providers.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.kind === "api" ? `${p.name} (API key)` : p.name}
+            </option>
+          ))}
+        </select>
+      </SettingsRow>
+      <div className="set-row set-stack">
+        {api && (
+          <div className="set-key" id="ai-key-fields">
+            <input
+              type="password"
+              id="ai-api-key"
+              className="set-input"
+              placeholder={`Paste your ${provider.name} API key`}
+              aria-label={`${provider.name} API key`}
+              autoComplete="off"
+              spellCheck={false}
+              value={key}
+              onChange={(event) => setKey(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") saveKey();
+              }}
+            />
+            <button type="button" className="btn" id="ai-key-save" disabled={key.trim() === ""} onClick={saveKey}>
+              Save key
+            </button>
+            {provider.ready ? (
+              <button
+                type="button"
+                className="btn"
+                id="ai-key-remove"
+                onClick={() => emit("clear-api-key", { provider: currentProvider().id })}
+              >
+                Remove
+              </button>
+            ) : (
+              <button type="button" className="btn" id="ai-key-get" onClick={() => openInBrowser(currentProvider().keyUrl)}>
+                Get a key
+              </button>
+            )}
+          </div>
+        )}
+        <div className={statusClass} id="ai-key-status">
+          {status}
         </div>
       </div>
-      <div className="ai-key-row" id="ai-key-fields" style={{ display: api ? "flex" : "none" }}>
-        <input
-          type="password"
-          id="ai-api-key"
-          className="ai-key-input"
-          placeholder={`Paste your ${provider.name} API key`}
-          autoComplete="off"
-          spellCheck={false}
-          value={key}
-          onChange={(event) => setKey(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") saveKey();
-          }}
-        />
-        <button className="btn primary" id="ai-key-save" onClick={saveKey}>
-          Save key
-        </button>
-        <button
-          className="btn"
-          id="ai-key-remove"
-          disabled={!(api && provider.ready)}
-          onClick={() => emit("clear-api-key", { provider: currentProvider().id })}
-        >
-          Remove
-        </button>
-        <button className="btn" id="ai-key-get" onClick={() => openInBrowser(currentProvider().keyUrl)}>
-          Get a key
-        </button>
-      </div>
-      <div className={statusClass} id="ai-key-status">
-        {status}
-      </div>
-    </div>
+    </SettingsGroup>
   );
 }

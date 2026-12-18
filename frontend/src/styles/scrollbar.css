@@ -17,22 +17,26 @@
   background-color: var(--fainter);
 }
 
-.vin-results::-webkit-scrollbar {
+.set-scroll::-webkit-scrollbar,
+.vin-scroll::-webkit-scrollbar {
   width: 13px;
 }
 
-.vin-results::-webkit-scrollbar-track {
+.set-scroll::-webkit-scrollbar-track,
+.vin-scroll::-webkit-scrollbar-track {
   background: var(--panel);
   border-radius: 10px;
 }
 
-.vin-results::-webkit-scrollbar-thumb {
+.set-scroll::-webkit-scrollbar-thumb,
+.vin-scroll::-webkit-scrollbar-thumb {
   background-color: var(--scroll-thumb);
   border-radius: 10px;
   border: 2px solid var(--panel);
 }
 
-.vin-results::-webkit-scrollbar-thumb:hover {
+.set-scroll::-webkit-scrollbar-thumb:hover,
+.vin-scroll::-webkit-scrollbar-thumb:hover {
   background-color: var(--fainter);
 }
 
@@ -49,4 +53,25 @@
   background-color: var(--scroll-thumb);
   border-radius: 10px;
   border: 2px solid var(--panel);
+}
+
+/* Rows running off the edge fade out, so it's obvious there's more.
+   lib/scrollFade.ts sets how long each fade is: 0 at that end of the list.
+   It masks the list itself rather than laying something over it, so nothing
+   can show past the fade. Solid throughout: the scrollbar (first layer) and
+   the box's own border (the last two: the whole box minus its inside). */
+.fades {
+  mask:
+    linear-gradient(#000 0 0) right / var(--fade-bar, 0px) 100% no-repeat padding-box,
+    linear-gradient(
+        to bottom,
+        transparent,
+        #000 var(--fade-top, 0px),
+        #000 calc(100% - var(--fade-bottom, 0px)),
+        transparent
+      )
+      no-repeat padding-box,
+    linear-gradient(#000 0 0) border-box,
+    linear-gradient(#000 0 0) padding-box;
+  mask-composite: add, add, exclude, add;
 }

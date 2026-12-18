@@ -13,7 +13,7 @@ use obdium::{
 };
 use stats::{
     critical_frequency_calls, custom_pid_calls, frequent_calls, high_frequency_calls,
-    less_frequent_calls, once_calls, oxygen_sensors,
+    less_frequent_calls, oxygen_sensors,
 };
 
 use std::{
@@ -96,7 +96,7 @@ fn track_data(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
     frequent_calls(window, obd);
     less_frequent_calls(window, obd);
     oxygen_sensors(window, obd);
-    once_calls(window, obd);
+    stats::space_calls(window, obd);
     custom_pid_calls(window, obd);
 }
 
@@ -105,19 +105,7 @@ fn connect_obd(window: &WebviewWindow, port: String, baud_rate: u32, protocol: u
     let mut obd = OBD::new();
 
     match obd.connect(&port, baud_rate, protocol) {
-        Ok(()) => {
-            let band = obd.serial_port_baud_rate().unwrap_or_default();
-            let port = obd.serial_port_name().unwrap_or_default();
-
-            do_send_connection_status(
-                window,
-                &obd,
-                format!("Connected to port {port} on {band} baud"),
-                true,
-            );
-
-            Some(obd)
-        }
+        Ok(()) => Some(obd),
         Err(error) => {
             do_send_connection_status(
                 window,
@@ -168,6 +156,7 @@ fn main() {
                 listen_decode_vin(&window_arc);
                 listen_send_ports(&window_arc);
                 listen_track_custom_pid(&window_arc);
+                stats::listen_demand(&window_arc);
                 listen_connect_elm(&window_arc);
                 listen_mcp(&window_arc);
                 bridge::ai::listen_ai(&window_arc);

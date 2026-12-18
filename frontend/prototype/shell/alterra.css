@@ -1,0 +1,105 @@
+/* Dark Alterra shell. Keep the decoder's own typography and layout. */
+.nv-main .screen:not(#vin) > .screen-label,
+.sp-page :is(.sp-head, .sp-welcome) h1,
+.sp-page .sp-rename.sp-title-field {
+  font: 650 24px/29px var(--ui);
+  letter-spacing: -.025em;
+  text-transform: none;
+}
+.nv-main .screen:not(#vin) > .connection-details,
+.sp-page .sp-head p {
+  font: 450 13px/19px var(--ui) !important;
+  text-transform: none;
+  color: var(--quiet) !important;
+}
+.nv-main .screen:not(#vin) .btn, .alt-dialog .btn {
+  font-family: var(--ui);
+  text-transform: none;
+}
+.nv-library { display:flex; align-items:center; flex:none }
+.nv-library .nv-row { width:auto; flex:1 }
+.nv-side .nv-fold {
+  width:28px; height:28px; display:grid; place-items:center;
+  color:var(--quiet); border-radius:var(--r);
+}
+.nv-side .nv-fold:hover { background:var(--hover) }
+.nv-fold[aria-expanded="false"] svg { transform:rotate(-90deg) }
+@media (max-height: 790px) {
+  .nv-tree { max-height: 28vh; overflow-y:auto; scrollbar-width:thin; scrollbar-color:var(--line-2) transparent }
+  .nv-side .nv-row { height:27px }
+  .nv-side .nv-sec { margin-top:6px }
+}
+@media (max-width: 960px) {
+  .sp-budget { display:none }
+  .sp-page .sp-toolbar { flex-wrap:wrap; height:auto; row-gap:6px }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nv-row, .nv-fold, .sp-card, .alt-add, .nv-main .screen:not(#vin) .btn {
+    transition:background-color 130ms, border-color 130ms, color 130ms, opacity 130ms;
+  }
+  .nv-main .screen:not(#vin), .alt-dialog[open] { animation:alt-in 165ms ease-out }
+  .alt-copy h1 { animation:alt-rise .65s ease-out both }
+  .alt-copy p { animation:alt-rise .6s .2s ease-out both }
+  .alt-scene > div { animation:alt-rise .8s .6s both cubic-bezier(.2,.8,.2,1) }
+  .alt-scene > div:nth-child(2) { animation-delay:.9s }
+  .alt-scene > div:nth-child(3) { animation-delay:1.2s }
+  .alt-scene > div:nth-child(4) { animation-delay:1.5s }
+  .alt-scene path { stroke-dasharray:200; animation:alt-trace 1.5s 1.3s both }
+  .alt-scene > div.current { animation:none }
+}
+@keyframes alt-in { from { opacity:.4 } }
+@keyframes alt-rise { from { opacity:0; transform:translateY(12px) } }
+@keyframes alt-trace { from { stroke-dashoffset:200 } to { stroke-dashoffset:0 } }
+#welcome { overflow:auto; background:radial-gradient(circle, #ffffff0d 1px, transparent 1.5px) 0 0 / 48px 48px }
+.alt-intro {
+  margin:auto; display:flex; flex-direction:column; align-items:center; text-align:center;
+  padding:28px 12px; font:14px/1.5 var(--ui); color:var(--text);
+}
+.alt-scene { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); width:min(370px, 80cqw); gap:8px; margin-bottom:36px }
+.alt-scene > div {
+  display:flex; align-items:center; gap:9px; color:var(--quiet); position:relative;
+  border:1px solid var(--line); border-radius:var(--r-card); background:var(--raised);
+  padding:14px; font-size:12px; transition:border-color .2s,color .2s;
+}
+.alt-scene > div:first-child { min-height:88px }
+.alt-scene > div:nth-child(2) { align-items:flex-start }
+.alt-scene svg[viewBox="0 0 150 30"] { position:absolute; bottom:10px; left:10%; width:80%; color:var(--blue) }
+.alt-scene > div.current { color:var(--text); border-color:var(--blue) }
+.alt-copy small { color:var(--quiet); font:12px var(--mono) }
+.alt-copy h1 { font:650 clamp(28px,5cqw,52px)/1.15 var(--ui); letter-spacing:-.05em; margin:12px 0 }
+.alt-copy p { max-width:490px; margin:0 auto 26px; color:var(--quiet); font-size:16px }
+.alt-copy footer, .alt-dialog footer, .alt-choices { display:flex; gap:8px; flex-wrap:wrap; justify-content:center }
+.alt-dialog {
+  margin:auto; width:min(440px,92vw); padding:22px; background:var(--raised);
+  color:var(--text); font:13px/1.55 var(--ui); border:1px solid var(--line-2);
+  border-radius:12px; box-shadow:0 20px 70px #0008; overflow-wrap:anywhere;
+}
+.alt-dialog::backdrop { background:#0009 }
+.alt-dialog header { display:flex; justify-content:space-between; align-items:center; gap:12px }
+.alt-dialog h2 { margin:0; font:600 17px var(--ui) }
+.alt-dialog p { color:var(--quiet); margin:14px 0 }
+.alt-dialog p[role="alert"] { color:var(--warn) }
+.alt-dialog footer { justify-content:flex-end; margin-top:20px }
+.alt-choices { justify-content:flex-start; margin:16px 0 }
+.alt-choices .btn { text-transform:capitalize }
+.alt-choices .btn[aria-pressed="true"], .sp-toolbar .btn[aria-pressed="true"] { border-color:var(--quiet); background:var(--line) }
+.alt-dialog input[type=search], .alt-sort {
+  padding:6px 10px; background:var(--panel); border:1px solid var(--line-2); border-radius:6px;
+  color:var(--text); font:13px var(--ui); color-scheme:dark;
+}
+.alt-dialog input[type=search] { width:100%; caret-color:var(--text) }
+.alt-sort { margin-left:auto }
+.alt-destinations { margin-top:8px; max-height:40vh; overflow:auto }
+.alt-destinations button, .alt-add {
+  background:transparent; color:var(--quiet); cursor:pointer; border:none; border-radius:5px; font:inherit;
+}
+.alt-destinations button { width:100%; display:block; text-align:left; padding:8px }
+.alt-destinations button:hover, .alt-add:hover { color:var(--text); background:var(--line) }
+#dashboard-cards .card { position:relative }
+#dashboard-cards .card:has(.alt-add) h3 { padding-right:22px }
+#dashboard-cards .card h3 { text-transform:none; font-family:var(--ui) }
+.alt-add { position:absolute; right:6px; top:6px; width:25px; height:25px; display:grid; place-items:center }
+@media (max-height:550px) { .alt-scene { margin-bottom:14px } .alt-intro { padding:10px } }
+
+.alt-thumbnail { width:46px; height:26px; display:flex; flex:none }
+.alt-thumbnail svg { width:100%; height:100% }

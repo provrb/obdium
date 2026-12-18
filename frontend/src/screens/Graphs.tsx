@@ -14,6 +14,7 @@ import {
   type ScriptableContext,
 } from "chart.js";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { scrollFade } from "../lib/scrollFade";
 import { useStore } from "../lib/store";
 import { graphReadings, type Reading } from "../state/readings";
 import { reportMatches, useSearchQuery } from "../state/ui";
@@ -96,7 +97,7 @@ export function Graphs() {
 
   let hint: string;
   if (hintOverride) hint = hintOverride;
-  else if (readings.size === 0) hint = "Connect to a vehicle to see its live data";
+  else if (readings.size === 0) hint = "Connect to your car to see live data";
   else if (graphs.length >= MAX_GRAPHS) hint = "Drag a reading onto a graph to replace it";
   else hint = "Click a reading to graph it";
 
@@ -136,7 +137,7 @@ export function Graphs() {
   const toggleReading = (name: string) => {
     const graph = graphOf(name);
     if (graph) closeGraph(graph.id);
-    else if (!openGraph(name)) setHintOverride("Four graphs are open. Close one, or drag this onto one");
+    else if (!openGraph(name)) setHintOverride("You've got four open already. Close one, or drag this onto one");
   };
 
   // A press on a reading is a click (open or close its graph) unless the
@@ -250,9 +251,9 @@ export function Graphs() {
   return (
     <Screen id="graphs">
       <div id="graphs-header" className="screen-label">
-        GRAPHS
+        Graphs
       </div>
-      <div className="connection-details">VISUALIZE VARIOUS OBD DATA OVER TIME</div>
+      <div className="connection-details">Compare live readings over time</div>
 
       <div className="graphs">
         <div
@@ -264,7 +265,7 @@ export function Graphs() {
           <div className="graph-readings-hint" id="graph-readings-hint">
             {hint}
           </div>
-          <ul className="graph-readings" id="graph-readings">
+          <ul className="graph-readings fades" id="graph-readings" ref={scrollFade}>
             {list.map((reading) => {
               const classes = ["graph-reading"];
               if (graphed.has(reading.name)) classes.push("graphed");
@@ -307,9 +308,9 @@ export function Graphs() {
             graphs.css): one fills it, two stack, three and four form a grid. */}
         <div className={dragging ? "graph-area dragging" : "graph-area"} id="graph-area" data-count={graphs.length}>
           <div className="graph-empty" id="graph-empty" style={graphs.length === 0 ? undefined : { display: "none" }}>
-            CLICK A READING ON THE LEFT TO GRAPH IT.
+            CLICK ANYTHING ON THE LEFT TO GRAPH IT.
             <br />
-            YOU CAN HAVE UP TO FOUR OPEN AT ONCE.
+            FOUR AT A TIME, MAX.
           </div>
           {graphs.map((graph) => (
             <GraphCard key={graph.id} graph={graph} reading={readings.get(graph.reading)} onClose={() => closeGraph(graph.id)} />

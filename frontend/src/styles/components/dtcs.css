@@ -16,7 +16,8 @@
 /* ---------------------------------------------------------------- toolbar */
 
 #view-dtcs .dtc-toolbar .btn {
-  width: 105px;
+  min-width: 105px;
+  padding: 0 14px;
   margin-top: 0;
   background-color: var(--raised-3);
   font-family: "Montserrat", sans-serif;
@@ -592,26 +593,6 @@
   font-size: 0.78rem;
 }
 
-/* -------------------------------------------------- Settings: API key */
-
-.ai-settings {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  max-width: 720px;
-}
-
-.ai-settings-text {
-  color: var(--dim);
-  font-size: 0.8rem;
-  line-height: 1.55;
-}
-
-.ai-key-row {
-  display: flex;
-  gap: 8px;
-}
-
 /* Underlined, like the inputs in the custom PID form */
 .ai-key-input {
   flex: 1 1 auto;
@@ -635,15 +616,6 @@
 
 .ai-key-input:focus {
   border-bottom-color: var(--blue);
-}
-
-#settings .ai-key-row .btn {
-  width: 110px;
-  height: 32px;
-  margin-top: 0;
-  background-color: var(--raised-3);
-  font-family: "Montserrat", sans-serif;
-  font-size: 0.8rem;
 }
 
 .ai-key-status {
@@ -704,7 +676,6 @@
 /* "Hide AI features" in Settings: no code explanation settings and no
    Agent (MCP) screen. The Trouble Codes screen leaves its AI parts out. */
 body.no-ai .ai-settings,
-body.no-ai .ai-settings-label,
 body.no-ai #agent-sidebar-button {
   display: none;
 }

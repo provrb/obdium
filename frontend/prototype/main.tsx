@@ -14,9 +14,9 @@ const link = LINKS.find((state) => state === params.get("link")) ?? "connected";
 const spaceCount = Math.max(0, Math.min(5000, Number(params.get("spaces") ?? 12) || 0));
 
 // Before anything that listens for backend events is loaded.
-useBridge(createMockBridge(link));
+useBridge(createMockBridge(link, spaceCount));
 
-const [{ StrictMode, createElement }, { createRoot }, { PrototypeApp }, { applyStartupSettings }, { emit }, { generateSpaces, library }] =
+const [{ StrictMode, createElement }, { createRoot }, { PrototypeApp }, { applyStartupSettings }, { emit }, { loadLibrary }] =
   await Promise.all([
     import("react"),
     import("react-dom/client"),
@@ -28,9 +28,10 @@ const [{ StrictMode, createElement }, { createRoot }, { PrototypeApp }, { applyS
 
 await import("./styles");
 
-library.set({ spaces: generateSpaces(spaceCount) });
+await loadLibrary();
 applyStartupSettings();
 
+(await import("./shell/Welcome")).firstLaunch();
 createRoot(document.getElementById("root")!).render(createElement(StrictMode, null, createElement(PrototypeApp)));
 
 emit("frontend-loaded");

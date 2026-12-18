@@ -269,8 +269,7 @@ pub struct OBD {
     /// When an ECU last answered anything (see `has_vehicle_data`).
     last_vehicle_reply: Option<std::time::Instant>,
     /// Whether the vehicle is currently answering, as last decided by
-    /// `check_vehicle_responding`. Starts true: `connect` only succeeds once
-    /// the vehicle has answered.
+    /// `check_vehicle_responding`. A working adapter may outlive an ECU session.
     vehicle_responding: bool,
     last_vehicle_probe: Option<std::time::Instant>,
 }
@@ -286,6 +285,21 @@ pub(crate) fn has_vehicle_data(reply: &str) -> bool {
                 (t.len() == 2 || t.len() == 3) && t.chars().all(|c| c.is_ascii_hexdigit())
             })
     })
+}
+
+fn parse_voltage(reply: &str) -> Option<f32> {
+    let number = reply.trim().trim_end_matches(['V', 'v']).trim();
+    number.parse::<f32>().ok().filter(|v| v.is_finite() && *v >= 0.0)
+}
+
+#[test]
+fn voltage_is_not_an_ecu_reply() {
+    assert_eq!(parse_voltage(" 12.6V\r"), Some(12.6));
+    assert_eq!(parse_voltage("0.0 V"), Some(0.0));
+    for bad in ["?", "NO DATA", "NaN", "-2V", "inf", "41 42 00"] {
+        assert_eq!(parse_voltage(bad), None);
+    }
+    assert!(!has_vehicle_data("12.6V\r"));
 }
 
 impl OBD {
@@ -307,6 +321,11 @@ impl OBD {
     }
 
     pub fn connect(&mut self, port: &str, baud_rate: u32, protocol: u8) -> Result<(), Error> {
+        if !self.is_connected() {
+            self.last_vehicle_reply = None;
+            self.last_vehicle_probe = None;
+            self.vehicle_responding = true;
+        }
         if port == "DEMO MODE" {
             // No connection required
             self.replay_requests = true;
@@ -359,41 +378,32 @@ impl OBD {
         }
     }
 
-    /// Sends `0100` and checks that an ECU replied. On failure, the error
-    /// includes the voltage the adapter measures on OBD pin 16, which tells
-    /// apart "adapter not powered by the car" from "car not answering".
-    fn verify_vehicle_responds(&mut self) -> Result<(), Error> {
+    // A silent ECU does not invalidate a successfully initialized adapter.
+    pub(crate) fn verify_vehicle_responds(&mut self) -> Result<(), Error> {
         self.send_command(&mut Command::new_pid(b"0100"))?;
-        let reply = self
-            .read_until(b'>')
-            .unwrap_or_else(|_| "UNABLE TO CONNECT".into());
-        let reply = reply.replace("SEARCHING...", "").replace('\r', " ");
-        let reply = reply.trim().to_string();
-
-        let ecu_answered = reply.split_whitespace().any(|t| t == "41");
-        if ecu_answered {
-            return Ok(());
+        let reply = self.read_until(b'>');
+        if !self.is_connected() {
+            return Err(Error::NoConnection);
         }
+        self.vehicle_responding = reply.is_ok_and(|r| has_vehicle_data(&r) && r.split_whitespace().any(|t| t == "41"));
+        self.last_vehicle_probe = Some(std::time::Instant::now());
+        if !self.vehicle_responding {
+            self.last_vehicle_reply = None;
+            // Confirm the adapter is still responsive even if ATRV is unsupported.
+            self.send_command(&mut Command::new_at(b"ATI"))?;
+            if self.read_until(b'>')?.trim().is_empty() {
+                return Err(Error::NoConnection);
+            }
+        }
+        Ok(())
+    }
 
-        let voltage = self
-            .send_command(&mut Command::new_at(b"ATRV"))
-            .and_then(|_| self.get_at_response())
-            .ok()
-            .and_then(|r| r.formatted_response)
-            .map(|v| v.trim().to_string())
-            .unwrap_or_else(|| "unknown".into());
-
-        let volts: Option<f32> = voltage.trim_end_matches(['V', 'v']).trim().parse().ok();
-        let hint = if volts.is_some_and(|v| v < 9.0) {
-            "the adapter sees no power from the OBD port. Check it is fully seated in the car and the car's OBD/12V fuse is good"
-        } else {
-            "turn the ignition ON (or start the engine) and try protocol 6 (ISO 15765-4 CAN 11 bit @500k)"
-        };
-
-        self.connection = None;
-        Err(Error::VehicleNotResponding(format!(
-            "adapter replied '{reply}', voltage {voltage}: {hint}"
-        )))
+    pub fn adapter_voltage(&mut self) -> Option<f32> {
+        if self.replay_requests || !self.is_connected() {
+            return None;
+        }
+        self.send_command(&mut Command::new_at(b"ATRV")).ok()?;
+        parse_voltage(&self.read_until(b'>').ok()?)
     }
 
     /// Whether the vehicle was answering at the last check. The adapter can

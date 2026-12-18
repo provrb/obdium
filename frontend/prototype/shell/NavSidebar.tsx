@@ -1,5 +1,6 @@
-// The proposed sidebar: vehicle identity at the top, then search, Spaces and
-// the app's pages in sections. No footer. Collapses to a 52 px rail (Ctrl B).
+// The proposed sidebar: the app's name, the vehicle's identity, then search,
+// Connection, Spaces and the app's pages in sections. No footer. Collapses to
+// a 52 px rail (Ctrl B).
 
 import {
   Activity,
@@ -11,6 +12,7 @@ import {
   LayoutGrid,
   PanelLeftClose,
   PanelLeftOpen,
+  Plug,
   Plus,
   Rows3,
   Search,
@@ -20,14 +22,16 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent } from "react";
+import { scrollFade } from "../../src/lib/scrollFade";
 import { useStore } from "../../src/lib/store";
 import { agent } from "../../src/state/agent";
 import { connection, vehicle, type VehicleDetails } from "../../src/state/connection";
 import { dtcs } from "../../src/state/dtcs";
 import { settings } from "../../src/state/settings";
 import { ui, type ScreenId } from "../../src/state/ui";
-import { BUILD, BUILD_ID, BUILD_REPORT } from "./build";
-import { createSpace, library, recentSpaces, renameSpace, type SpaceEntry } from "./library";
+import { BUILD, NAME } from "./build";
+import { renameSpace } from "../space/document";
+import { library, recentSpaces, type SpaceEntry } from "./library";
 import { RenameField, SpaceMenu } from "./SpaceMenu";
 import {
   MAX_WIDTH,
@@ -35,6 +39,7 @@ import {
   nav,
   openPage,
   openSpace,
+  createAndOpen,
   PAGES,
   toggleCollapsed,
   toggleSection,
@@ -42,6 +47,7 @@ import {
 } from "./nav";
 
 const ICONS: Partial<Record<ScreenId, LucideIcon>> = {
+  "connect-settings": Plug,
   library: LayoutGrid,
   dashboard: Gauge,
   graphs: Activity,
@@ -119,16 +125,29 @@ function VehicleIdentity({ collapsed }: { collapsed: boolean }) {
   }
 
   return (
-    <div className={"nv-veh" + (onConnect ? " on" : "")}>
-      <button className="nv-veh-main" onClick={() => openPage("connect-settings")} title={`${link.detail}. Open connection.`}>
-        <span className="nv-veh-status">
-          <i className={`nv-globe ${link.kind}`} aria-hidden="true" />
-          {link.text}
+    <div className="nv-veh" title={link.detail}>
+      <span className="nv-veh-status">
+        <i className={`nv-globe ${link.kind}`} aria-hidden="true" />
+        {link.text}
+      </span>
+      <b className="nv-veh-name">{name}</b>
+      <span className="nv-veh-vin">{vin}</span>
+    </div>
+  );
+}
+
+/** The app's name and which build this is, the way a terminal or an editor
+ *  says it: small, plain, always there. */
+function Wordmark() {
+  return (
+    <div className="nv-brand">
+      <span className="nv-wordmark" title={`OBDium ${BUILD.version}`}>
+        {NAME}
+        <span>
+          v{BUILD.generation}-{BUILD.channel}
         </span>
-        <b className="nv-veh-name">{name}</b>
-        <span className="nv-veh-vin">{vin}</span>
-      </button>
-      <button className="nv-icon nv-collapse" onClick={toggleCollapsed} title={`Collapse sidebar (${MOD} B)`}>
+      </span>
+      <button className="nv-icon nv-collapse" onClick={toggleCollapsed} title={`Collapse sidebar (${MOD} B)`} aria-label="Collapse sidebar">
         <PanelLeftClose size={16} />
       </button>
     </div>
@@ -148,11 +167,17 @@ function Badge({ screen, rail = false }: { screen: ScreenId; rail?: boolean }) {
   return null;
 }
 
+const shortcuts: ScreenId[] = ["library", "dashboard", "graphs", "view-dtcs", "readiness-tests"];
+function shortcutTitle(screen: ScreenId, title: string) {
+  const slot = shortcuts.indexOf(screen);
+  return slot < 0 ? title : `${title} (Alt+${slot + 1})`;
+}
+
 function PageRow({ screen, title }: { screen: ScreenId; title: string }) {
   const active = useStore(ui, (s) => s.screen === screen);
   const Icon = ICONS[screen] ?? LayoutGrid;
   return (
-    <button className={"nv-row" + (active ? " on" : "")} aria-current={active ? "page" : undefined} onClick={() => openPage(screen)}>
+    <button title={shortcutTitle(screen, title)} className={"nv-row" + (active ? " on" : "")} aria-current={active ? "page" : undefined} onClick={() => openPage(screen)}>
       <Icon size={16} />
       <span className="nv-label">{title}</span>
       <Badge screen={screen} />
@@ -192,7 +217,17 @@ function SpacesTree() {
 
   const pinned = spaces.filter((space) => space.pinned);
   const shownPinned = showAll ? pinned : pinned.slice(0, PINNED_SHOWN);
-  const recent = recentSpaces(spaces, RECENT_SHOWN);
+  // Keep existing slots stable while the user visits Spaces. Refresh the
+  // ordering when the tree reopens, and fill vacancies after pin/delete.
+  const [slots, setSlots] = useState(() => recentSpaces(spaces, RECENT_SHOWN).map(s => s.id));
+  const recent = spaces.filter(s => !s.pinned && slots.includes(s.id))
+    .sort((a, b) => slots.indexOf(a.id) - slots.indexOf(b.id));
+  if (recent.length < RECENT_SHOWN) {
+    recent.push(...recentSpaces(spaces.filter(s => !slots.includes(s.id)), RECENT_SHOWN - recent.length));
+  }
+  useEffect(() => {
+    if (recent.length !== slots.length || recent.some((s, i) => slots[i] !== s.id)) setSlots(recent.map(s => s.id));
+  }, [recent, slots]);
 
   // The open Space is always visible, even when it is neither shown pinned
   // nor among the recent ones.
@@ -201,7 +236,7 @@ function SpacesTree() {
 
   return (
     <div className="nv-tree">
-      <button className="nv-row nv-sub nv-new" onClick={() => openSpace(createSpace().id)}>
+      <button className="nv-row nv-sub nv-new" onClick={() => void createAndOpen()}>
         <Plus size={15} />
         <span className="nv-label">New Space</span>
       </button>
@@ -214,11 +249,11 @@ function SpacesTree() {
           <span className="nv-label">{showAll ? "Show fewer" : `Show ${pinned.length - PINNED_SHOWN} more`}</span>
         </button>
       )}
-      {openHidden && <SpaceRow space={open} />}
       {recent.length > 0 && <div className="nv-tree-label">Recent</div>}
       {recent.map((space) => (
         <SpaceRow key={space.id} space={space} />
       ))}
+      {openHidden && <SpaceRow space={open} />}
     </div>
   );
 }
@@ -229,33 +264,6 @@ function SectionHeader({ id, title }: { id: SectionId; title: string }) {
     <button className={"nv-sec" + (closed ? " closed" : "")} aria-expanded={!closed} onClick={() => toggleSection(id)}>
       {title}
       <ChevronDown size={14} />
-    </button>
-  );
-}
-
-// ------------------------------------------------------------- build tag
-
-const buildTitle = `${BUILD_ID}\nInterface generation ${BUILD.generation}, codename ${BUILD.codename}.\nOBDium ${BUILD.version}, ${BUILD.kind}. A preview, not a release.\nClick to copy for a bug report.`;
-
-/** The interface's build name, quietly at the end of the list. */
-function BuildTag() {
-  const [note, setNote] = useState<string | null>(null);
-  const copy = () => {
-    const show = (text: string) => {
-      setNote(text);
-      setTimeout(() => setNote(null), 1400);
-    };
-    if (!navigator.clipboard) return show("couldn't copy");
-    navigator.clipboard.writeText(BUILD_REPORT).then(
-      () => show("copied"),
-      () => show("couldn't copy"),
-    );
-  };
-
-  return (
-    <button className="nv-build" title={buildTitle} aria-label={`Build ${BUILD_ID}. Copy.`} onClick={copy}>
-      <span className="nv-build-id">{BUILD_ID}</span>
-      <span className="nv-build-detail">{note ?? `${BUILD.version} · ${BUILD.kind}`}</span>
     </button>
   );
 }
@@ -302,7 +310,10 @@ function ResizeHandle() {
 
 function Rail() {
   const screen = useStore(ui, (s) => s.screen);
-  const items: ScreenId[] = ["library", "dashboard", "graphs", "view-dtcs", "readiness-tests", "vin", "edit", "terminal", "agent", "settings"];
+  const hideAi = useStore(settings, (s) => s.values.hideAi);
+  const items = (["library", "dashboard", "graphs", "view-dtcs", "readiness-tests", "vin", "edit", "terminal", "agent", "settings"] as ScreenId[]).filter(
+    (id) => id !== "agent" || !hideAi,
+  );
   return (
     <>
       <VehicleIdentity collapsed />
@@ -318,7 +329,7 @@ function Rail() {
         const page = PAGES.find((p) => p.screen === id)!;
         const active = screen === id || (id === "library" && screen === "space");
         return (
-          <button key={id} className={"nv-icon" + (active ? " on" : "")} title={page.title} aria-label={page.title} onClick={() => openPage(id)}>
+          <button key={id} className={"nv-icon" + (active ? " on" : "")} title={shortcutTitle(id, page.title)} aria-label={page.title} onClick={() => openPage(id)}>
             <Icon size={17} />
             <Badge screen={id} rail />
           </button>
@@ -332,6 +343,7 @@ export function NavSidebar() {
   const collapsed = useStore(nav, (s) => s.collapsed);
   const width = useStore(nav, (s) => s.width);
   const closed = useStore(nav, (s) => s.closed);
+  const hideAi = useStore(settings, (s) => s.values.hideAi);
 
   // The sidebar is the first column of the page grid (body, styles.css).
   useEffect(() => {
@@ -340,6 +352,12 @@ export function NavSidebar() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (document.querySelector("dialog[open], .pk-backdrop") || nav.get().paletteOpen ||
+          (event.target as HTMLElement).closest("input, textarea, select, [contenteditable]")) return;
+      if (event.altKey && !event.ctrlKey && !event.metaKey && /^[1-5]$/.test(event.key)) {
+        event.preventDefault();
+        openPage(shortcuts[Number(event.key) - 1]);
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "b") {
         event.preventDefault();
         toggleCollapsed();
@@ -359,25 +377,28 @@ export function NavSidebar() {
 
   return (
     <nav className="nv-side" aria-label="Main">
+      <Wordmark />
       <VehicleIdentity collapsed={false} />
       <button className="nv-search" onClick={() => nav.set({ paletteOpen: true })}>
         <Search size={15} />
         Search
         <kbd>{MOD} K</kbd>
       </button>
-      <div className="nv-scroll" onKeyDown={moveFocus}>
-        <PageRow screen="library" title="Spaces" />
-        <SpacesTree />
+      <div className="nv-scroll fades" ref={scrollFade} onKeyDown={moveFocus}>
+        <PageRow screen="connect-settings" title="Connection" />
+        <div className="nv-library"><PageRow screen="library" title="Spaces" />
+        <button className="nv-fold" title={closed.includes("spaces") ? "Expand Spaces" : "Collapse Spaces"}
+          aria-expanded={!closed.includes("spaces")} onClick={() => toggleSection("spaces")}><ChevronDown size={14}/></button></div>
+        {!closed.includes("spaces") && <SpacesTree />}
         {SECTIONS.map((section) => (
           <div key={section.id}>
             <SectionHeader id={section.id} title={section.title} />
             {!closed.includes(section.id) &&
-              PAGES.filter((page) => page.section === section.id).map((page) => (
+              PAGES.filter((page) => page.section === section.id && (page.screen !== "agent" || !hideAi)).map((page) => (
                 <PageRow key={page.screen} screen={page.screen} title={page.title} />
               ))}
           </div>
         ))}
-        <BuildTag />
       </div>
       <ResizeHandle />
     </nav>

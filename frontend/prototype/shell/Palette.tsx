@@ -9,8 +9,8 @@ import { scan as scanDtcs } from "../../src/state/dtcs";
 import { dashboard } from "../../src/state/readings";
 import { settings, updateSettings } from "../../src/state/settings";
 import { ui } from "../../src/state/ui";
-import { ACCENTS, createSpace, library, recentSpaces, TEMPLATES } from "./library";
-import { nav, openPage, openSpace, PAGES, toggleCollapsed } from "./nav";
+import { ACCENTS, library, recentSpaces, TEMPLATES } from "./library";
+import { createAndOpen, nav, openPage, openSpace, PAGES, toggleCollapsed } from "./nav";
 import { MOD } from "./NavSidebar";
 
 type Kind = "Page" | "Space" | "Template" | "Action" | "Reading" | "Preference";
@@ -114,6 +114,7 @@ function useItems(): Item[] {
     const items: Item[] = [];
 
     for (const page of PAGES) {
+      if (page.screen === "agent" && settings.get().values.hideAi) continue;
       items.push({
         id: `page:${page.screen}`,
         kind: "Page",
@@ -140,7 +141,7 @@ function useItems(): Item[] {
         title: `New Space from ${template.name}`,
         hint: template.description,
         aliases: [template.name],
-        run: () => openSpace(createSpace(template.id).id),
+        run: () => void createAndOpen(template.id),
       });
     }
 
@@ -149,7 +150,7 @@ function useItems(): Item[] {
       kind: "Action",
       title: "New Space",
       aliases: ["create space", "add space"],
-      run: () => openSpace(createSpace().id),
+      run: () => void createAndOpen(),
     });
 
     // Connecting only opens the adapter, with the choices on the Connection page.
@@ -159,7 +160,7 @@ function useItems(): Item[] {
         id: "action:scan",
         kind: "Action",
         title: "Scan for trouble codes",
-        hint: "Reads codes; never clears them",
+        hint: "Just reads them, never clears",
         aliases: ["read codes", "dtc scan", "check engine"],
         run: () => {
           openPage("view-dtcs");
@@ -171,7 +172,7 @@ function useItems(): Item[] {
         id: "action:connect",
         kind: "Action",
         title: "Connect",
-        hint: `${connection.get().serialPort} · as set on the Connection page`,
+        hint: `${connection.get().serialPort} · change it on the Connection page`,
         aliases: ["open adapter", "elm327"],
         run: connectWithChoices,
       });
@@ -190,7 +191,7 @@ function useItems(): Item[] {
       id: "pref:partial-vin",
       kind: "Preference",
       title: `Show partial VIN: ${partialVin ? "on" : "off"}`,
-      hint: partialVin ? "Turn off to show the whole VIN" : "Turn on to hide the VIN's serial number",
+      hint: partialVin ? "Show the whole VIN again" : "Hide most of your VIN",
       aliases: ["vin privacy", "hide vin"],
       run: () => updateSettings({ showPartialVin: !partialVin }),
     });
@@ -236,6 +237,7 @@ export function Palette() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (document.querySelector("dialog[open]")) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         nav.set(({ paletteOpen }) => ({ paletteOpen: !paletteOpen }));
@@ -318,7 +320,7 @@ function PaletteDialog() {
           <input
             ref={input}
             value={query}
-            placeholder="Search pages, Spaces, readings and actions"
+            placeholder="Search anything"
             spellCheck={false}
             autoComplete="off"
             role="combobox"
