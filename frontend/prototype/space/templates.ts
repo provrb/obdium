@@ -40,6 +40,12 @@ const TEMPLATE_BINDINGS: Record<string, Partial<Widget>[]> = {
     { bindings: ["obd.01.05"] },
     { text: "What the customer reported, and when it happens." },
   ],
+  "Emissions check": [
+    {},
+    { bindings: ["obd.01.31", "obd.01.4E", "obd.01.30", "obd.01.21"], label: "Since codes were cleared" },
+    {},
+    {},
+  ],
   "Turbo boost": [
     // Boost if the car has it, manifold pressure if not.
     { bindings: ["obd.01.70", "obd.01.0B"], label: "Boost" },
@@ -50,9 +56,13 @@ const BY_KIND: Record<WidgetKind, string[][]> = {
   value: [["obd.01.0C"], ["obd.01.05"], ["obd.01.42"], ["obd.01.04"], ["obd.01.10"], ["obd.01.2F"]],
   gauge: [["obd.01.0C"], ["obd.01.05"], ["obd.01.11"], ["obd.01.0D"]],
   graph: [["obd.01.0C"], ["obd.01.06", "obd.01.07"], ["obd.01.42", "adapter.voltage"], ["obd.01.05", "obd.01.5C"]],
+  bar: [["obd.01.11"], ["obd.01.04"], ["obd.01.2F"], ["obd.01.05"]],
+  list: [["obd.01.0C", "obd.01.05", "obd.01.04", "obd.01.42", "obd.01.0F"]],
   status: [["adapter.connection"], ["vehicle.engine_running"]],
   notes: [[]],
   codes: [[]],
+  readiness: [[]],
+  vehicle: [[]],
   unknown: [[]],
 };
 

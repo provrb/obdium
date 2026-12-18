@@ -6,14 +6,21 @@ import { connection } from "./connection";
 import { listen } from "../tauri";
 
 export interface Card {
+  /** The id of what fills it. See demand.ts. */
+  source?: string;
   name: string;
   value: number;
   unit: string;
+  /** For readings that are words, like the selected gear. */
+  text?: string;
   /** Clicked to stop it updating; dimmed cards sit at the end. */
   dimmed: boolean;
+  /** Has had a value since connecting. Kept, so a short gap doesn't move it. */
+  reported: boolean;
 }
 
 export interface Reading {
+  source?: string;
   /** Upper case: the key graphs and search use. */
   name: string;
   /** The name and unit as the backend sent them, for display. */
@@ -46,9 +53,11 @@ connection.subscribe(() => {
 });
 
 interface CardPayload {
+  source?: string;
   name: string;
   value: number;
   unit: string;
+  text?: string;
 }
 
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -57,12 +66,13 @@ listen<CardPayload>("update-card", (payload) => {
   if (dashboard.get().paused) return;
 
   const { cards } = dashboard.get();
+  const hasData = payload.unit.toLowerCase() !== "no data";
   const index = cards.findIndex((card) => sameName(card.name, payload.name));
   if (index === -1) {
-    dashboard.set({ cards: [...cards, { ...payload, dimmed: false }] });
+    dashboard.set({ cards: [...cards, { ...payload, dimmed: false, reported: hasData }] });
   } else if (!cards[index].dimmed) {
     const next = cards.slice();
-    next[index] = { ...cards[index], value: payload.value, unit: payload.unit };
+    next[index] = { ...cards[index], value: payload.value, unit: payload.unit, text: payload.text, reported: cards[index].reported || hasData };
     dashboard.set({ cards: next });
   }
 
@@ -73,7 +83,8 @@ listen<CardPayload>("update-card", (payload) => {
 // so everything listed can be graphed.
 function updateGraphReading(payload: CardPayload) {
   const name = payload.name?.trim().toUpperCase();
-  if (!name) return;
+  // Words can't be drawn as a line.
+  if (!name || payload.text) return;
 
   const unit = (payload.unit ?? "").toUpperCase();
   const hasData = unit !== "NO DATA";
@@ -82,6 +93,7 @@ function updateGraphReading(payload: CardPayload) {
 
   const next = new Map(readings);
   next.set(name, {
+    source: payload.source,
     name,
     label: payload.name.trim(),
     unitLabel: hasData ? (payload.unit ?? "").trim() : "",

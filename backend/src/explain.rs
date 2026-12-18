@@ -176,12 +176,104 @@ pub fn offline_explanation(code: &str) -> Option<OfflineExplanation> {
     })
 }
 
+/// How likely a cause is: "high", "medium" or "low".
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct KnownCause {
+    pub likelihood: String,
+    pub cause: String,
+}
+
+/// What a standard code means, from the database that ships with OBDium. No
+/// AI and no network. See data/import_codes.py for where the text is from.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct CodeGuide {
+    pub summary: String,
+    /// Most likely first
+    pub causes: Vec<KnownCause>,
+    pub symptoms: Vec<String>,
+}
+
+/// The built-in guide to a code. `None` for manufacturer-specific codes,
+/// which mean something else on every make.
+pub fn code_guide(code: &str) -> Option<CodeGuide> {
+    let code = code.trim().to_ascii_uppercase();
+    let con = crate::diagnostics::open_code_database().ok()?;
+    let mut statement = con.prepare("SELECT guide FROM guides WHERE id = ?").ok()?;
+    statement.bind((1, code.as_str())).ok()?;
+    match statement.next() {
+        Ok(sqlite::State::Row) => serde_json::from_str(&statement.read::<String, _>(0).ok()?).ok(),
+        _ => None,
+    }
+}
+
+/// A code from OBDium's own list, looked up rather than read from a car.
+#[derive(Serialize, Clone, Debug)]
+pub struct CodeMatch {
+    pub name: String,
+    pub description: String,
+    pub offline: Option<OfflineExplanation>,
+    pub guide: Option<CodeGuide>,
+}
+
+/// Finds codes by their start ("P017") or by words in the description
+/// ("lean bank 2"). A whole code is always found, described or not.
+pub fn look_up_codes(query: &str, limit: usize) -> Vec<CodeMatch> {
+    let query = query.trim().to_ascii_uppercase();
+    let bytes = query.as_bytes();
+    let is_code = (2..=5).contains(&bytes.len())
+        && b"PCBU".contains(&bytes[0])
+        && (b'0'..=b'3').contains(&bytes[1])
+        && bytes[2..].iter().all(u8::is_ascii_hexdigit);
+
+    let escape = |text: &str| text.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+    let (column, patterns): (&str, Vec<String>) = if is_code {
+        ("id", vec![format!("{query}%")])
+    } else if query.len() >= 3 {
+        ("desc", query.split_whitespace().take(8).map(|word| format!("%{}%", escape(word))).collect())
+    } else {
+        return Vec::new();
+    };
+
+    let filter = vec![format!("{column} LIKE ? ESCAPE '\\'"); patterns.len()].join(" AND ");
+    let sql = format!(
+        "SELECT id, desc FROM codes WHERE {filter} ORDER BY instr('PCBU', substr(id, 1, 1)), id LIMIT {limit}"
+    );
+    let mut found = Vec::new();
+    let mut read = || -> sqlite::Result<()> {
+        let con = crate::diagnostics::open_code_database()?;
+        let mut statement = con.prepare(&sql)?;
+        for (i, pattern) in patterns.iter().enumerate() {
+            statement.bind((i + 1, pattern.as_str()))?;
+        }
+        while let sqlite::State::Row = statement.next()? {
+            found.push((statement.read::<String, _>(0)?, statement.read::<String, _>(1)?));
+        }
+        Ok(())
+    };
+    if let Err(err) = read() {
+        println!("when looking up codes: {err}");
+    }
+    if found.is_empty() && is_code && query.len() == 5 {
+        found.push((query, "none".to_string()));
+    }
+
+    found
+        .into_iter()
+        .map(|(name, description)| CodeMatch {
+            offline: offline_explanation(&name),
+            guide: code_guide(&name),
+            name,
+            description,
+        })
+        .collect()
+}
+
 /// What a code's status means, in plain words.
 pub fn status_meaning(status: &str) -> &'static str {
     match status.to_ascii_uppercase().as_str() {
-        "STORED" => "Confirmed fault. For emissions faults it turns on the check engine light, and it stays stored until it is fixed and cleared.",
-        "PENDING" => "Seen once but not confirmed yet. If the fault comes back on a later drive it becomes a stored code; if not, it usually clears itself.",
-        "PERMANENT" => "Can't be erased with a scan tool. It clears itself once the car re-runs the test and passes, which can take a few drives.",
+        "STORED" => "Confirmed fault. Emissions faults turn on the check engine light. The code stays until the fault is fixed and the code is cleared.",
+        "PENDING" => "Seen once, not confirmed. If it happens again on a later drive it becomes a stored code. If not, it usually clears itself.",
+        "PERMANENT" => "A scan tool can't clear this code. It clears itself when the car re-runs the test and passes, which can take a few drives.",
         _ => "",
     }
 }
@@ -518,6 +610,59 @@ mod tests {
         for bad in ["", "P030", "P03000", "X0300", "P03G0"] {
             assert!(offline_explanation(bad).is_none(), "{bad}");
         }
+    }
+
+    #[test]
+    fn descriptions_match_their_codes() {
+        // P0001 to P0036 used to carry the next code's text, and codes for
+        // different banks and sensors read the same.
+        for (code, part) in [
+            ("P0001", "Fuel Volume Regulator Control Circuit/Open"),
+            ("P0011", "Over-Advanced"),
+            ("P0012", "Over-Retarded"),
+            ("P0030", "Heater Control Circuit (Bank 1 Sensor 1)"),
+            ("P0036", "Heater Control Circuit (Bank 1 Sensor 2)"),
+            ("P0171", "Too Lean (Bank 1)"),
+            ("P0174", "Too Lean (Bank 2)"),
+            ("P0420", "(Bank 1)"),
+            ("P0430", "(Bank 2)"),
+            ("P20EE", "SCR NOx Catalyst Efficiency"),
+            ("P2463", "Soot Accumulation"),
+            ("C0035", "GM: Left Front Wheel Speed Sensor"),
+        ] {
+            let description = offline_description(code);
+            assert!(description.contains(part), "{code}: {description}");
+        }
+        assert_eq!(offline_description("P0000"), "none");
+    }
+
+    #[test]
+    fn codes_can_be_looked_up() {
+        let names = |query: &str| look_up_codes(query, 20).into_iter().map(|c| c.name).collect::<Vec<_>>();
+        assert_eq!(names("p0174"), ["P0174"]);
+        assert!(look_up_codes("P0174", 20)[0].guide.is_some());
+        assert!(names("P017").contains(&"P0171".to_string()));
+        assert!(names("too lean bank 2").contains(&"P0174".to_string()));
+        assert_eq!(names("P0").len(), 20);
+        // Not in the list, but still a code.
+        let unknown = look_up_codes("P1FFF", 20);
+        assert_eq!((unknown.len(), unknown[0].offline.as_ref().unwrap().generic), (1, false));
+        for nothing in ["", "P", "ab", "%%%", "___", "' OR 1=1 --", "é", "Pé"] {
+            assert!(names(nothing).is_empty(), "{nothing}");
+        }
+    }
+
+    #[test]
+    fn standard_codes_have_a_guide() {
+        for code in ["P0171", "p0301", "P20EE", "C0035", "U0100", "B0001"] {
+            let guide = code_guide(code).unwrap_or_else(|| panic!("{code} has no guide"));
+            assert!(!guide.summary.is_empty() && !guide.causes.is_empty(), "{code}");
+            let rank = |l: &str| ["high", "medium", "low"].iter().position(|x| *x == l).unwrap();
+            assert!(guide.causes.windows(2).all(|w| rank(&w[0].likelihood) <= rank(&w[1].likelihood)));
+        }
+        // Manufacturer-specific, and not a code at all.
+        assert_eq!(code_guide("P1136"), None);
+        assert_eq!(code_guide("' OR 1=1 --"), None);
     }
 
     fn golf() -> VehicleContext {

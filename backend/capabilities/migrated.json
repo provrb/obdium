@@ -16,6 +16,9 @@
       ]
     },
     "core:window:allow-close",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-start-dragging",
     "shell:allow-open",
     "dialog:allow-save",
     "shell:default",

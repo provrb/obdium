@@ -57,13 +57,25 @@ impl OBD {
     }
 
     pub fn turbocharger_rpm(&mut self) -> Scalar {
-        self.query(Command::new_pid(b"0174")).map_no_data(|r| {
-            Scalar::new(
-                (256.0 * r.a_value()) + r.b_value(),
-                Unit::RPM,
-                Some(self.unit_preferences),
-            )
-        })
+        let response = self.query(Command::new_pid(b"0174"));
+        if *response.get_payload_size() == 0 {
+            return Scalar::no_data();
+        }
+
+        // The first byte says which turbos are measured. Shows the first one.
+        let turbos = response.a_value() as u8;
+        let (high, low) = if turbos & 0b01 != 0 {
+            (response.b_value(), response.c_value())
+        } else if turbos & 0b10 != 0 {
+            (response.d_value(), response.e_value())
+        } else {
+            return Scalar::no_data();
+        };
+        Scalar::new(
+            10.0 * ((256.0 * high) + low),
+            Unit::RPM,
+            Some(self.unit_preferences),
+        )
     }
 
     // TODO!

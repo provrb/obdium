@@ -82,6 +82,42 @@ function Sketch({ r, accent }: { r: LayoutRect; accent: string }) {
       );
       break;
     }
+    case "bar": {
+      const by = y + h - pad - 1.6;
+      body = (
+        <>
+          {title}
+          {h > 12 && text(x + pad, by - 5, Math.min(w * 0.3, 12), 2.6, 0.7)}
+          <rect x={x + pad} y={by} width={w - pad * 2} height={1.2} fill="currentColor" opacity={0.14} />
+          <rect x={x + pad} y={by} width={(w - pad * 2) * 0.58} height={1.2} fill={accent} opacity={0.85} />
+        </>
+      );
+      break;
+    }
+    case "list":
+    case "readiness":
+      // Rows of a name and what it says on the right.
+      body = (
+        <>
+          {title}
+          {Array.from({ length: 9 }, (_, i) => i).filter((i) => pad + 5 + i * 4 + 2 < h).map((i) => (
+            <g key={i}>
+              {text(x + pad, y + pad + 5 + i * 4, Math.min(w * 0.38, 20), 1, 0.24)}
+              {text(x + w - pad - 6, y + pad + 4.8 + i * 4, 6, 1.4, 0.55)}
+            </g>
+          ))}
+        </>
+      );
+      break;
+    case "vehicle":
+      body = (
+        <>
+          {title}
+          {text(x + pad, y + h / 2, Math.min(w * 0.6, 30), 2.2, 0.65)}
+          {h > 14 && text(x + pad, y + h / 2 + 4, Math.min(w * 0.4, 20), 1, 0.24)}
+        </>
+      );
+      break;
     case "status": {
       // One word.
       const cy = y + h - pad - 2;

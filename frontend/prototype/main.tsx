@@ -31,7 +31,6 @@ await import("./styles");
 await loadLibrary();
 applyStartupSettings();
 
-(await import("./shell/Welcome")).firstLaunch();
 createRoot(document.getElementById("root")!).render(createElement(StrictMode, null, createElement(PrototypeApp)));
 
 emit("frontend-loaded");

@@ -2,9 +2,15 @@
 // each says why it has nothing to show instead of showing 0.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Select } from "../../src/components/Select";
+import { scrollFade } from "../../src/lib/scrollFade";
 import { useStore } from "../../src/lib/store";
-import { connection } from "../../src/state/connection";
+import { connection, vehicle } from "../../src/state/connection";
 import { dtcs, scan } from "../../src/state/dtcs";
+import { inOrder, readiness, readTests, STATUS_TEXT, statusOf } from "../../src/state/readiness";
+import { settings } from "../../src/state/settings";
+import type { WidgetKind } from "../shell/library";
+import { carName, vinText } from "../shell/NavSidebar";
 import { graphSpan } from "./graph";
 import type { Widget } from "./document";
 import { formatValue, sourceInfo } from "./sources";
@@ -21,6 +27,33 @@ import {
   useTelemetry,
   type SourceState,
 } from "./telemetry";
+import { shownRange } from "./units";
+
+export const KIND_NAMES: Record<WidgetKind, string> = {
+  value: "Value",
+  graph: "Graph",
+  gauge: "Gauge",
+  bar: "Bar",
+  list: "Readings list",
+  status: "Status",
+  codes: "Trouble codes",
+  readiness: "Readiness",
+  vehicle: "Vehicle",
+  notes: "Notes",
+  unknown: "Widget",
+};
+
+/** Kinds whose reading is picked from the list. */
+export const hasReading = (kind: WidgetKind) => ["value", "graph", "gauge", "bar", "list", "status"].includes(kind);
+
+/** What a widget is called: its own title, or what it reads. */
+export function widgetTitle(widget: Widget): string {
+  if (widget.label) return widget.label;
+  if (!hasReading(widget.kind) || widget.kind === "list") return KIND_NAMES[widget.kind];
+  const pick = widget.kind === "graph" || widget.kind === "status" ? widget.bindings[0] : resolve(widget.bindings)?.id;
+  const name = (pick && sourceInfo(pick)?.name) || KIND_NAMES[widget.kind];
+  return widget.kind === "graph" && widget.bindings.length > 1 ? `${name} and ${widget.bindings.length - 1} more` : name;
+}
 
 export const SERIES_COLOURS = ["var(--blue)", "var(--warn)", "var(--good)", "#a98ae6"];
 
@@ -93,16 +126,16 @@ function ValueWidget({ widget }: { widget: Widget }) {
       {hasValue(state) && value !== null ? (
         <div className={"wd-value" + (state.kind === "stale" ? " stale" : "")}>
           <div className="wd-number">
-            {formatValue(source, value)}
+            {formatValue(source, value, widget.precision)}
             <small>{unitOf(pick.id)}</small>
           </div>
-          {min <= max && (
+          {widget.extremes !== false && !source.states && min <= max && (
             <div className="wd-minmax">
               <span>
-                min <b>{formatValue(source, min)}</b>
+                min <b>{formatValue(source, min, widget.precision)}</b>
               </span>
               <span>
-                max <b>{formatValue(source, max)}</b>
+                max <b>{formatValue(source, max, widget.precision)}</b>
               </span>
             </div>
           )}
@@ -155,10 +188,10 @@ function GaugeWidget({ widget }: { widget: Widget }) {
   if (!source) return <Empty widget={widget} />;
   const state = stateOf(pick.id);
   const value = latest(pick.id);
-  const [low, high] = source.range;
+  const [low, high] = shownRange(source, unitOf(pick.id), widget);
   const shown = hasValue(state) && value !== null;
   const share = shown ? Math.max(0, Math.min(1, (value - low) / (high - low))) : 0;
-  const text = shown ? formatValue(source, value) : "";
+  const text = shown ? formatValue(source, value, widget.precision) : "";
 
   return (
     <>
@@ -199,9 +232,101 @@ function GaugeWidget({ widget }: { widget: Widget }) {
   );
 }
 
+// ------------------------------------------------------------------- Bar
+
+function BarWidget({ widget }: { widget: Widget }) {
+  useTelemetry(widget.bindings);
+  const pick = resolve(widget.bindings);
+  const source = pick && sourceInfo(pick.id);
+  if (!pick || !source) return <Empty widget={widget} />;
+  const state = stateOf(pick.id);
+  const value = latest(pick.id);
+  const unit = unitOf(pick.id);
+  const [low, high] = shownRange(source, unit, widget);
+  const share = (at: number) => Math.max(0, Math.min(1, (at - low) / (high - low)));
+  // A range with zero inside it, like a fuel trim, fills from zero.
+  const zero = share(0);
+  const end = value === null ? zero : share(value);
+
+  return (
+    <>
+      <Head title={widget.label ?? source.name} pid={source.technical}>
+        <Age state={state} />
+      </Head>
+      {hasValue(state) && value !== null ? (
+        <div className={"wd-bar" + (state.kind === "stale" ? " stale" : "")}>
+          <div className="wd-number">
+            {formatValue(source, value, widget.precision)}
+            <small>{unit}</small>
+            {/* Where the ends go when there's no room under the scale. */}
+            <span className="wd-bar-span" aria-hidden="true">
+              {low.toLocaleString()} to {high.toLocaleString()}
+            </span>
+          </div>
+          <div className="wd-bar-track" aria-hidden="true">
+            <i style={{ left: `${Math.min(zero, end) * 100}%`, width: `${Math.abs(end - zero) * 100}%` }} />
+          </div>
+          <div className="wd-bar-ends" aria-hidden="true">
+            <span>{low.toLocaleString()}</span>
+            <span>{high.toLocaleString()}</span>
+          </div>
+        </div>
+      ) : (
+        <Why state={state} />
+      )}
+      <Foot source={pick.id} fallback={pick.fallback} candidates={widget.bindings} />
+    </>
+  );
+}
+
+// --------------------------------------------------------- Readings list
+
+function ListWidget({ widget }: { widget: Widget }) {
+  useTelemetry(widget.bindings);
+  if (widget.bindings.length === 0) return <Empty widget={widget} />;
+  const states = widget.bindings.map(stateOf);
+  // Said once when it's the same for every row.
+  const why = ["disconnected", "needs-vehicle"].includes(states[0].kind) && states.every((state) => state.kind === states[0].kind) ? states[0] : null;
+  return (
+    <>
+      <Head title={widgetTitle(widget)} />
+      {why ? (
+        <Why state={why} />
+      ) : (
+        <div className="wd-rows fades" ref={scrollFade}>
+          {widget.bindings.map((id, i) => {
+            const source = sourceInfo(id);
+            const value = latest(id);
+            const shown = source && hasValue(states[i]) && value !== null;
+            return (
+              <div key={id} className="wd-row" title={source?.technical}>
+                <span>{source?.name ?? id}</span>
+                {shown ? (
+                  <b className={states[i].kind === "stale" ? "stale" : undefined} title={states[i].kind === "stale" ? describeState(states[i]).label : undefined}>
+                    {formatValue(source, value)}
+                    {!source.states && <small>{unitOf(id)}</small>}
+                  </b>
+                ) : (
+                  <em>{describeState(states[i]).label}</em>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
+}
+
 // ----------------------------------------------------------------- Graph
 
 const WINDOWS = [60, 300, 600];
+/** The choices, with the one in use even if a file asked for another. */
+export const WINDOW_OPTIONS = (current: number) =>
+  (WINDOWS.includes(current) ? WINDOWS : [current, ...WINDOWS].sort((a, b) => a - b)).map((seconds) => ({
+    value: String(seconds),
+    label: seconds % 60 ? `${seconds} s` : `${seconds / 60} min`,
+  }));
 
 function GraphWidget({ widget, onWindow }: { widget: Widget; onWindow?: (seconds: number) => void }) {
   useTelemetry(widget.bindings);
@@ -271,23 +396,29 @@ function GraphWidget({ widget, onWindow }: { widget: Widget; onWindow?: (seconds
   const states = ids.map((id) => stateOf(id));
   const anyData = lines.some((line) => line.d);
   const why = states.every((s) => !hasValue(s)) ? states[0] : null;
+  // The lines in words: each reading and where it is now.
+  const spoken = ids
+    .map((id, i) => {
+      const info = sourceInfo(id);
+      const value = latest(id);
+      return `${info?.name ?? id}: ${info && hasValue(states[i]) && value !== null ? `${formatValue(info, value)} ${unitOf(id)}` : describeState(states[i]).label}`;
+    })
+    .join(", ");
 
   return (
     <>
-      <Head title={widget.label ?? (ids.length > 1 ? `${firstInfo?.name} and ${ids.length - 1} more` : (firstInfo?.name ?? "Graph"))}>
-        <select
+      <Head title={widgetTitle(widget)}>
+        <Select
           className="wd-window"
-          aria-label="Graph history"
-          value={widget.window ?? 60}
+          label="Graph history"
+          options={WINDOW_OPTIONS(widget.window ?? 60)}
+          value={String(widget.window ?? 60)}
           disabled={!onWindow}
-          onChange={event => onWindow?.(Number(event.target.value))}
-        >
-          {widget.window && !WINDOWS.includes(widget.window) && <option value={widget.window}>{widget.window} s</option>}
-          {WINDOWS.map(seconds => <option key={seconds} value={seconds}>{seconds / 60} min</option>)}
-        </select>
+          onChange={(value) => onWindow?.(Number(value))}
+        />
       </Head>
       <div className="wd-plot" ref={box}>
-        <svg width={size.w} height={size.h} aria-hidden="true">
+        <svg width={size.w} height={size.h} role="img" aria-label={spoken}>
           {[0.25, 0.5, 0.75].map((f) => (
             <line key={f} x1="0" x2={size.w} y1={size.h * f} y2={size.h * f} className="wd-grid" />
           ))}
@@ -352,7 +483,7 @@ function StatusWidget({ widget }: { widget: Widget }) {
   }
   return (
     <>
-      <Head title={widget.label ?? source?.name ?? "Status"} about={source?.technical}>
+      <Head title={widgetTitle(widget)} about={source?.technical}>
         {state && <Age state={state} />}
       </Head>
       <div className={`wd-status ${tone}`}>{text}</div>
@@ -367,7 +498,7 @@ function NotesWidget({ widget, onText }: { widget: Widget; onText?: (text: strin
   useEffect(() => setDraft(widget.text ?? ""), [widget.text]);
   return (
     <>
-      <Head title={widget.label ?? "Notes"}>
+      <Head title={widgetTitle(widget)}>
         <span
           className="wd-tag"
           title={widget.shared ? "Goes with the Space when you export it" : "Left out when you export this Space, unless you say otherwise"}
@@ -378,6 +509,7 @@ function NotesWidget({ widget, onText }: { widget: Widget; onText?: (text: strin
       {onText ? (
         <textarea
           className="wd-notes"
+          aria-label={widgetTitle(widget)}
           value={draft}
           maxLength={20000}
           placeholder="What are you checking? What'd you find?"
@@ -400,7 +532,7 @@ function CodesWidget({ widget }: { widget: Widget }) {
   const state: SourceState = !link.connected ? { kind: "disconnected" } : link.vehicleQuiet ? { kind: "needs-vehicle" } : { kind: "live" };
   return (
     <>
-      <Head title={widget.label ?? "Trouble codes"}>
+      <Head title={widgetTitle(widget)}>
         {/* Reading codes only. A Space never clears them. */}
         <button className="wd-window" disabled={state.kind !== "live" || s.scanning} onClick={scan}>
           {s.scanning ? "Scanning…" : s.scanned ? "Scan again" : "Scan"}
@@ -419,7 +551,7 @@ function CodesWidget({ widget }: { widget: Widget }) {
           <span>Nothing came up on the last scan.</span>
         </div>
       ) : (
-        <div className="wd-codes">
+        <div className="wd-codes fades" ref={scrollFade}>
           {s.codes.map((code) => (
             <div key={code.name + code.status} className="wd-code">
               <b>{code.name}</b>
@@ -433,10 +565,75 @@ function CodesWidget({ widget }: { widget: Widget }) {
   );
 }
 
+// ------------------------------------------------------------- Readiness
+
+function ReadinessWidget({ widget }: { widget: Widget }) {
+  const { tests, loading } = useStore(readiness, (s) => s);
+  const link = useStore(connection, (c) => c);
+  const state: SourceState = !link.connected ? { kind: "disconnected" } : link.vehicleQuiet ? { kind: "needs-vehicle" } : { kind: "live" };
+  // Only what this car has. The Readiness screen lists the rest.
+  const has = inOrder(tests).filter((test) => test.available);
+  const ready = has.filter((test) => test.complete).length;
+  return (
+    <>
+      <Head title={widgetTitle(widget)}>
+        <button className="wd-window" disabled={state.kind !== "live" || loading} onClick={readTests}>
+          {loading ? "Refreshing…" : "Refresh"}
+        </button>
+      </Head>
+      {state.kind !== "live" ? (
+        <Why state={state} />
+      ) : has.length === 0 ? (
+        <div className="wd-why">
+          <b>{tests.length ? "No monitors reported" : "Not read yet"}</b>
+          <span>{tests.length ? "The car didn't list any emissions self-tests." : "Hit Refresh to see which self-tests have finished."}</span>
+        </div>
+      ) : (
+        <>
+          <div className="wd-sum">
+            {ready} of {has.length} ready
+          </div>
+          <div className="wd-rows fades" ref={scrollFade}>
+            {has.map((test) => (
+              <div key={test.name} className="wd-row">
+                <span>{test.name}</span>
+                <em className={statusOf(test)}>{STATUS_TEXT[statusOf(test)]}</em>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+// --------------------------------------------------------------- Vehicle
+
+/** Which car this is. It comes from the connection, so a shared Space shows
+ *  the other person's car, never the one it was made on. */
+function VehicleWidget({ widget }: { widget: Widget }) {
+  const details = useStore(vehicle, (s) => s.details);
+  const connected = useStore(connection, (s) => s.connected);
+  const partial = useStore(settings, (s) => s.values.showPartialVin);
+  return (
+    <>
+      <Head title={widgetTitle(widget)} />
+      {!connected ? (
+        <Why state={{ kind: "disconnected" }} />
+      ) : (
+        <div className="wd-car">
+          <b>{details ? carName(details) : "Not read yet"}</b>
+          {widget.vin !== false && details?.vin && <span>{vinText(details.vin, partial)}</span>}
+        </div>
+      )}
+    </>
+  );
+}
+
 function Empty({ widget }: { widget: Widget }) {
   return (
     <>
-      <Head title={widget.label ?? "Widget"} />
+      <Head title={widgetTitle(widget)} />
       <div className="wd-why">
         <b>{widget.bindings.length ? "Unsupported reading" : "No reading chosen"}</b>
         <span>Edit the Space to pick one.</span>
@@ -459,6 +656,14 @@ export function WidgetBody({
       return <ValueWidget widget={widget} />;
     case "gauge":
       return <GaugeWidget widget={widget} />;
+    case "bar":
+      return <BarWidget widget={widget} />;
+    case "list":
+      return <ListWidget widget={widget} />;
+    case "readiness":
+      return <ReadinessWidget widget={widget} />;
+    case "vehicle":
+      return <VehicleWidget widget={widget} />;
     case "graph":
       return <GraphWidget widget={widget} onWindow={onWindow} />;
     case "status":
@@ -485,8 +690,8 @@ export function WidgetBody({
 export function demandOf(widgets: Widget[]) {
   const ids = new Set<string>();
   for (const widget of widgets) {
-    if (widget.kind === "graph") widget.bindings.forEach((id) => ids.add(id));
-    else if (widget.kind === "value" || widget.kind === "gauge") {
+    if (widget.kind === "graph" || widget.kind === "list") widget.bindings.forEach((id) => ids.add(id));
+    else if (widget.kind === "value" || widget.kind === "gauge" || widget.kind === "bar") {
       const pick = resolve(widget.bindings);
       if (pick) ids.add(pick.id);
     } else if (widget.bindings[0] === "vehicle.engine_running") ids.add("obd.01.0C");

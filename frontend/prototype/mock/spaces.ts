@@ -161,7 +161,7 @@ export function createMockSpaces(count: number) {
       a.download = doc.meta.name.replace(/[^a-z0-9 _-]/gi, "_") + ".obdspace";
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-      return true;
+      return a.download;
     },
     spaces_import: async () => {
       const file = await new Promise<File | undefined>(resolve => {
@@ -194,6 +194,7 @@ export function createMockSpaces(count: number) {
       const made = commands.spaces_create({ doc }) as SpaceDocument;
       return commands.spaces_load({ id: made.id });
     },
+    spaces_editing: () => undefined,
     spaces_export_review: ({ id }) => {
       const notes = Object.entries(find(id).doc.widgets).filter(([, w]) => w.kind === "notes" && String(w.config?.text ?? "").trim());
       return {

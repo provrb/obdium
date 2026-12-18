@@ -20,9 +20,13 @@ export const SIZES: Record<WidgetKind, { min: Size; default: Size }> = {
   value: { min: { w: 2, h: 2 }, default: { w: 3, h: 2 } },
   gauge: { min: { w: 3, h: 3 }, default: { w: 3, h: 4 } },
   graph: { min: { w: 4, h: 3 }, default: { w: 6, h: 5 } },
+  bar: { min: { w: 3, h: 2 }, default: { w: 4, h: 2 } },
+  list: { min: { w: 3, h: 3 }, default: { w: 4, h: 5 } },
   status: { min: { w: 2, h: 2 }, default: { w: 3, h: 2 } },
   notes: { min: { w: 3, h: 2 }, default: { w: 6, h: 2 } },
   codes: { min: { w: 4, h: 3 }, default: { w: 6, h: 5 } },
+  readiness: { min: { w: 4, h: 3 }, default: { w: 5, h: 6 } },
+  vehicle: { min: { w: 3, h: 2 }, default: { w: 4, h: 3 } },
   // Made by a newer OBDium: any size it was saved at is kept.
   unknown: { min: { w: 1, h: 1 }, default: { w: 3, h: 2 } },
 };
@@ -171,4 +175,31 @@ export function besides(items: Rect[], rect: Rect): { x: number; y: number } {
   return firstFree(items, size, rect.y);
 }
 
-export const rows = (items: Widget[]) => items.reduce((most, item) => Math.max(most, item.y + item.h), 0);
+/** Columns when the Space is too narrow for twelve. */
+export const NARROW_COLUMNS = 2;
+/** Canvas width, in pixels, under which it shows the narrow layout. */
+export const NARROW = 600;
+
+/** The same widgets in two columns, in reading order. Anything up to a third
+ *  of the grid wide takes one, the rest take both. Only for showing: the
+ *  saved layout stays as it is. */
+export function reflow<T extends Rect>(items: T[]): T[] {
+  const order = [...items].sort((a, b) => a.y - b.y || a.x - b.x);
+  const placed = new Map<T, T>();
+  let y = 0;
+  for (let i = 0; i < order.length; i++) {
+    const item = order[i];
+    const next = order[i + 1];
+    const pair = item.w <= COLUMNS / 3 && next && next.w <= COLUMNS / 3;
+    const h = pair ? Math.max(item.h, next.h) : item.h;
+    placed.set(item, { ...item, x: 0, y, w: pair ? 1 : NARROW_COLUMNS, h });
+    if (pair) {
+      placed.set(next, { ...next, x: 1, y, w: 1, h });
+      i++;
+    }
+    y += h;
+  }
+  return items.map((item) => placed.get(item)!);
+}
+
+export const rows = (items: Rect[]) => items.reduce((most, item) => Math.max(most, item.y + item.h), 0);

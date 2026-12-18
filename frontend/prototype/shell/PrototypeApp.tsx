@@ -12,18 +12,22 @@ import { Dashboard } from "../../src/screens/Dashboard";
 import { Dtcs } from "../../src/screens/Dtcs";
 import { Graphs } from "../../src/screens/Graphs";
 import { Pids } from "../../src/screens/Pids";
+import { MakerReadings } from "../../src/screens/MakerReadings";
+import { MonitorTests } from "../../src/screens/MonitorTests";
 import { Readiness } from "../../src/screens/Readiness";
 import { Settings } from "../../src/screens/Settings";
 import { Terminal } from "../../src/screens/Terminal";
 import { Vin } from "../../src/screens/Vin";
 import { connection } from "../../src/state/connection";
 import { SEARCH_PLACEHOLDERS, ui } from "../../src/state/ui";
-import { Welcome } from "./Welcome";
+import "./agentSpaces";
 import { About } from "./About";
+import "../space/makerSources";
 import { library } from "./library";
 import { NavSidebar } from "./NavSidebar";
 import { LibraryPage, SpacePage } from "./Pages";
 import { Palette } from "./Palette";
+import { TitleBar } from "./TitleBar";
 
 /** The old header's search box, top right, on screens that can be searched. */
 function SearchSlot() {
@@ -48,16 +52,19 @@ export function PrototypeApp() {
         <label>DEMO MODE ACTIVE | READING FAKE DATA</label>
       </div>
 
+      <TitleBar />
+
       <NavSidebar />
 
       <div className="main nv-main">
-        <Welcome />
         <SearchSlot />
         <Connect />
         <Dashboard />
         <Dtcs />
         <Pids />
         <Readiness />
+        <MonitorTests />
+        <MakerReadings />
         <Graphs />
         <Vin />
         <Agent />

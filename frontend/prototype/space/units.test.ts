@@ -1,0 +1,37 @@
+import { describe, expect, it } from "vitest";
+import { shownRange, toShown, toStandard, written } from "./units";
+
+const speed = { unit: "km/h", range: [0, 240] as [number, number] };
+const coolant = { unit: "°C", range: [-40, 130] as [number, number] };
+
+describe("scale ranges", () => {
+  it("follow the unit shown", () => {
+    expect(shownRange(speed, "km/h")).toEqual([0, 240]);
+    expect(shownRange(speed, "mph")).toEqual([0, 150]);
+    expect(shownRange(coolant, "°F")).toEqual([-40, 270]);
+  });
+
+  it("use what the person set, in any unit", () => {
+    const own = { min: toStandard(0, "km/h", "mph"), max: toStandard(85, "km/h", "mph") };
+    expect(shownRange(speed, "mph", own)).toEqual([0, 85]);
+    expect(shownRange(speed, "km/h", own)).toEqual([0, 137]);
+  });
+
+  it("ignore a range that makes no sense", () => {
+    expect(shownRange(speed, "km/h", { min: 100, max: 100 })).toEqual([0, 240]);
+    expect(shownRange(speed, "km/h", { min: 100 })).toEqual([0, 240]);
+  });
+
+  it("follow units the way the backend sends them", () => {
+    expect(written("MPH")).toBe("mph");
+    expect(written("KPA")).toBe("kPa");
+    expect(written("Grad")).toBe("Grad");
+    expect(shownRange(speed, written("MPH"))).toEqual([0, 150]);
+    expect(shownRange({ unit: "kPa", range: [0, 765] }, written("PSI"))).toEqual([0, 120]);
+  });
+
+  it("leave units they don't know alone", () => {
+    expect(toShown(5, "V", "V")).toBe(5);
+    expect(toStandard(212, "°C", "°F")).toBeCloseTo(100);
+  });
+});

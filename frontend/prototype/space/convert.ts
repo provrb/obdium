@@ -13,19 +13,26 @@ import type { Widget } from "./document";
 export const FORMAT = "obdium.space";
 export const FORMAT_VERSION = 1;
 
-const KNOWN: WidgetKind[] = ["value", "graph", "gauge", "status", "notes", "codes"];
+const KNOWN: WidgetKind[] = ["value", "graph", "gauge", "bar", "list", "status", "codes", "readiness", "vehicle", "notes"];
 const kindOf = (kind: string): WidgetKind => (KNOWN.includes(kind as WidgetKind) ? (kind as WidgetKind) : "unknown");
 
 /** The binding slot each kind reads, as in the Rust widget catalog. */
 const SLOT: Partial<Record<WidgetKind, string>> = {
   value: "value",
   gauge: "value",
+  bar: "value",
+  list: "readings",
   status: "value",
   graph: "series",
   codes: "codes",
+  readiness: "monitors",
 };
 
 const text = (value: unknown) => (typeof value === "string" ? value : undefined);
+const number = (value: unknown) => (typeof value === "number" ? value : undefined);
+
+const DECIMALS: WidgetKind[] = ["value", "gauge", "bar"];
+const RANGED: WidgetKind[] = ["gauge", "bar"];
 
 export function toWidgets(doc: SpaceDocument): Widget[] {
   return doc.layout.items.flatMap((item) => {
@@ -49,6 +56,13 @@ export function toWidgets(doc: SpaceDocument): Widget[] {
       widget.text = text(config.text) ?? "";
       widget.shared = config.shared === true;
     }
+    if (DECIMALS.includes(kind)) widget.precision = number(config.precision);
+    if (RANGED.includes(kind)) {
+      widget.min = number(config.min);
+      widget.max = number(config.max);
+    }
+    if (kind === "value") widget.extremes = config.extremes !== false;
+    if (kind === "vehicle") widget.vin = config.vin !== false;
     if (kind === "graph") widget.window = typeof config.window === "number" ? config.window : 60;
     return [widget];
   });
@@ -68,6 +82,13 @@ function toEntry(widget: Widget): WidgetDoc {
     set("text", widget.text ?? "");
     set("shared", widget.shared ? true : undefined);
   }
+  if (DECIMALS.includes(widget.kind)) set("precision", widget.precision);
+  if (RANGED.includes(widget.kind)) {
+    set("min", widget.min);
+    set("max", widget.max);
+  }
+  if (widget.kind === "value") set("extremes", widget.extremes === false ? false : undefined);
+  if (widget.kind === "vehicle") set("vin", widget.vin === false ? false : undefined);
   if (widget.kind === "graph") set("window", widget.window === 60 ? undefined : widget.window);
 
   const slot = SLOT[widget.kind];

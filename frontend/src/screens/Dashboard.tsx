@@ -1,7 +1,9 @@
 import { AddReading } from "../../prototype/space/AddReading";
-import { memo, useEffect } from "react";
+import { memo, useEffect, useState, type CSSProperties } from "react";
 import { scrollFade } from "../lib/scrollFade";
+import { NotConnected } from "../components/NotConnected";
 import { useStore } from "../lib/store";
+import { connection } from "../state/connection";
 import { clearCards, dashboard, toggleDimmed, togglePaused, type Card } from "../state/readings";
 import { reportMatches, useSearchQuery } from "../state/ui";
 import { Screen } from "./Screen";
@@ -11,9 +13,14 @@ const quietButton = { backgroundColor: "#1f1f1f", width: 105, marginTop: -5 };
 export function Dashboard() {
   const cards = useStore(dashboard, (s) => s.cards);
   const paused = useStore(dashboard, (s) => s.paused);
+  const connected = useStore(connection, (s) => s.connected);
   const query = useSearchQuery("dashboard");
 
-  const matches = cards.filter((card) => card.name.toUpperCase().includes(query)).length;
+  const [showEmpty, setShowEmpty] = useState(false);
+  const reported = cards.filter((card) => card.reported);
+  const empty = cards.filter((card) => !card.reported);
+  const isMatch = (card: Card) => card.name.toUpperCase().includes(query);
+  const matches = cards.filter(isMatch).length;
   useEffect(() => reportMatches("dashboard", matches), [matches, query]);
 
   return (
@@ -31,18 +38,38 @@ export function Dashboard() {
         </div>
       </div>
 
+      {!connected && cards.length === 0 && <NotConnected>Connect to your car to see its live readings.</NotConnected>}
       <div className="grid fades" id="dashboard-cards" ref={scrollFade} style={{ display: "grid" }}>
-        {cards.map((card) => (
-          <ReadingCard key={card.name} card={card} hidden={!card.name.toUpperCase().includes(query)} />
+        {reported.map((card) => (
+          <ReadingCard key={card.name} card={card} hidden={!isMatch(card)} />
         ))}
+        {/* Most cars report only some of these. A search looks through them too. */}
+        {empty.length > 0 && query === "" && (
+          <div className="no-data-row">
+            <button type="button" className="agent-small-btn" aria-expanded={showEmpty} onClick={() => setShowEmpty(!showEmpty)}>
+              {`${showEmpty ? "Hide" : "Show"} ${empty.length} ${empty.length === 1 ? "reading" : "readings"} with no data`}
+            </button>
+          </div>
+        )}
+        {(showEmpty || query !== "") && empty.map((card) => <ReadingCard key={card.name} card={card} hidden={!isMatch(card)} />)}
       </div>
     </Screen>
   );
 }
 
+/** About how wide "66700 KPA" is, in ems of the number's own size (digits are
+ *  Montserrat bold, the unit is 0.42 as big). Lets the line shrink to fit its
+ *  card instead of wrapping the unit and making the whole row taller. */
+function lineEms(value: string, unit: string) {
+  let ems = 0;
+  for (const char of value) ems += /[.,-]/.test(char) ? 0.4 : 0.68;
+  return ems + (unit ? 0.3 + unit.length * 0.34 : 0);
+}
+
 const ReadingCard = memo(function ReadingCard({ card, hidden }: { card: Card; hidden: boolean }) {
   // A scalar with no data (see the backend) is shown as N/A, without a unit.
   const noData = card.unit.toLowerCase() === "no data";
+  const value = noData ? "N/A" : (card.text ?? String(card.value));
   return (
     <div
       className={card.dimmed ? "card dimmed" : "card"}
@@ -51,8 +78,8 @@ const ReadingCard = memo(function ReadingCard({ card, hidden }: { card: Card; hi
     >
       <h3>{card.name}</h3>
       <AddReading name={card.name}/>
-      <div className="value">
-        {noData ? "N/A" : String(card.value)}{" "}
+      <div className="value" style={{ "--ems": lineEms(value, noData ? "" : card.unit) } as CSSProperties}>
+        {value}{" "}
         <span className="unit">{noData ? "" : card.unit}</span>
       </div>
     </div>

@@ -18,6 +18,7 @@ interface McpStatus {
   url?: string;
   port?: number;
   allowWrites: boolean;
+  allowSpaces: boolean;
   clients?: McpClient[];
   error?: string | null;
 }
@@ -39,6 +40,7 @@ export const agent = createStore({
   running: false,
   runningUrl: null as string | null,
   allowWrites: false,
+  allowSpaces: false,
   clients: [] as McpClient[],
   statusLine: "SERVER STOPPED",
   /** START SERVER is disabled while starting. */
@@ -61,7 +63,7 @@ export const serverUrl = () => agent.get().runningUrl ?? DEFAULT_URL;
 // The backend chooses the port, so starting needs nothing from the user.
 export function startServer() {
   agent.set({ starting: true, statusLine: "STARTING SERVER..." });
-  emit("mcp-start", { allowWrites: agent.get().allowWrites });
+  emit("mcp-start", { allowWrites: agent.get().allowWrites, allowSpaces: agent.get().allowSpaces });
 }
 
 export function stopServer() {
@@ -72,6 +74,11 @@ export function stopServer() {
 export function setAllowWrites(allowWrites: boolean) {
   agent.set({ allowWrites });
   emit("mcp-set-allow-writes", allowWrites);
+}
+
+export function setAllowSpaces(allowSpaces: boolean) {
+  agent.set({ allowSpaces });
+  emit("mcp-set-allow-spaces", allowSpaces);
 }
 
 // Flipping the switch does the whole job: the backend writes OBDium into (or
@@ -116,6 +123,7 @@ listen<McpStatus>("mcp-status", (status) => {
     running: status.running,
     runningUrl: status.running ? (status.url ?? null) : null,
     allowWrites: status.allowWrites,
+    allowSpaces: status.allowSpaces,
     starting: false,
     stopping: false,
     pendingClient,

@@ -108,10 +108,12 @@ pub struct LayoutItem {
 
 impl LayoutItem {
     pub fn overlaps(&self, other: &LayoutItem) -> bool {
-        self.x < other.x + other.w
-            && other.x < self.x + self.w
-            && self.y < other.y + other.h
-            && other.y < self.y + self.h
+        // Wider than the fields: a file can say anything, and must not wrap.
+        let end = |start: u32, length: u32| u64::from(start) + u64::from(length);
+        u64::from(self.x) < end(other.x, other.w)
+            && u64::from(other.x) < end(self.x, self.w)
+            && u64::from(self.y) < end(other.y, other.h)
+            && u64::from(other.y) < end(self.y, self.h)
     }
 }
 

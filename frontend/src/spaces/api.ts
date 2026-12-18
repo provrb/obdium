@@ -28,8 +28,12 @@ export const markOpened = (id: string) => invoke<void>("spaces_mark_opened", { i
 /** What an export would contain, to show before asking where to save. */
 export const exportReview = (id: string) => invoke<ExportReview>("spaces_export_review", { id });
 
-/** Asks where to save and writes the file. False if cancelled. */
-export const exportSpace = (id: string, includePrivateNotes: boolean) => invoke<boolean>("spaces_export", { id, includePrivateNotes });
+/** Asks where to save and writes the file. Resolves to its path, or null if
+ *  cancelled. */
+export const exportSpace = (id: string, includePrivateNotes: boolean) => invoke<string | null>("spaces_export", { id, includePrivateNotes });
+
+/** Says which Space is being edited, so an agent leaves it alone. */
+export const editing = (id: string | null) => invoke<void>("spaces_editing", { id });
 
 /** Asks for a file and adds it as a new Space. Null if cancelled. */
 export const importSpace = () => invoke<LoadedSpace | null>("spaces_import");

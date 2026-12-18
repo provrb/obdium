@@ -8,6 +8,9 @@
 //! adapter.voltage  the adapter's supply voltage (ATRV)
 //! vehicle.engine_running   derived from engine speed
 //! dtc.stored       trouble codes, refreshed on demand (read only)
+//! mfr.7E0-7E8.221940.0-8   a maker reading: who is asked and who answers
+//!                  (and a second address, for makers that use one), the
+//!                  request, then the first bit and how many
 //! ```
 //!
 //! Parsing is strict: a document may only name readings from this grammar,
@@ -37,6 +40,55 @@ pub enum Namespace {
     Vehicle(VehicleSource),
     Dtc(DtcList),
     Readiness,
+    Maker(MakerSource),
+}
+
+/// Naming one doesn't send it: it only does something on a car whose list of
+/// known requests has it (`maker.rs`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MakerSource {
+    to: String,
+    from: String,
+    extended: Option<String>,
+    code: String,
+    first: u16,
+    length: u8,
+}
+
+/// Maker services that only read.
+const MAKER_SERVICES: [&str; 2] = ["21", "22"];
+
+impl MakerSource {
+    fn parse(path: &[&str]) -> Result<Self, SourceIdError> {
+        let hex = |text: &str, lengths: &[usize]| {
+            let fits = lengths.contains(&text.len()) && text.bytes().all(|b| b.is_ascii_hexdigit());
+            fits.then(|| text.to_ascii_uppercase()).ok_or(SourceIdError::Malformed)
+        };
+        let number = |text: &str| {
+            let fits = !text.is_empty() && text.len() <= 5 && text.bytes().all(|b| b.is_ascii_digit());
+            fits.then(|| text.parse::<u16>().ok()).flatten().ok_or(SourceIdError::Malformed)
+        };
+        let [addresses, code, bits] = path else { return Err(SourceIdError::Malformed) };
+        let (to, from, extended) = match addresses.split('-').collect::<Vec<_>>()[..] {
+            [to, from] => (to, from, None),
+            [to, from, extended] => (to, from, Some(hex(extended, &[2])?)),
+            _ => return Err(SourceIdError::Malformed),
+        };
+        let (to, from) = (hex(to, &[3, 8])?, hex(from, &[3, 8])?);
+        let code = hex(code, &[4, 6])?;
+        if to.len() != from.len() {
+            return Err(SourceIdError::Malformed);
+        }
+        if !MAKER_SERVICES.contains(&&code[..2]) {
+            return Err(SourceIdError::ServiceNotAllowed);
+        }
+        let (first, length) = bits.split_once('-').ok_or(SourceIdError::Malformed)?;
+        let length = number(length)?;
+        if !(1..=32).contains(&length) {
+            return Err(SourceIdError::Malformed);
+        }
+        Ok(Self { to, from, extended, code, first: number(first)?, length: length as u8 })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,8 +121,8 @@ pub struct SourceId {
 pub enum SourceIdError {
     /// Not of the form `namespace.path[@ecu]`, or an unknown namespace/path.
     Malformed,
-    /// A real namespace that a Space can't use yet: `mfr.*` (manufacturer
-    /// definitions) and `calc.*` (user expressions) arrive in later phases.
+    /// A real namespace that a Space can't use yet: `calc.*` (user
+    /// expressions) arrives in a later phase.
     NotYetSupported,
     /// A service that isn't a read of live or stored data.
     ServiceNotAllowed,
@@ -131,7 +183,8 @@ impl SourceId {
             ("dtc", ["pending"]) => Namespace::Dtc(DtcList::Pending),
             ("dtc", ["permanent"]) => Namespace::Dtc(DtcList::Permanent),
             ("readiness", ["monitors"]) => Namespace::Readiness,
-            ("mfr" | "calc", rest) if !rest.is_empty() => {
+            ("mfr", path) => Namespace::Maker(MakerSource::parse(path)?),
+            ("calc", rest) if !rest.is_empty() => {
                 return Err(SourceIdError::NotYetSupported)
             }
             _ => return Err(SourceIdError::Malformed),
@@ -145,9 +198,9 @@ impl SourceId {
 
     pub fn kind(&self) -> SourceKind {
         match self.namespace {
-            Namespace::Obd { .. } | Namespace::Adapter(AdapterSource::Voltage) => {
-                SourceKind::Number
-            }
+            Namespace::Obd { .. }
+            | Namespace::Maker(_)
+            | Namespace::Adapter(AdapterSource::Voltage) => SourceKind::Number,
             Namespace::Adapter(AdapterSource::Connection) | Namespace::Vehicle(_) => {
                 SourceKind::Status
             }
@@ -171,6 +224,13 @@ impl fmt::Display for SourceId {
             Namespace::Dtc(DtcList::Pending) => f.write_str("dtc.pending")?,
             Namespace::Dtc(DtcList::Permanent) => f.write_str("dtc.permanent")?,
             Namespace::Readiness => f.write_str("readiness.monitors")?,
+            Namespace::Maker(maker) => {
+                write!(f, "mfr.{}-{}", maker.to, maker.from)?;
+                if let Some(extended) = &maker.extended {
+                    write!(f, "-{extended}")?;
+                }
+                write!(f, ".{}.{}-{}", maker.code, maker.first, maker.length)?
+            }
         }
         if let Some(ecu) = self.ecu {
             if ecu > 0xFFF {
@@ -203,6 +263,10 @@ mod tests {
             "dtc.pending",
             "dtc.permanent",
             "readiness.monitors",
+            "mfr.7E0-7E8.221940.0-8",
+            "mfr.6F1-612-12.22D112.16-16",
+            "mfr.18DADBF1-18DAF1DB.2291C9.0-32",
+            "mfr.7B0-7B8.2141.8-1",
         ] {
             assert_eq!(SourceId::parse(id).unwrap().to_string(), id, "{id}");
         }
@@ -240,6 +304,18 @@ mod tests {
             "obd.01.0C@7E8@7E9",
             "terminal.send",
             "dtc.clear",
+            // Maker services that write, control or unlock are not readings.
+            "mfr.7E0-7E8.2E1940.0-8",
+            "mfr.7E0-7E8.2F1940.0-8",
+            "mfr.7E0-7E8.2701.0-8",
+            "mfr.7E0-7E8.1003.0-8",
+            "mfr.7E0-7E8.22194001.0-8",
+            "mfr.7E0-7E8.221940.0-33",
+            "mfr.7E0-7E8.221940.0-0",
+            "mfr.7E0-18DAF1DB.221940.0-8",
+            "mfr.7E0.221940.0-8",
+            "mfr.7E0-7E8.221940",
+            "mfr.7E0-7E8.221940.0-+8",
             "obd.01.0Ç",
         ] {
             assert!(SourceId::parse(bad).is_err(), "{bad:?} should be refused");
@@ -250,7 +326,7 @@ mod tests {
         );
         assert_eq!(
             SourceId::parse("mfr.vw.oil_temp"),
-            Err(SourceIdError::NotYetSupported)
+            Err(SourceIdError::Malformed)
         );
         assert_eq!(
             SourceId::parse("calc.difference"),

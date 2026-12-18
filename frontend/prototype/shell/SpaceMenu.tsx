@@ -2,15 +2,13 @@
 // rename, delete. It appears on hover or focus, as in ChatGPT's and
 // Claude's chat lists.
 
-import { ExportSpace } from "./Transfer";
 import { MoreHorizontal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { addNotification } from "../../src/state/notifications";
-import { deleteSpace, togglePin, type SpaceEntry } from "./library";
-import { nav, openPage } from "./nav";
+import { notify } from "../../src/state/notifications";
+import { deleteSpace, restoreSpace, togglePin, type SpaceEntry } from "./library";
+import { nav, openPage, openSpace } from "./nav";
 
 export function SpaceMenu({ space, onRename }: { space: SpaceEntry; onRename: () => void }) {
-  const [exporting, setExporting] = useState(false);
   const [open, setOpen] = useState(false);
   // Opens upward when there's no room below (rows near the window's bottom).
   const [up, setUp] = useState(false);
@@ -22,7 +20,17 @@ export function SpaceMenu({ space, onRename }: { space: SpaceEntry; onRename: ()
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      const items = [...(root.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
+      const at = items.indexOf(document.activeElement as HTMLElement);
+      const move: Record<string, number> = { ArrowDown: (at + 1) % items.length, ArrowUp: at <= 0 ? items.length - 1 : at - 1, Home: 0, End: items.length - 1 };
+      if (event.key === "Tab") setOpen(false);
+      else if (event.key === "Escape") {
+        setOpen(false);
+        root.current?.querySelector<HTMLElement>(".sp-menu-button")?.focus();
+      } else if (event.key in move) {
+        event.preventDefault();
+        items[move[event.key]]?.focus();
+      }
     };
     document.addEventListener("pointerdown", onDown);
     document.addEventListener("keydown", onKey);
@@ -40,12 +48,17 @@ export function SpaceMenu({ space, onRename }: { space: SpaceEntry; onRename: ()
   const remove = async () => {
     const active = nav.get().openSpace === space.id;
     if (active && (nav.get().dirty || nav.get().saving)) {
-      addNotification("Unsaved layout", "Save or cancel your edits before deleting this Space.");
+      notify({ key: "unsaved", kind: "problem", text: "Save or cancel your layout first.", why: `Then you can delete ${space.name}.` });
       return;
     }
     if (await deleteSpace(space.id)) {
       if (nav.get().openSpace === space.id) openPage("library");
-      addNotification("Space deleted", space.name + " was moved to trash for 30 days.");
+      notify({
+        key: `deleted-${space.id}`,
+        kind: "done",
+        text: `${space.name} was moved to the trash.`,
+        action: { label: "Undo", run: () => void restoreSpace(space).then((back) => back && active && openSpace(space.id)) },
+      });
     }
   };
 
@@ -59,13 +72,14 @@ export function SpaceMenu({ space, onRename }: { space: SpaceEntry; onRename: ()
         onClick={(event) => {
           event.stopPropagation();
           const below = window.innerHeight - event.currentTarget.getBoundingClientRect().bottom;
-          setUp(below < 162);
+          setUp(below < 132);
           setOpen(!open);
+          // Opened from the keyboard: start on the first choice.
+          if (!open && event.detail === 0) requestAnimationFrame(() => root.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus());
         }}
       >
         <MoreHorizontal size={15} />
       </button>
-      {exporting && <ExportSpace space={space} close={() => setExporting(false)} />}
       {open && (
         <div className={"sp-menu-list" + (up ? " up" : "")} role="menu">
           <button role="menuitem" onClick={run(() => togglePin(space.id))}>
@@ -74,7 +88,6 @@ export function SpaceMenu({ space, onRename }: { space: SpaceEntry; onRename: ()
           <button role="menuitem" onClick={run(onRename)}>
             Rename
           </button>
-          <button role="menuitem" onClick={run(() => setExporting(true))}>Export…</button>
           <button role="menuitem" className="danger" onClick={run(remove)}>
             Delete
           </button>

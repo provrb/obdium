@@ -47,24 +47,10 @@
 }
 
 /* Beside a field or another control, they line up instead. */
+.vin-row .btn,
 .terminal-toolbar .btn,
 .set-key .btn {
   margin-top: 0;
-}
-
-.btn-hold-fill {
-  position: absolute;
-  top: 0;
-  left: 0;
-  height: 100%;
-  background-color: #363636;
-  width: 0%;
-  transition: width 0s;
-}
-
-.btn-hold-fill span {
-  position: relative;
-  z-index: 1;
 }
 
 /* Custom dropdown */
@@ -150,6 +136,11 @@
   cursor: pointer;
   color: var(--faint);
   border-radius: 0 0 5px 5px;
+}
+
+.dropdown-menu li:focus-visible {
+  outline: 2px solid var(--blue, #5aa2e6);
+  outline-offset: -2px;
 }
 
 .dropdown-menu li:hover {
@@ -245,6 +236,7 @@ input:disabled + .slider::before {
 /* Serial port list: every port carries a tag saying how its check went */
 
 .dropdown-menu li.port-elm,
+.dropdown-menu li.port-nearby,
 .dropdown-menu li.port-no-reply,
 .dropdown-menu li.port-checking {
   display: flex;
@@ -253,6 +245,7 @@ input:disabled + .slider::before {
 }
 
 .dropdown-menu li.port-elm::after,
+.dropdown-menu li.port-nearby::after,
 .dropdown-menu li.port-no-reply::after,
 .dropdown-menu li.port-checking::after {
   margin-right: 6px;
@@ -265,17 +258,22 @@ input:disabled + .slider::before {
 }
 
 .dropdown-menu li.port-elm::after {
-  content: "ELM327";
+  content: "Adapter found";
   color: var(--good);
 }
 
+.dropdown-menu li.port-nearby::after {
+  content: "Nearby";
+  color: var(--fainter);
+}
+
 .dropdown-menu li.port-no-reply::after {
-  content: "NO REPLY";
+  content: "No reply";
   color: var(--fainter);
 }
 
 .dropdown-menu li.port-checking::after {
-  content: "CHECKING...";
+  content: "Checking";
   color: var(--fainter);
 }
 
@@ -341,7 +339,7 @@ input:disabled + .slider::before {
 }
 
 .dropdown-menu li.port-other.typing::after {
-  content: "PRESS ENTER";
+  content: "Press Enter";
   flex: 0 0 auto;
   margin-right: 6px;
   font-size: 11px;

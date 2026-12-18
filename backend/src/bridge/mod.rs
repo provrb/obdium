@@ -1,5 +1,6 @@
 pub mod ai;
 pub mod events;
+pub mod maker;
 pub mod mcp;
 pub mod mcp_clients;
 pub mod spaces;
@@ -58,12 +59,6 @@ pub(crate) struct CustomPid {
     pub unit: String,
     pub command: String,
     pub equation: String,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug)]
-pub(crate) struct FrontendNotification {
-    pub title: &'static str,
-    pub description: &'static str,
 }
 
 /// All relevant information about a
@@ -168,5 +163,7 @@ struct Dtc {
     /// specific, subsystem)
     #[serde(skip_deserializing)]
     offline: Option<obdium::explain::OfflineExplanation>,
+    /// Built-in causes and symptoms, for standard codes
+    guide: Option<obdium::explain::CodeGuide>,
     location: String,
 }

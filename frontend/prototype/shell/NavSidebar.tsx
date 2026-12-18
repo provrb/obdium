@@ -1,4 +1,4 @@
-// The proposed sidebar: the app's name, the vehicle's identity, then search,
+// The sidebar: the vehicle's identity, then search,
 // Connection, Spaces and the app's pages in sections. No footer. Collapses to
 // a 52 px rail (Ctrl B).
 
@@ -8,6 +8,8 @@ import {
   Car,
   ChevronDown,
   ClipboardCheck,
+  FlaskConical,
+  Factory,
   Gauge,
   LayoutGrid,
   PanelLeftClose,
@@ -25,13 +27,13 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, 
 import { scrollFade } from "../../src/lib/scrollFade";
 import { useStore } from "../../src/lib/store";
 import { agent } from "../../src/state/agent";
-import { connection, vehicle, type VehicleDetails } from "../../src/state/connection";
+import { connection, portLabel, vehicle, type VehicleDetails } from "../../src/state/connection";
 import { dtcs } from "../../src/state/dtcs";
 import { settings } from "../../src/state/settings";
 import { ui, type ScreenId } from "../../src/state/ui";
-import { BUILD, NAME } from "./build";
 import { renameSpace } from "../space/document";
-import { library, recentSpaces, type SpaceEntry } from "./library";
+import { library, recentSpaces, spaceById, togglePin, type SpaceEntry } from "./library";
+import { pinnedInOrder, recentInOrder, useRowDrag } from "./reorder";
 import { RenameField, SpaceMenu } from "./SpaceMenu";
 import {
   MAX_WIDTH,
@@ -53,6 +55,8 @@ const ICONS: Partial<Record<ScreenId, LucideIcon>> = {
   graphs: Activity,
   "view-dtcs": TriangleAlert,
   "readiness-tests": ClipboardCheck,
+  "monitor-tests": FlaskConical,
+  "maker-readings": Factory,
   vin: Car,
   edit: Rows3,
   terminal: SquareTerminal,
@@ -80,7 +84,7 @@ function useLink(): { kind: LinkKind; text: string; detail: string } {
   const connected = useStore(connection, (s) => s.connected);
   const demo = useStore(connection, (s) => s.demo);
   const quiet = useStore(connection, (s) => s.vehicleQuiet);
-  const port = useStore(connection, (s) => s.serialPort);
+  const port = portLabel(useStore(connection, (s) => s.serialPort));
   if (!connected) return { kind: "none", text: "Not connected", detail: "No adapter connected" };
   if (demo) return { kind: "demo", text: "Demo mode", detail: "Demo mode: recorded example data, not a vehicle" };
   if (quiet) return { kind: "adapter", text: "Adapter only", detail: `Adapter connected on ${port}, vehicle not answering` };
@@ -90,8 +94,10 @@ function useLink(): { kind: LinkKind; text: string; detail: string } {
 const titleCase = (text: string) => text.toLowerCase().replace(/\b\p{L}/gu, (c) => c.toUpperCase());
 
 export function carName(details: VehicleDetails | null) {
-  if (!details || !details.make) return "Unknown vehicle";
-  return [details.year, titleCase(details.make), details.model].filter(Boolean).join(" ");
+  // The backend sends "??" for what it can't tell from the VIN.
+  const model = details?.model === "??" ? "" : details?.model;
+  if (!details || !details.make || details.make === "??") return "Unknown vehicle";
+  return [details.year, titleCase(details.make), model].filter(Boolean).join(" ");
 }
 
 /** Follows the "Show partial VIN" preference: the serial part is hidden. */
@@ -125,31 +131,18 @@ function VehicleIdentity({ collapsed }: { collapsed: boolean }) {
   }
 
   return (
-    <div className="nv-veh" title={link.detail}>
-      <span className="nv-veh-status">
-        <i className={`nv-globe ${link.kind}`} aria-hidden="true" />
-        {link.text}
-      </span>
+    <div className="nv-veh">
+      <div className="nv-veh-top">
+        <span className="nv-veh-status" title={link.detail}>
+          <i className={`nv-globe ${link.kind}`} aria-hidden="true" />
+          <span>{link.text}</span>
+        </span>
+        <button className="nv-icon nv-collapse" onClick={toggleCollapsed} title={`Collapse sidebar (${MOD} B)`} aria-label="Collapse sidebar">
+          <PanelLeftClose size={16} />
+        </button>
+      </div>
       <b className="nv-veh-name">{name}</b>
       <span className="nv-veh-vin">{vin}</span>
-    </div>
-  );
-}
-
-/** The app's name and which build this is, the way a terminal or an editor
- *  says it: small, plain, always there. */
-function Wordmark() {
-  return (
-    <div className="nv-brand">
-      <span className="nv-wordmark" title={`OBDium ${BUILD.version}`}>
-        {NAME}
-        <span>
-          v{BUILD.generation}-{BUILD.channel}
-        </span>
-      </span>
-      <button className="nv-icon nv-collapse" onClick={toggleCollapsed} title={`Collapse sidebar (${MOD} B)`} aria-label="Collapse sidebar">
-        <PanelLeftClose size={16} />
-      </button>
     </div>
   );
 }
@@ -191,7 +184,7 @@ function SpaceRow({ space }: { space: SpaceEntry }) {
   const [renaming, setRenaming] = useState(false);
   const active = onSpace && isOpen;
   return (
-    <div className={"nv-row nv-sub nv-space" + (active ? " on" : "")}>
+    <div className={"nv-row nv-sub nv-space" + (active ? " on" : "")} data-row={space.id}>
       {renaming ? (
         <RenameField
           name={space.name}
@@ -214,28 +207,59 @@ function SpacesTree() {
   const spaces = useStore(library, (s) => s.spaces);
   const showAll = useStore(nav, (s) => s.showAllPinned);
   const openId = useStore(nav, (s) => s.openSpace);
+  const order = useStore(nav, (s) => s.order);
 
-  const pinned = spaces.filter((space) => space.pinned);
-  const shownPinned = showAll ? pinned : pinned.slice(0, PINNED_SHOWN);
+  const pinned = pinnedInOrder(spaces, order);
+  const shownPinned = showAll ? pinned.slice() : pinned.slice(0, PINNED_SHOWN);
   // Keep existing slots stable while the user visits Spaces. Refresh the
   // ordering when the tree reopens, and fill vacancies after pin/delete.
-  const [slots, setSlots] = useState(() => recentSpaces(spaces, RECENT_SHOWN).map(s => s.id));
+  const [slots, setSlots] = useState(() => recentInOrder(recentSpaces(spaces, RECENT_SHOWN), order).map(s => s.id));
   const recent = spaces.filter(s => !s.pinned && slots.includes(s.id))
     .sort((a, b) => slots.indexOf(a.id) - slots.indexOf(b.id));
   if (recent.length < RECENT_SHOWN) {
     recent.push(...recentSpaces(spaces.filter(s => !slots.includes(s.id)), RECENT_SHOWN - recent.length));
   }
+  // The open Space is always listed. One that wasn't takes the last row of
+  // its group, so the list keeps its height and nothing under it moves.
+  const open = spaces.find((space) => space.id === openId);
+  if (open && !shownPinned.includes(open) && !recent.includes(open)) {
+    const group = open.pinned ? shownPinned : recent;
+    group[Math.max(0, group.length - 1)] = open;
+  }
+
   useEffect(() => {
     if (recent.length !== slots.length || recent.some((s, i) => slots[i] !== s.id)) setSlots(recent.map(s => s.id));
   }, [recent, slots]);
 
-  // The open Space is always visible, even when it is neither shown pinned
-  // nor among the recent ones.
-  const open = spaces.find((space) => space.id === openId);
-  const openHidden = open && !shownPinned.includes(open) && !recent.includes(open);
+  /** Takes the list as it was left, top to bottom, with "#recent" where the
+   *  Recent label is. A Space dropped in the other group is pinned or
+   *  unpinned. */
+  const drop = (rows: string[], id: string) => {
+    const label = rows.indexOf("#recent");
+    const ids = (part: string[]) => part.filter((row) => !row.startsWith("#"));
+    const top = ids(label < 0 ? rows : rows.slice(0, label));
+    const hidden = pinned.filter((space) => !shownPinned.includes(space) && space.id !== id).map((space) => space.id);
+    const bottom = label < 0 ? [] : ids(rows.slice(label + 1));
+    // One too many after unpinning: the last one goes, but not the Space
+    // just dropped or the open one.
+    while (bottom.length > RECENT_SHOWN) {
+      const extra = bottom.findLastIndex((row) => row !== id && row !== openId);
+      bottom.splice(extra, 1);
+    }
+    const placed = [...top, ...hidden, ...bottom];
+    const known = new Set(spaces.map((space) => space.id));
+    nav.set({
+      order: [...placed, ...order.filter((row) => !placed.includes(row) && known.has(row))],
+      // Dropped past the fold: show it rather than have it vanish.
+      showAllPinned: showAll || top.indexOf(id) >= PINNED_SHOWN,
+    });
+    setSlots(bottom);
+    if (spaceById(id) && spaceById(id)!.pinned !== top.includes(id)) togglePin(id);
+  };
+  const { tree, onPointerDown, onKeyDown } = useRowDrag(drop);
 
   return (
-    <div className="nv-tree">
+    <div className="nv-tree" ref={tree} onPointerDown={onPointerDown} onKeyDown={onKeyDown}>
       <button className="nv-row nv-sub nv-new" onClick={() => void createAndOpen()}>
         <Plus size={15} />
         <span className="nv-label">New Space</span>
@@ -245,15 +269,14 @@ function SpacesTree() {
         <SpaceRow key={space.id} space={space} />
       ))}
       {pinned.length > PINNED_SHOWN && (
-        <button className="nv-row nv-sub nv-more" onClick={() => nav.set({ showAllPinned: !showAll })}>
+        <button className="nv-row nv-sub nv-more" data-row="#more" onClick={() => nav.set({ showAllPinned: !showAll })}>
           <span className="nv-label">{showAll ? "Show fewer" : `Show ${pinned.length - PINNED_SHOWN} more`}</span>
         </button>
       )}
-      {recent.length > 0 && <div className="nv-tree-label">Recent</div>}
+      {recent.length > 0 && <div className="nv-tree-label" data-row="#recent">Recent</div>}
       {recent.map((space) => (
         <SpaceRow key={space.id} space={space} />
       ))}
-      {openHidden && <SpaceRow space={open} />}
     </div>
   );
 }
@@ -311,7 +334,7 @@ function ResizeHandle() {
 function Rail() {
   const screen = useStore(ui, (s) => s.screen);
   const hideAi = useStore(settings, (s) => s.values.hideAi);
-  const items = (["library", "dashboard", "graphs", "view-dtcs", "readiness-tests", "vin", "edit", "terminal", "agent", "settings"] as ScreenId[]).filter(
+  const items = (["library", "dashboard", "graphs", "view-dtcs", "readiness-tests", "monitor-tests", "vin", "maker-readings", "edit", "terminal", "agent", "settings"] as ScreenId[]).filter(
     (id) => id !== "agent" || !hideAi,
   );
   return (
@@ -377,7 +400,6 @@ export function NavSidebar() {
 
   return (
     <nav className="nv-side" aria-label="Main">
-      <Wordmark />
       <VehicleIdentity collapsed={false} />
       <button className="nv-search" onClick={() => nav.set({ paletteOpen: true })}>
         <Search size={15} />

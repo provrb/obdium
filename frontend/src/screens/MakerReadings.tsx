@@ -1,0 +1,242 @@
+// Maker readings: what this car can tell beyond the standard ones. The list
+// comes from the VIN, and a check finds out which of them the car answers.
+
+import { Search } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { AddReading } from "../../prototype/space/AddReading";
+import { Dialog } from "../../prototype/shell/Dialog";
+import { NotConnected } from "../components/NotConnected";
+import { scrollFade } from "../lib/scrollFade";
+import { useStore } from "../lib/store";
+import { connection, vehicle } from "../state/connection";
+import {
+  checkCar,
+  loadCars,
+  maker,
+  pickCar,
+  stopCheck,
+  toggleLive,
+  type Confidence,
+  type MakerReading,
+  type MakerValue,
+  type WhichCar,
+} from "../state/maker";
+import { reportMatches, useSearchQuery } from "../state/ui";
+import { Screen } from "./Screen";
+
+const SCREEN = "maker-readings";
+
+type Filter = "all" | "answered" | "live";
+const FILTERS: { filter: Filter; label: string }[] = [
+  { filter: "answered", label: "Answered" },
+  { filter: "live", label: "On Live data" },
+  { filter: "all", label: "All" },
+];
+
+/** Said only where there is a reason to doubt the number. */
+const DOUBT: Record<Confidence, string> = {
+  confirmed: "",
+  "other-years": "Confirmed on other model years",
+  "other-model": "Confirmed on another model",
+  "related-make": "Confirmed on a related make",
+  unconfirmed: "Not confirmed on any car",
+};
+
+export const carName = ({ make, model, year }: WhichCar) => [year, make, model].filter(Boolean).join(" ");
+
+function valueText(value: MakerValue | null | undefined) {
+  if (value === undefined) return "";
+  if (value === null) return "No data";
+  if (value.text) return value.text;
+  return `${value.value.toLocaleString(undefined, { maximumFractionDigits: 3 })} ${value.unit}`.trim();
+}
+
+export function MakerReadings() {
+  const { car, none, answered, live, values, check, problem } = useStore(maker, (s) => s);
+  const connected = useStore(connection, (s) => s.connected);
+  const demo = useStore(connection, (s) => s.demo);
+  const quiet = useStore(connection, (s) => s.vehicleQuiet);
+  const [picking, setPicking] = useState(false);
+  const [chosen, setChosen] = useState<Filter | null>(null);
+  const query = useSearchQuery(SCREEN);
+
+  const filter = chosen ?? (answered ? "answered" : "all");
+  const all = car?.readings ?? [];
+  const passes: Record<Filter, (reading: MakerReading) => boolean> = {
+    all: () => true,
+    answered: (reading) => answered?.has(reading.id) ?? false,
+    live: (reading) => live.includes(reading.id),
+  };
+  const shown = all.filter(
+    (reading) => passes[filter](reading) && `${reading.name} ${reading.system} ${reading.technical}`.toUpperCase().includes(query),
+  );
+  useEffect(() => reportMatches(SCREEN, shown.length), [shown.length, query]);
+
+  const systems = new Map<string, MakerReading[]>();
+  for (const reading of shown) systems.set(reading.system, [...(systems.get(reading.system) ?? []), reading]);
+
+  let summary = "Readings only your maker's cars have";
+  if (check) summary = check.total > 0 ? `Checking: ${check.done} of ${check.total} requests` : "Checking";
+  else if (car) {
+    const name = carName(car) + (car.model ? "" : ", model not listed");
+    summary = `${name}. ${answered ? `Answered ${answered.size} of ${all.length}` : `${all.length} to try`}`;
+  }
+
+  let empty = "";
+  if (!car) empty = none ? "There are no readings for this make." : "No car yet. Connect to read its VIN, or choose it yourself.";
+  else if (shown.length === 0) {
+    if (query) empty = "No matches.";
+    else if (filter === "live") empty = "None on Live data yet.";
+    else if (filter === "answered") empty = answered ? "Your car answered none of them." : "Check your car to find out which it answers.";
+  }
+
+  return (
+    <Screen id={SCREEN}>
+      <div className="screen-label">Maker readings</div>
+      <div className="connection-details" role="status">
+        {summary}
+      </div>
+
+      <div className="pid-toolbar">
+        {check ? (
+          <button className="btn" onClick={stopCheck}>
+            Stop
+          </button>
+        ) : (
+          <button className="btn primary" disabled={!car || !connected || quiet || demo} onClick={checkCar}>
+            Check my car
+          </button>
+        )}
+        <button className="btn" disabled={check !== null} onClick={() => setPicking(true)}>
+          {car ? "Change car" : "Choose car"}
+        </button>
+        {car && (
+          <div className="pid-filters">
+            {FILTERS.map(({ filter: f, label }) => (
+              <button key={f} className={filter === f ? "pid-filter active" : "pid-filter"} aria-pressed={filter === f} onClick={() => setChosen(f)}>
+                {label}
+                <span className="pid-filter-count">{all.filter(passes[f]).length}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {problem && !check && <div className="monitor-empty">{problem}</div>}
+      {car && !check && !answered && !problem && (
+        <div className="monitor-empty">
+          {demo
+            ? "The demo recording has no maker readings. Connect to a real car to check it."
+            : "Checking asks for each one once. It only reads, and can take a few minutes. Do it parked, with the ignition on."}
+        </div>
+      )}
+      {!connected && !car && !none && <NotConnected>Connect to your car to see the readings its maker added.</NotConnected>}
+      {empty && (connected || car || none) && <div className="monitor-empty">{empty}</div>}
+
+      <div className="maker-list fades" ref={scrollFade}>
+        {[...systems].map(([system, readings]) => (
+          <section key={system}>
+            <div className="agent-heading">{system}</div>
+            <div className="maker-rows">
+              {readings.map((reading) => (
+                <Row
+                  key={reading.id}
+                  reading={reading}
+                  value={valueText(values.get(reading.id))}
+                  live={live.includes(reading.id)}
+                />
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+
+      {picking && <CarPicker current={car} close={() => setPicking(false)} />}
+    </Screen>
+  );
+}
+
+function Row({ reading, value, live }: { reading: MakerReading; value: string; live: boolean }) {
+  return (
+    <div className="maker-row">
+      <div className="maker-name">
+        <span>{reading.name}</span>
+        {DOUBT[reading.confidence] && <small>{DOUBT[reading.confidence]}</small>}
+      </div>
+      <span className="maker-value">{value}</span>
+      <span className="pid-row-code">{reading.technical}</span>
+      <button type="button" className={live ? "maker-live on" : "maker-live"} aria-pressed={live} onClick={() => toggleLive(reading)}>
+        {live ? "Remove from Live data" : "Show on Live data"}
+      </button>
+      <AddReading name={reading.name} />
+    </div>
+  );
+}
+
+const THIS_YEAR = new Date().getFullYear();
+
+/** For cars whose VIN doesn't say, and cars whose VIN says it wrong. */
+function CarPicker({ current, close }: { current: WhichCar | null; close: () => void }) {
+  const cars = useStore(maker, (s) => s.cars);
+  const picked = useStore(maker, (s) => s.picked);
+  const details = useStore(vehicle, (s) => s.details);
+  const [query, setQuery] = useState("");
+  const [year, setYear] = useState(String(current?.year ?? ""));
+  useEffect(loadCars, []);
+
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const rows = useMemo(
+    () => (cars ?? []).flatMap(({ make, models }) => [...models.map((model) => ({ make, model })), { make, model: "" }]),
+    [cars],
+  );
+  const shown = rows.filter((row) => {
+    const text = `${row.make} ${row.model || "other model"}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+  const typedYear = Number(year);
+  const badYear = year !== "" && !(Number.isInteger(typedYear) && typedYear >= 1996 && typedYear <= THIS_YEAR + 1);
+
+  const pick = (car: WhichCar | null) => {
+    pickCar(car);
+    close();
+  };
+
+  return (
+    <Dialog title="Choose your car" close={close}>
+      <div className="maker-picker">
+        <div className="maker-picker-fields">
+          <label className="pk-search">
+            <Search size={14} />
+            <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search make and model" aria-label="Search make and model" />
+          </label>
+          <label className="pid-field maker-year">
+            <input
+              value={year}
+              inputMode="numeric"
+              maxLength={4}
+              placeholder="Year"
+              aria-label="Model year"
+              aria-invalid={badYear}
+              onChange={(event) => setYear(event.target.value.replace(/\D/g, ""))}
+            />
+          </label>
+        </div>
+        {badYear && <div className="pid-form-hint problem">{`The year is from 1996 to ${THIS_YEAR + 1}. Leave it empty if you don't know.`}</div>}
+        <div className="pk-list fades" ref={scrollFade}>
+          {picked && details && !query && (
+            <button className="pk-source" onClick={() => pick(null)}>
+              <span className="pk-name">{`Use the VIN: ${carName(details)}`}</span>
+            </button>
+          )}
+          {cars === null && <div className="pk-none">Loading</div>}
+          {cars !== null && shown.length === 0 && <div className="pk-none">No matches. Try only the make.</div>}
+          {shown.map(({ make, model }) => (
+            <button key={`${make}/${model}`} className="pk-source" disabled={badYear} onClick={() => pick({ make, model, year: year ? typedYear : null })}>
+              <span className="pk-name">{`${make} ${model || "other model"}`}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </Dialog>
+  );
+}

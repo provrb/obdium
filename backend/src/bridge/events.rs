@@ -8,10 +8,11 @@ use super::{
     ConnectPaylod, ConnectionStatus, Dtc, Setting, VehicleInfo, VehicleInfoExtended, ACTIVE_OBD,
 };
 use crate::bridge::{for_connection, unlisten_events, CustomPid, CUSTOM_PIDS_TRACKED};
-use crate::{connect_obd, track_data, OBD};
+use crate::{connect_obd, OBD};
 use obdium::dicts::PID_INFOS;
+use obdium::polling::PausePolling;
 use obdium::scalar::UnitPreferences;
-use obdium::vin::VIN;
+use obdium::vin::{vpic_state, VpicState, VIN};
 use obdium::{Command, SerialPortCandidate, PAUSE_OBD_COUNT};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -29,6 +30,7 @@ pub fn listen_send_pids(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
     let client = Arc::clone(window);
     let connection = Arc::clone(obd);
     for_connection(window.listen("get-pids", move |_| {
+        let _pause = PausePolling::new();
         let mut obd = connection.lock().unwrap_or_else(|p| p.into_inner());
         if !obd.is_connected() || !obd.vehicle_responding() {
             return;
@@ -103,6 +105,20 @@ pub fn listen_send_readiness_test(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<O
     for_connection(readiness_test_event);
 }
 
+/// The car's own test results (service 06). `null` when the car was not there
+/// to ask; an empty list means it keeps none it will show.
+pub fn listen_send_monitor_tests(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
+    let client = Arc::clone(window);
+    let connection = Arc::clone(obd);
+    for_connection(window.listen("get-monitor-tests", move |_| {
+        let _pause = PausePolling::new();
+        let mut obd = connection.lock().unwrap_or_else(|p| p.into_inner());
+        let tests = obd.vehicle_responding().then(|| obd.monitor_tests()).filter(|_| obd.is_connected());
+        drop(obd);
+        let _ = client.emit("update-monitor-tests", tests);
+    }));
+}
+
 static PORT_SCAN_RUNNING: AtomicBool = AtomicBool::new(false);
 
 /// What the Connect screen receives for its serial port dropdown.
@@ -135,11 +151,7 @@ pub fn listen_send_ports(window: &Arc<WebviewWindow>) {
 
             let unchecked: Vec<SerialPortCandidate> = OBD::list_serial_ports()
                 .into_iter()
-                .map(|name| SerialPortCandidate {
-                    name,
-                    baud_rate: None,
-                    is_elm: false,
-                })
+                .map(|name| SerialPortCandidate::serial(name, None))
                 .collect();
 
             // While connected, the adapter is busy answering the dashboard,
@@ -159,7 +171,7 @@ pub fn listen_send_ports(window: &Arc<WebviewWindow>) {
                 let _ = window.emit(
                     "update-serial-ports",
                     SerialPortList {
-                        ports: OBD::scan_serial_ports(),
+                        ports: OBD::scan_adapters(),
                         scanning: false,
                         checked: true,
                     },
@@ -172,16 +184,39 @@ pub fn listen_send_ports(window: &Arc<WebviewWindow>) {
 }
 
 // TODO: This is an eye sore.
+/// What is wrong with a typed VIN, and what to do about it.
+fn vin_problem(typed: &str, error: &obdium::vin::Error) -> String {
+    use obdium::vin::Error;
+    match error {
+        Error::InvalidVinLength => format!("A VIN has 17 characters. This one has {}.", typed.chars().count()),
+        Error::InvalidCharacter { ch, .. } => format!("A VIN can't contain \u{201c}{ch}\u{201d}. Check for a typo."),
+        Error::InvalidCheckDigit { .. } => "This VIN may have a typo. Check it against the one on the car. VINs from outside North America can show this and still be right.".into(),
+        other => other.to_string(),
+    }
+}
+
 pub fn listen_decode_vin(window: &WebviewWindow) {
     let window_arc = Arc::new(window.clone());
     let window_clone = Arc::clone(&window_arc);
     window_clone.listen("decode-vin", move |event| {
-        let vin = match VIN::new(event.payload().replace("\"", "")) {
+        let problem = match vpic_state() {
+            VpicState::Ready => None,
+            VpicState::Unpacking => Some("The VIN database is still being unpacked. This happens once. Try again in a minute."),
+            VpicState::Failed => Some("The VIN database could not be unpacked. It needs 1.5 GB of free disk space. Restart OBDium to try again."),
+        };
+        if let Some(problem) = problem {
+            let v_info = VehicleInfoExtended { error_msg: problem.to_string(), ..Default::default() };
+            let _ = window_arc.emit("decode-vin-result", v_info);
+            return;
+        }
+
+        let typed = event.payload().replace("\"", "");
+        let vin = match VIN::new(typed.clone()) {
             Ok(vin) => vin,
             Err(err) => {
                 // emit error
                 let v_info = VehicleInfoExtended {
-                    error_msg: format!("{}", err),
+                    error_msg: vin_problem(&typed, &err),
                     ..Default::default()
                 };
 
@@ -192,9 +227,9 @@ pub fn listen_decode_vin(window: &WebviewWindow) {
 
         let error_message = {
             if let Err(error) = vin.checksum() {
-                format!("{}", error)
+                vin_problem(&typed, &error)
             } else {
-                "Decoded successfully.".to_string()
+                String::new()
             }
         };
 
@@ -292,6 +327,8 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
             listen_change_obd_settings(&window_arc, &obd);
             listen_send_pids(&window_arc, &obd);
             listen_send_readiness_test(&window_arc, &obd);
+            listen_send_monitor_tests(&window_arc, &obd);
+            super::maker::listen_check(&window_arc, &obd);
             listen_send_dtcs(&window_arc, &obd);
             listen_clear_dtcs(&window_arc, &obd);
             listen_run_user_command(&window_arc);
@@ -308,11 +345,10 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
             };
             if initially_ready {
                 do_send_vehicle_details(&window_arc, &obd);
-                crate::stats::once_calls(&window_arc, &obd);
             }
 
             // Live tracking data
-            track_data(&window_arc, &obd);
+            crate::stats::start(&window_arc, &obd);
 
             // Keep checking whether the connection dropped. A thread rather
             // than an async task: the check can do a blocking serial read.
@@ -368,7 +404,6 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
                         if responding {
                             drop(obd);
                             do_send_vehicle_details(&window_arc_clone, &obd_clone);
-                            crate::stats::once_calls(&window_arc_clone, &obd_clone);
                         }
                     }
                 }
@@ -431,7 +466,8 @@ pub fn listen_change_obd_settings(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<O
                     println!("record response has a path: {path}");
                     obd.record_requests(setting.checked, path);
                 } else {
-                    obd.record_requests(setting.checked, "./data/requests.json".into());
+                    let path = obdium::logs::default_recording();
+                    obd.record_requests(setting.checked, path.to_string_lossy().into_owned());
                 }
             }
             "replay-responses" => obd.replay_requests(setting.checked),
@@ -444,6 +480,7 @@ pub fn listen_send_dtcs(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
     let obd_arc = Arc::clone(obd);
     let window_arc = Arc::clone(window);
     for_connection(window.listen("get-dtcs", move |_| {
+        let _pause = PausePolling::new();
         let mut obd = obd_arc.lock().unwrap();
         std::thread::sleep(Duration::from_secs(1));
 
@@ -477,6 +514,7 @@ pub fn listen_send_dtcs(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
             .flat_map(|(status, codes)| codes.into_iter().map(move |dtc| (status, dtc)))
             .map(|(status, dtc)| Dtc {
                 offline: obdium::explain::offline_explanation(&dtc.dtc),
+                guide: obdium::explain::code_guide(&dtc.dtc),
                 status_meaning: obdium::explain::status_meaning(status).to_string(),
                 name: dtc.dtc,
                 category: dtc.category.system_letter().to_string(),
@@ -499,9 +537,17 @@ pub fn listen_send_dtcs(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
 
 pub fn listen_clear_dtcs(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
     let obd_arc = Arc::clone(obd);
+    let window_arc = Arc::clone(window);
     for_connection(window.listen("clear-dtcs", move |_| {
+        let _pause = PausePolling::new();
         let mut obd = obd_arc.lock().unwrap();
-        let _ = obd.clear_trouble_codes();
+        let failure = match obd.clear_trouble_codes() {
+            Ok(()) => None,
+            Err(obdium::obd::Error::DTCClearFailed(failure)) => Some(failure),
+            Err(_) => Some(obdium::diagnostics::ClearFailure::NoAnswer),
+        };
+        // null when every computer that answered said yes
+        let _ = window_arc.emit("clear-dtcs-result", failure);
     }));
 }
 
@@ -592,55 +638,68 @@ pub fn do_send_vehicle_details(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>
     let window = Arc::clone(window);
     // A thread rather than an async task: it sleeps and reads the serial port.
     std::thread::spawn(move || {
-        PAUSE_OBD_COUNT.fetch_add(1, Ordering::Relaxed);
+        // The first readings matter more than the car's name.
         std::thread::sleep(Duration::from_millis(4000));
-        let mut obd = obd.lock().unwrap_or_else(|p| p.into_inner());
-
-        // send the vin and vehicle details to the frontend
-        match obd.get_vin() {
-            Some(vin) => {
-                let make = match vin.get_vehicle_make() {
-                    Ok(make) => make,
-                    Err(err) => {
-                        println!(
-                            "failed to resolve vehicle make from vin: '{}'",
-                            vin.get_vin()
-                        );
-                        println!("error: {err}");
-                        "??".to_string()
-                    }
-                };
-
-                let model = match vin.get_vehicle_model() {
-                    Ok(model) => model,
-                    Err(err) => {
-                        println!(
-                            "failed to resolve vehicle model from vin: '{}'",
-                            vin.get_vin()
-                        );
-                        println!("error: {err}");
-                        "??".to_string()
-                    }
-                };
-
-                obdium::explain::remember_vehicle(obdium::explain::VehicleContext::from_vin(&vin));
-
-                let v_info = VehicleInfo {
-                    vin: vin.get_vin().to_string(),
-                    make,
-                    model,
-                    year: vin.get_model_year().ok(),
-                };
-
-                window.emit("vehicle-details", v_info).unwrap();
-            }
-            None => {
-                println!("error: getting vin. vin is none.");
-            }
+        let vin = {
+            let _pause = PausePolling::new();
+            obd.lock().unwrap_or_else(|p| p.into_inner()).get_vin()
         };
+        let Some(vin) = vin else {
+            println!("error: getting vin. vin is none.");
+            return;
+        };
+        let unpacking = vpic_state() == VpicState::Unpacking;
+        send_vehicle(&window, &vin);
 
-        PAUSE_OBD_COUNT.fetch_sub(1, Ordering::Relaxed);
+        // The first time OBDium runs, the car can be there before the
+        // database that knows its name. Say it again once that is ready.
+        if unpacking {
+            while vpic_state() == VpicState::Unpacking {
+                std::thread::sleep(Duration::from_secs(1));
+            }
+            let connected = obd.lock().unwrap_or_else(|p| p.into_inner()).is_connected();
+            if let (true, Ok(vin)) = (connected, VIN::new(vin.get_vin())) {
+                send_vehicle(&window, &vin);
+            }
+        }
     });
+}
+
+fn send_vehicle(window: &WebviewWindow, vin: &VIN) {
+    let make = match vin.get_vehicle_make() {
+        Ok(make) => make,
+        Err(err) => {
+            println!(
+                "failed to resolve vehicle make from vin: '{}'",
+                vin.get_vin()
+            );
+            println!("error: {err}");
+            "??".to_string()
+        }
+    };
+
+    let model = match vin.get_vehicle_model() {
+        Ok(model) => model,
+        Err(err) => {
+            println!(
+                "failed to resolve vehicle model from vin: '{}'",
+                vin.get_vin()
+            );
+            println!("error: {err}");
+            "??".to_string()
+        }
+    };
+
+    obdium::explain::remember_vehicle(obdium::explain::VehicleContext::from_vin(vin));
+
+    let v_info = VehicleInfo {
+        vin: vin.get_vin().to_string(),
+        make,
+        model,
+        year: vin.get_model_year().ok(),
+    };
+
+    let _ = window.emit("vehicle-details", v_info);
 }
 
 pub fn do_send_connection_status(

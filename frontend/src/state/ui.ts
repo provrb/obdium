@@ -9,6 +9,8 @@ export type ScreenId =
   | "dashboard"
   | "view-dtcs"
   | "readiness-tests"
+  | "monitor-tests"
+  | "maker-readings"
   | "edit"
   | "graphs"
   | "agent"
@@ -16,7 +18,6 @@ export type ScreenId =
   | "settings"
   // Not screens of the 1:1 port: the Spaces prototype's pages.
   | "space"
-  | "welcome"
   | "library";
 
 /** Screens the header can search, and what the box says on each. */
@@ -27,14 +28,17 @@ export const SEARCH_PLACEHOLDERS: Partial<Record<ScreenId, string>> = {
   vin: "Search vehicle details",
   graphs: "Search live data",
   "readiness-tests": "Search monitors",
+  "monitor-tests": "Search test results",
+  "maker-readings": "Search maker readings",
   edit: "Search PIDs by name or code",
   // The Spaces prototype's library.
   library: "Search Spaces",
+  settings: "Search preferences",
 };
 
 export const ui = createStore({
-  // The app opens on the dashboard.
-  screen: "dashboard" as ScreenId,
+  // Nothing works until a car is connected, so the app opens there.
+  screen: "connect-settings" as ScreenId,
   /** The search box's text as typed. */
   searchText: "",
   /** Matches on the open screen, as that screen last counted them. */
@@ -47,6 +51,13 @@ export function showScreen(screen: ScreenId) {
   if (ui.get().screen === screen) return;
   ui.set({ screen, searchText: "", matches: null });
 }
+
+// The shell asks about unsaved work before it leaves a page.
+let navigate = showScreen;
+export const setNavigator = (go: typeof showScreen) => void (navigate = go);
+
+/** Opens a screen from outside it, such as from a notice. */
+export const goToScreen = (screen: ScreenId) => navigate(screen);
 
 /** The upper-cased search text if `screen` is open, else "". */
 export function useSearchQuery(screen: ScreenId): string {

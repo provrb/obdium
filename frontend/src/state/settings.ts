@@ -2,7 +2,7 @@
 // previous frontend saved them, so existing users keep theirs.
 
 import { createStore } from "../lib/store";
-import { emit } from "../tauri";
+import { emit, invoke } from "../tauri";
 
 export interface UnitPreferences {
   speed: string;
@@ -23,7 +23,8 @@ export interface UserSettings {
   saveDtcs: boolean;
   autoCheckCodes: boolean;
   autoConnect: boolean;
-  hideNotifications: boolean;
+  /** Only show notices about things that went wrong. */
+  onlyProblems: boolean;
   connectionConfig: ConnectionConfig;
   showPartialVin: boolean;
   deleteLogsOnExit: boolean;
@@ -37,7 +38,7 @@ const defaults: UserSettings = {
   saveDtcs: false,
   autoCheckCodes: false,
   autoConnect: false,
-  hideNotifications: false,
+  onlyProblems: false,
   connectionConfig: { protocol: 0, baudRate: "0", serialPort: "0" },
   showPartialVin: false,
   deleteLogsOnExit: false,
@@ -66,6 +67,8 @@ function load(): UserSettings {
         connectionConfig: saved.connectionConfig ?? defaults.connectionConfig,
         unitPreferences,
         hideAi: Boolean(saved.hideAi),
+        // "Hide notifications", which hid errors too, became this.
+        onlyProblems: Boolean(saved.onlyProblems ?? saved.hideNotifications),
       };
     }
   } catch {
@@ -92,6 +95,14 @@ export function updateSettings(patch: Partial<UserSettings>) {
   settings.set(({ values }) => ({ values: { ...values, ...patch } }));
   persist();
   if ("hideAi" in patch) applyHideAi(Boolean(patch.hideAi));
+  if ("deleteLogsOnExit" in patch) applyDeleteLogs();
+}
+
+/** The backend does the deleting, as the app closes (logs.rs). */
+function applyDeleteLogs() {
+  invoke("set_delete_logs_on_exit", { on: settings.get().values.deleteLogsOnExit }).catch((error) =>
+    console.error("set_delete_logs_on_exit:", error),
+  );
 }
 
 export function saveUnitPreference(unitType: keyof UnitPreferences, unit: string) {
@@ -111,4 +122,5 @@ function applyHideAi(hidden: boolean) {
 /** Applies what must take effect when the app starts. */
 export function applyStartupSettings() {
   if (settings.get().values.hideAi) applyHideAi(true);
+  applyDeleteLogs();
 }

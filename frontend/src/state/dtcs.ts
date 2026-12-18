@@ -3,14 +3,24 @@
 // with the user's key, or an installed agent app). Explanations an agent
 // sends over MCP show up here too.
 
+import { saveFile, whyNotSaved } from "../lib/saveFile";
 import { createStore } from "../lib/store";
-import { chooseSavePath, emit, listen, writeText } from "../tauri";
+import { emit, invoke, listen, writeText } from "../tauri";
 import { isConnected } from "./connection";
-import { addNotification } from "./notifications";
+import { notify } from "./notifications";
 import { settings } from "./settings";
+import { goToScreen, ui } from "./ui";
 
 export const STATUSES = ["STORED", "PENDING", "PERMANENT"] as const;
 export type DtcStatus = (typeof STATUSES)[number];
+
+/** Built into OBDium for standard codes: no AI, no network. */
+export interface CodeGuide {
+  summary: string;
+  /** Most likely first. */
+  causes: { likelihood: "high" | "medium" | "low"; cause: string }[];
+  symptoms: string[];
+}
 
 export interface Dtc {
   name: string;
@@ -19,7 +29,21 @@ export interface Dtc {
   location?: string | null;
   statusMeaning?: string | null;
   offline?: { system?: string; area?: string; generic?: boolean } | null;
+  guide?: CodeGuide | null;
 }
+
+/** A code from OBDium's own list, not read from a car. */
+export type CodeMatch = Pick<Dtc, "name" | "description" | "offline" | "guide">;
+
+/** Finds codes by their start or by words. None for anything too short. */
+export const lookUpCodes = (query: string) =>
+  invoke<CodeMatch[]>("look_up_codes", { query }).catch((error) => {
+    console.error("look_up_codes:", error);
+    return [] as CodeMatch[];
+  });
+
+/** What the car answered to the clear request. */
+export type ClearOutcome = "cleared" | "refused" | "wrongConditions" | "partly" | "noAnswer" | "demoMode";
 
 export interface FreezeFrame {
   code: string;
@@ -84,6 +108,10 @@ export const dtcs = createStore({
   /** A scan has finished since connecting. */
   scanned: false,
   scanning: false,
+  /** Waiting for the car to answer a clear request. */
+  clearing: false,
+  /** Stays on screen until the next scan. */
+  clearOutcome: null as ClearOutcome | null,
   filter: "all" as "all" | DtcStatus,
   /** "P0300|STORED" */
   openRows: new Set<string>(),
@@ -121,7 +149,7 @@ export const rowId = (dtc: Dtc) => `${dtc.name}|${dtc.status}`;
 const known = (value: string | null | undefined) => Boolean(value) && value !== "??";
 export const titleCase = (text: string) => text.toLowerCase().replace(/(^|[\s-])\S/g, (c) => c.toUpperCase());
 export const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-export const hasDescription = (dtc: Dtc) => Boolean(dtc.description) && dtc.description!.toLowerCase() !== "none";
+export const hasDescription = (dtc: Pick<Dtc, "description">) => Boolean(dtc.description) && dtc.description!.toLowerCase() !== "none";
 export const knownMake = () => {
   const make = dtcs.get().vehicle?.make;
   return known(make) ? titleCase(make!) : null;
@@ -287,7 +315,19 @@ listen<ShownExplanation>("dtc-explanation", (shown) => {
   }));
 
   if (shown.source === "agent" && !hideAi()) {
-    addNotification("CODE EXPLAINED", `Your agent explained ${shown.code}.`);
+    notify({
+      key: `explained-${shown.code}`,
+      kind: "done",
+      text: `Your agent explained ${shown.code}.`,
+      action: {
+        label: "View",
+        run: () => {
+          goToScreen("view-dtcs");
+          // Finds it among the car's codes, or in the built-in list.
+          if (ui.get().screen === "view-dtcs") ui.set({ searchText: shown.code });
+        },
+      },
+    });
   }
 });
 
@@ -320,7 +360,7 @@ listen<{ providers?: AiProvider[]; error?: string | null }>("ai-status", (status
     explain(code);
     return;
   }
-  const message = status.error || (wasSigningIn ? "Sign-in didn't finish. Try again." : "The key couldn't be saved.");
+  const message = status.error || (wasSigningIn ? "Sign-in didn't finish. Try again." : "Could not save your key.");
   dtcs.set(({ errors }) => ({ errors: new Map(errors).set(code, message) }));
 });
 
@@ -357,6 +397,9 @@ listen<{ connected: boolean }>("connection-status", (payload) => {
   dtcs.set({
     codes: [],
     scanned: false,
+    scanning: false,
+    clearing: false,
+    clearOutcome: null,
     vehicle: null,
     freezeFrame: null,
     openRows: new Set(),
@@ -368,28 +411,27 @@ listen<{ connected: boolean }>("connection-status", (payload) => {
 });
 
 export function scan() {
-  if (!isConnected()) {
-    addNotification("TROUBLE CODES", "Connect to a vehicle first.");
-    return;
-  }
-  dtcs.set({ scanning: true, freezeFrame: null });
+  if (!isConnected()) return;
+  dtcs.set({ scanning: true, freezeFrame: null, clearOutcome: null });
   emit("get-dtcs");
 }
 
-/** Only ever called by the CLEAR button, after it has been held down. */
+/** Only ever called from the Clear codes dialog, after the user confirms. */
 export function clearDtcs() {
-  if (!isConnected()) {
-    addNotification("TROUBLE CODES", "Connect to a vehicle first.");
-    return;
-  }
+  if (!isConnected()) return;
+  dtcs.set({ clearing: true, clearOutcome: null });
   emit("clear-dtcs");
-  addNotification(
-    "TROUBLE CODES",
-    "Asked the car to clear its codes. Permanent codes stay until the car re-tests and passes.",
-  );
-  // Read back what is left (permanent codes, or anything that returned).
-  setTimeout(() => emit("get-dtcs"), 1500);
 }
+
+// Null means the car cleared its codes; anything else says why it didn't.
+listen<Exclude<ClearOutcome, "cleared"> | null>("clear-dtcs-result", (failure) => {
+  if (!dtcs.get().clearing) return;
+  const outcome = failure ?? "cleared";
+  // After a plain no, the list is still right. Otherwise read it again.
+  const rescan = outcome === "cleared" || outcome === "partly" || outcome === "noAnswer";
+  dtcs.set({ clearing: false, clearOutcome: outcome, scanning: rescan });
+  if (rescan) setTimeout(() => isConnected() && emit("get-dtcs"), 1500);
+});
 
 // --------------------------------------------------------------- export
 
@@ -485,25 +527,23 @@ function textReport() {
 export async function exportDtcs(autoSave: boolean) {
   // Saving after every scan (Preferences) keeps the JSON log it always has.
   if (autoSave) {
-    await writeText("./dtc_log.json", JSON.stringify(exportRows(), null, 2));
+    try {
+      await writeText("./dtc_log.json", JSON.stringify(exportRows(), null, 2));
+    } catch (error) {
+      notify({ key: "save-scan", kind: "problem", text: "Couldn't save this scan to dtc_log.json.", why: whyNotSaved(error) });
+    }
     return;
   }
 
-  const path = await chooseSavePath({
+  await saveFile({
     title: "Export trouble codes",
     defaultPath: "trouble_codes.txt",
     filters: [
       { name: "Report (text)", extensions: ["txt"] },
       { name: "JSON (for other tools)", extensions: ["json"] },
     ],
+    what: "the report",
+    saved: "Report saved.",
+    content: (path) => (/\.json$/i.test(path) ? JSON.stringify(exportRows(), null, 2) : textReport()),
   });
-  if (!path) return;
-
-  const json = /\.json$/i.test(path);
-  try {
-    await writeText(path, json ? JSON.stringify(exportRows(), null, 2) : textReport());
-    addNotification("TROUBLE CODES", json ? "Saved the codes as JSON." : "Saved the trouble code report.");
-  } catch (error) {
-    addNotification("TROUBLE CODES", `Could not save the file: ${error}`);
-  }
 }

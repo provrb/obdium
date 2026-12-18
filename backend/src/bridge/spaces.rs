@@ -8,8 +8,13 @@
 //! Import and export open their file dialogs here, in Rust, so the page
 //! never hands the backend a path to read or write.
 
-use std::{fs, path::PathBuf, sync::Mutex};
+use std::{
+    fs,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
 
+use obdium::mcp::spaces::SharedStore;
 use obdium::space::{
     migrate::LoadError,
     portable::{self, ExportOptions, ExportReview, ImportError},
@@ -23,7 +28,10 @@ use tauri_plugin_dialog::DialogExt;
 /// The library, opened at startup. `None` if its folder couldn't be made;
 /// every command then says why instead of the app failing to start.
 pub struct Spaces {
-    store: Mutex<Option<SpaceStore>>,
+    /// Shared with the agent tools.
+    pub store: SharedStore,
+    /// The Space being edited on screen, which agents then leave alone.
+    pub editing: Arc<Mutex<Option<String>>>,
     problem: Option<String>,
 }
 
@@ -34,12 +42,14 @@ impl Spaces {
                 // Spaces deleted more than 30 days ago go for good.
                 let _ = store.purge_trash(chrono::Utc::now());
                 Spaces {
-                    store: Mutex::new(Some(store)),
+                    store: Arc::new(Mutex::new(Some(store))),
+                    editing: Arc::default(),
                     problem: None,
                 }
             }
             Err(error) => Spaces {
-                store: Mutex::new(None),
+                store: Arc::default(),
+                editing: Arc::default(),
                 problem: Some(error.to_string()),
             },
         }
@@ -239,13 +249,14 @@ fn file_name_for(name: &str) -> String {
     )
 }
 
-/// Asks where to save, then writes the Space there. False if cancelled.
+/// Asks where to save, then writes the Space there. Answers with the path,
+/// or None if cancelled.
 #[tauri::command]
 pub async fn spaces_export<R: Runtime>(
     app: AppHandle<R>,
     id: String,
     include_private_notes: bool,
-) -> Answer<bool> {
+) -> Answer<Option<String>> {
     let spaces = app.state::<Spaces>();
     let (bytes, name) = with_store(&spaces, |store| {
         let doc = store.load(&id)?.doc;
@@ -269,11 +280,11 @@ pub async fn spaces_export<R: Runtime>(
         .await
         .map_err(|e| CommandError::new("io", e.to_string()))?;
     let Some(path) = chosen.and_then(|p| p.into_path().ok()) else {
-        return Ok(false);
+        return Ok(None);
     };
     obdium::space::store::write_atomic(&path, &bytes)
         .map_err(|e| CommandError::new("io", e.to_string()))?;
-    Ok(true)
+    Ok(Some(path.to_string_lossy().into_owned()))
 }
 
 /// Asks for a file, checks it as untrusted input and adds it as a new
@@ -315,6 +326,12 @@ pub async fn spaces_import<R: Runtime>(app: AppHandle<R>) -> Answer<Option<Loade
             report: imported.report,
         }))
     })
+}
+
+/// Which Space is being edited on screen, if any.
+#[tauri::command]
+pub fn spaces_editing(spaces: State<'_, Spaces>, id: Option<String>) {
+    *spaces.editing.lock().unwrap_or_else(|p| p.into_inner()) = id;
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Dropdown } from "../components/Dropdown";
-import { HoldButton } from "../components/HoldButton";
+import { Dialog } from "../../prototype/shell/Dialog";
+import { NotConnected } from "../components/NotConnected";
 import { scrollFade } from "../lib/scrollFade";
 import { useStore } from "../lib/store";
 import {
@@ -19,6 +20,7 @@ import {
   exportDtcs,
   freezeFrameFor,
   hasDescription,
+  lookUpCodes,
   knownMake,
   providerLabel,
   rowId,
@@ -28,11 +30,15 @@ import {
   setupCode,
   signInAndExplain,
   toggleRow,
+  type ClearOutcome,
+  type CodeGuide,
+  type CodeMatch,
   type Dtc,
   type Explanation,
   type FreezeFrame,
   type ShownExplanation,
 } from "../state/dtcs";
+import { connection } from "../state/connection";
 import { settings } from "../state/settings";
 import { reportMatches, useSearchQuery } from "../state/ui";
 import { emit, openInBrowser } from "../tauri";
@@ -45,7 +51,7 @@ const FILTERS = [
   { filter: "PERMANENT", label: "Permanent" },
 ] as const;
 
-function codeMeta(dtc: Dtc) {
+function codeMeta(dtc: Pick<Dtc, "offline" | "location">) {
   const parts = [dtc.offline?.system || dtc.location];
   if (dtc.offline?.area) parts.push(sentence(dtc.offline.area));
   return parts.filter(Boolean).join(" · ");
@@ -54,9 +60,14 @@ function codeMeta(dtc: Dtc) {
 export function Dtcs() {
   const s = useStore(dtcs, (state) => state);
   const hideAi = useStore(settings, (state) => state.values.hideAi);
+  const connected = useStore(connection, (state) => state.connected);
+  const quiet = useStore(connection, (state) => state.vehicleQuiet);
+  const [clearing, setClearing] = useState(false);
   const query = useSearchQuery("view-dtcs");
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => scrollFade(listRef.current), []);
+  const inCar = new Set(s.codes.map((dtc) => dtc.name));
+  const lookup = useCodeLookup(query).filter((code) => !inCar.has(code.name));
 
   const counts: Record<string, number> = { all: s.codes.length, STORED: 0, PENDING: 0, PERMANENT: 0 };
   for (const dtc of s.codes) counts[dtc.status] = (counts[dtc.status] || 0) + 1;
@@ -66,18 +77,19 @@ export function Dtcs() {
   // The search looks at a row's text as shown, open rows included, as before
   // the port; so count after the rows are on screen.
   useEffect(() => {
-    const rows = listRef.current?.querySelectorAll<HTMLElement>(".dtc-row") ?? [];
+    const rows = listRef.current?.querySelectorAll<HTMLElement>(".dtc-row:not(.lookup)") ?? [];
     let matches = 0;
     for (const row of rows) {
       const match = (row.textContent ?? "").toUpperCase().includes(query);
       row.style.display = match ? "" : "none";
       if (match) matches++;
     }
-    reportMatches("view-dtcs", matches);
+    reportMatches("view-dtcs", matches + lookup.length);
   });
 
   let summary: string;
-  if (!s.scanned) summary = "Scan for diagnostic trouble codes";
+  if (quiet) summary = "Your car isn't responding. Turn the ignition on to scan.";
+  else if (!s.scanned) summary = "Scan for diagnostic trouble codes";
   else if (s.codes.length === 0) summary = "No codes found";
   else summary = STATUSES.map((status) => `${counts[status]} ${status}`).join(" | ");
 
@@ -93,12 +105,12 @@ export function Dtcs() {
       </div>
 
       <div className="pid-toolbar dtc-toolbar">
-        <button className="btn primary" id="dtc-scan-button" disabled={s.scanning} onClick={scan}>
+        <button className="btn primary" id="dtc-scan-button" disabled={s.scanning || s.clearing || !connected || quiet} onClick={scan}>
           {s.scanning ? "Scanning…" : "Scan"}
         </button>
-        <HoldButton className="btn dtc-hold" id="dtc-clear-button" title="Hold to clear codes" fillId="btn-hold-fill" onActivate={clearDtcs}>
-          <span>Clear codes</span>
-        </HoldButton>
+        <button className="btn" id="dtc-clear-button" disabled={s.scanning || s.clearing || !connected || quiet} onClick={() => setClearing(true)}>
+          {s.clearing ? "Clearing…" : "Clear codes"}
+        </button>
         <button className="btn" id="dtc-log-file" disabled={s.codes.length === 0} onClick={() => exportDtcs(false)}>
           Export
         </button>
@@ -116,23 +128,108 @@ export function Dtcs() {
         </div>
       </div>
 
-      <div
-        className={s.scanned && s.codes.length === 0 ? "dtc-empty all-clear" : "dtc-empty"}
-        id="dtc-empty"
-        style={{ display: s.codes.length ? "none" : "block" }}
-      >
-        {!s.scanned
-          ? "CONNECT TO YOUR CAR AND HIT SCAN TO SEE IF IT HAS ANY CODES."
-          : "NO CODES. NOTHING STORED, PENDING OR PERMANENT RIGHT NOW."}
-      </div>
+      {s.clearOutcome && <ClearResult outcome={s.clearOutcome} codes={s.codes} scanning={s.scanning} />}
+
+      {s.codes.length === 0 &&
+        query === "" &&
+        !(quiet && !s.scanned) &&
+        (connected ? (
+          <div className={s.scanned ? "dtc-empty all-clear" : "dtc-empty"} id="dtc-empty">
+            {s.scanned ? "NO CODES STORED, PENDING OR PERMANENT." : "PRESS SCAN TO READ YOUR CAR'S CODES."}
+          </div>
+        ) : (
+          <NotConnected>Connect to your car to read its trouble codes. To look up a code without a car, type it in the search box.</NotConnected>
+        ))}
       <div id="dtc-list" className="dtc-list fades" ref={listRef}>
         {visible.map((dtc) => (
           <DtcRow key={rowId(dtc)} dtc={dtc} open={s.openRows.has(rowId(dtc))} hideAi={hideAi} popupCode={popupCode} />
         ))}
+        {lookup.length > 0 && (
+          <div className="dtc-lookup-head">
+            <div className="dtc-section-title">CODE LOOKUP</div>
+            <p>From OBDium's list of codes. Not read from a car.{lookup.length >= 20 && " Showing the first 20. Type more to narrow it down."}</p>
+          </div>
+        )}
+        {lookup.map((code) => (
+          <LookupRow key={code.name} code={code} exact={code.name === query} />
+        ))}
       </div>
 
       {popupCode && <SetupPopup code={popupCode} />}
+      {clearing && <ClearDialog close={() => setClearing(false)} />}
     </Screen>
+  );
+}
+
+/** Codes matching the search in OBDium's own list. Works without a car. */
+function useCodeLookup(query: string): CodeMatch[] {
+  const [found, setFound] = useState<CodeMatch[]>([]);
+  useEffect(() => {
+    if (query.length < 2) {
+      setFound([]);
+      return;
+    }
+    let stale = false;
+    const timer = setTimeout(() => void lookUpCodes(query).then((codes) => !stale && setFound(codes)), 120);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [query]);
+  return found;
+}
+
+const CLEAR_RESULT: Record<ClearOutcome, string> = {
+  cleared: "The car cleared its codes.",
+  partly: "Some of the car's computers cleared their codes. Others refused.",
+  refused: "The car refused to clear its codes. Nothing was cleared.",
+  wrongConditions: "The car refused to clear its codes. Turn the engine off, leave the ignition on, and try again.",
+  noAnswer: "The car did not answer, so the codes may not be cleared.",
+  demoMode: "Demo mode has no car to clear. The recorded codes stay.",
+};
+
+// On the page, not in a notification: those disappear, and can be switched off.
+function ClearResult({ outcome, codes, scanning }: { outcome: ClearOutcome; codes: Dtc[]; scanning: boolean }) {
+  let left = "";
+  if (scanning) left = " Checking what is left.";
+  else if (outcome === "cleared" && codes.some((dtc) => dtc.status !== "PERMANENT")) left = " The codes below came back, so the fault is still there.";
+  else if (outcome === "cleared" && codes.length > 0) left = " Permanent codes stay until the car re-runs the test and passes.";
+  return (
+    <p className={outcome === "cleared" ? "dtc-clear-result" : "dtc-clear-result failed"} id="dtc-clear-result" role="status">
+      {CLEAR_RESULT[outcome] + left}
+    </p>
+  );
+}
+
+// Clearing can't be undone and has effects people don't expect, so it says
+// what they are first.
+function ClearDialog({ close }: { close: () => void }) {
+  const connected = useStore(connection, (s) => s.connected);
+  return (
+    <Dialog title="Clear trouble codes?" close={close}>
+      <p>This turns the check engine light off. It does not fix anything. If the fault is still there, the light comes back.</p>
+      <ul className="dtc-clear-list">
+        <li>The readings saved with the codes are erased. Export the codes first if you still need them.</li>
+        <li>The emissions readiness tests start over. You can fail an inspection until they finish, which can take days of driving.</li>
+      </ul>
+      <p>Turn the ignition on and leave the engine off. Many cars refuse to clear codes while it is running.</p>
+      <footer>
+        <button className="btn" onClick={close}>
+          Cancel
+        </button>
+        <button
+          className="btn primary"
+          id="dtc-clear-confirm"
+          disabled={!connected}
+          onClick={() => {
+            clearDtcs();
+            close();
+          }}
+        >
+          Clear codes
+        </button>
+      </footer>
+    </Dialog>
   );
 }
 
@@ -195,7 +292,7 @@ function DtcRow({ dtc, open, hideAi, popupCode }: { dtc: Dtc; open: boolean; hid
           <CopyButton code={dtc.name} />
         </span>
         <span className="dtc-row-text">
-          <span className="dtc-desc">{hasDescription(dtc) ? dtc.description : "No description for this one"}</span>
+          <span className="dtc-desc">{hasDescription(dtc) ? dtc.description : "No description available"}</span>
           <span className="dtc-meta">{codeMeta(dtc)}</span>
         </span>
         <span className="dtc-tag">{sentence(dtc.status.toLowerCase())}</span>
@@ -206,9 +303,66 @@ function DtcRow({ dtc, open, hideAi, popupCode }: { dtc: Dtc; open: boolean; hid
   );
 }
 
+/** A code from the list: no status, no freeze frame, and nothing for the AI,
+ *  which explains codes read from this car. */
+function LookupRow({ code, exact }: { code: CodeMatch; exact: boolean }) {
+  const [toggled, setToggled] = useState<boolean | null>(null);
+  const open = toggled ?? exact;
+  return (
+    <div className={open ? "dtc-row lookup open" : "dtc-row lookup"}>
+      <div
+        className="dtc-row-head"
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        onClick={() => setToggled(!open)}
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
+          event.preventDefault();
+          setToggled(!open);
+        }}
+      >
+        <span className="dtc-letter">{code.name.charAt(0)}</span>
+        <span className="dtc-code-box">
+          <span className="dtc-code">{code.name}</span>
+          <CopyButton code={code.name} />
+        </span>
+        <span className="dtc-row-text">
+          <span className="dtc-desc">{hasDescription(code) ? code.description : "No description available"}</span>
+          <span className="dtc-meta">{codeMeta(code)}</span>
+        </span>
+        <span className="dtc-chevron"></span>
+      </div>
+      {open && (
+        <div className="dtc-detail">
+          {code.offline && !code.offline.generic && (
+            <p className="dtc-facts dtc-facts-note">
+              Each manufacturer defines this code differently. Look it up for your make.
+            </p>
+          )}
+          <GmNote code={code} />
+          {code.guide && <Guide guide={code.guide} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** "... (GM: Left Front Wheel Speed Sensor)": GM numbers some codes its own way. */
+function GmNote({ code }: { code: CodeMatch }) {
+  const onGm = /\(GM: (.+)\)$/.exec(code.description ?? "")?.[1];
+  if (!onGm || !code.guide) return null;
+  return (
+    <p className="dtc-facts dtc-facts-note">{`On GM vehicles this code is for the ${onGm.toLowerCase()}. The causes below are for other makes.`}</p>
+  );
+}
+
 function DtcDetail({ dtc, hideAi, popupCode }: { dtc: Dtc; hideAi: boolean; popupCode: string | null }) {
   const snapshot = freezeFrameFor(dtc);
   const manufacturerSpecific = Boolean(dtc.offline && !dtc.offline.generic);
+  useStore(dtcs, (s) => s.saved);
+  // An AI explanation is about this car, so it replaces the general one.
+  const explained = !hideAi && Boolean(explanationFor(dtc.name));
 
   return (
     <div className="dtc-detail">
@@ -220,13 +374,15 @@ function DtcDetail({ dtc, hideAi, popupCode }: { dtc: Dtc; hideAi: boolean; popu
             <>
               {" "}
               <span className="dtc-facts-note">
-                {`Every brand uses this code differently, so the description above might be wrong for ${knownMake() ?? "your car"}.`}
+                {`Each manufacturer defines this code differently. The description above may be wrong for ${knownMake() ?? "your car"}.`}
               </span>
             </>
           )}
         </p>
       )}
+      <GmNote code={dtc} />
       {snapshot && <FreezeFrameBox snapshot={snapshot} />}
+      {dtc.guide && !explained && <Guide guide={dtc.guide} />}
       {/* Nothing AI is shown when it is switched off in Preferences. */}
       {!hideAi && (
         <div className="dtc-explain-slot" data-code={dtc.name}>
@@ -242,7 +398,7 @@ function FreezeFrameBox({ snapshot }: { snapshot: FreezeFrame }) {
     <section className="dtc-freeze">
       <div className="dtc-section-title">WHEN THIS CODE WAS SET</div>
       <p className="dtc-freeze-note">
-        What your sensors were reading when the car saved this code. Handy if you're trying to make it happen again.
+        Sensor readings from the moment the car saved this code. Use them to recreate the conditions.
       </p>
       <dl className="dtc-freeze-grid">
         {snapshot.readings!.map((reading, index) => (
@@ -257,6 +413,40 @@ function FreezeFrameBox({ snapshot }: { snapshot: FreezeFrame }) {
 }
 
 // ---------------------------------------------------------- explanations
+
+const LIKELIHOOD = { high: "Most likely", medium: "Possible", low: "Less likely" };
+
+/** What OBDium itself knows about a standard code: free, offline, no AI. */
+function Guide({ guide }: { guide: CodeGuide }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="dtc-answer">
+      {guide.causes.length > 0 && (
+        <Section title="LIKELY CAUSES">
+          <ul className="dtc-causes">
+            {guide.causes.map((c, index) => (
+              <li key={index}>
+                <span className="dtc-likelihood">{c.likelihood === guide.causes[index - 1]?.likelihood ? "" : LIKELIHOOD[c.likelihood]}</span>
+                <span>{c.cause}</span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+      {guide.symptoms.length > 0 && (
+        <Section title="WHAT YOU MAY NOTICE">
+          <p>{guide.symptoms.join(". ")}.</p>
+        </Section>
+      )}
+      <Section title="HOW THE CAR DECIDES">
+        <p className={open ? undefined : "dtc-clamped"}>{guide.summary}</p>
+        <button className="dtc-small-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "Show less" : "Show more"}
+        </button>
+      </Section>
+    </div>
+  );
+}
 
 function ExplanationArea({ dtc, popupCode }: { dtc: Dtc; popupCode: string | null }) {
   const code = dtc.name;
@@ -290,13 +480,13 @@ function ExplanationArea({ dtc, popupCode }: { dtc: Dtc; popupCode: string | nul
       {error && popupCode !== code && <p className="dtc-error">{error}</p>}
       <div className="dtc-explain-row">
         <button
-          className="btn dtc-primary primary"
+          className={dtc.guide ? "btn dtc-primary" : "btn dtc-primary primary"}
           onClick={(event) => {
             event.stopPropagation();
             explain(code);
           }}
         >
-          Explain
+          Explain with AI
         </button>
         <span className="dtc-explain-note">
           {`What it means on ${car ? `your ${car}` : "your car"}, what usually causes it, and what to check first.` +
@@ -378,7 +568,7 @@ function ExplanationView({ dtc, shown, writing = false }: { dtc: Dtc; shown: Sho
       )}
 
       {e.confidence === "low" && (
-        <p className="dtc-caution">The AI wasn't sure about this one on your car, so don't go buying parts off it.</p>
+        <p className="dtc-caution">The AI is not confident about this code on your car. Do not buy parts based on this answer.</p>
       )}
 
       {writing ? (
@@ -388,7 +578,7 @@ function ExplanationView({ dtc, shown, writing = false }: { dtc: Dtc; shown: Sho
         </div>
       ) : (
         <div className="dtc-answer-foot">
-          <span>{`${by}${car ? ` for your ${car}` : ""}. It gets stuff wrong sometimes, so check before you buy parts.`}</span>
+          <span>{`${by}${car ? ` for your ${car}` : ""}. AI makes mistakes. Verify before you buy parts.`}</span>
           <button
             className="dtc-small-btn"
             onClick={(event) => {
@@ -484,7 +674,7 @@ function KeySetup({ code }: { code: string }) {
   let text: string;
   const actions: ReactNode[] = [];
   if (provider.kind === "api") {
-    text = `You only do this once. Each explanation costs a few cents on your ${provider.name} account. Your key stays in your system keychain.`;
+    text = `One-time setup. Each explanation costs a few cents, billed to your ${provider.name} account. Your key is stored in your system keychain.`;
     // Opens the key page in the user's browser, not the app window.
     actions.push(
       <button key="get" className="btn" onClick={() => openInBrowser(provider.keyUrl)}>
@@ -498,9 +688,9 @@ function KeySetup({ code }: { code: string }) {
     // Installed but signed out: one click opens the app's own sign-in page
     // in the browser, and the code is explained as soon as that's done.
     if (signingIn === provider.id) {
-      text = `Finish signing in to ${provider.name} in your browser. ${code} gets explained as soon as you're done.`;
+      text = `Finish signing in to ${provider.name} in your browser. The explanation for ${code} starts when you are done.`;
     } else {
-      text = `You've got ${provider.name} but you're not signed in. Sign in once in your browser and you're good.`;
+      text = `${provider.name} is installed but not signed in. Sign in once, in your browser.`;
       actions.push(
         <button key="signin" className="btn primary" onClick={() => signInAndExplain(code)}>
           Sign in and explain
@@ -508,14 +698,14 @@ function KeySetup({ code }: { code: string }) {
       );
     }
   } else if (provider.ready) {
-    text = `You've already got ${provider.name}, so there's nothing to set up. It runs in an empty folder and can't see your files.`;
+    text = `${provider.name} is installed. No setup needed. It runs in an empty folder and can't see your files.`;
     actions.push(
       <button key="explain" className="btn primary" onClick={() => explain(code)}>
         Explain
       </button>,
     );
   } else {
-    text = `You don't have ${provider.name} on this computer. Install it, sign in, then check again.`;
+    text = `${provider.name} is not installed on this computer. Install it, sign in, then check again.`;
     actions.push(
       <button key="check" className="btn primary" onClick={() => emit("get-ai-status")}>
         Check again

@@ -5,9 +5,9 @@ import { ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { scrollFade } from "../lib/scrollFade";
 import { createStore, useStore } from "../lib/store";
-import { addNotification } from "../state/notifications";
+import { notify } from "../state/notifications";
 import { removeCard } from "../state/readings";
-import { reportMatches, useSearchQuery } from "../state/ui";
+import { goToScreen, reportMatches, useSearchQuery } from "../state/ui";
 import { emit, listen } from "../tauri";
 import { Screen } from "./Screen";
 
@@ -78,14 +78,7 @@ listen<{ connected: boolean }>("connection-status", (payload) => {
 });
 
 listen<IndexPid[] | null>("update-pids", (payload) => {
-  const before = pids.get().indexPids;
-  const indexPids = payload ?? [];
-  const supported = (list: IndexPid[]) => list.filter((pid) => pid.supported).length;
-  const shownNothing = before.length === 0 && pids.get().customPids.length === 0;
-  if (supported(before) !== supported(indexPids) || shownNothing) {
-    addNotification("PID INDEX", "Got the list of what your car supports.");
-  }
-  pids.set({ indexPids });
+  pids.set({ indexPids: payload ?? [] });
 });
 
 function removeCustomPid(name: string) {
@@ -166,10 +159,10 @@ export function Pids() {
 
   let emptyText = "";
   if (visible === 0) {
-    if (all.length === 0) emptyText = "NOTHING HERE YET. CONNECT TO YOUR CAR, OR ADD YOUR OWN PID.";
+    if (all.length === 0) emptyText = "NO PIDS. CONNECT TO YOUR CAR OR ADD YOUR OWN.";
     else if (filter === "custom" && customPids.length === 0)
-      emptyText = "YOU HAVEN'T ADDED ANY YET. HIT ADD PID TO TRACK YOUR OWN.";
-    else emptyText = "NOTHING MATCHES THAT.";
+      emptyText = "NO CUSTOM PIDS. USE ADD PID TO TRACK YOUR OWN.";
+    else emptyText = "NO MATCHES.";
   }
 
   const toggleRow = (key: string) =>
@@ -190,7 +183,7 @@ export function Pids() {
       </div>
 
       <div className="pid-toolbar">
-        <button className="btn" id="pid-add" disabled={formOpen} onClick={() => setFormOpen(true)}>
+        <button className="btn primary" id="pid-add" disabled={formOpen} onClick={() => setFormOpen(true)}>
           Add PID
         </button>
         <div className="pid-filters">
@@ -357,15 +350,15 @@ interface FormValues {
 
 // The first thing still wrong with the form, or null when it can be tracked.
 function formProblem({ name, mode, pid, equation }: FormValues, customPids: CustomPid[]): string | null {
-  if (!name) return "Give it a name. That's what shows up on Live data.";
+  if (!name) return "Enter a name. It is shown on Live data.";
   if (customPids.some((other) => other.name.toUpperCase() === name.toUpperCase())) {
-    return "You've already got one with that name.";
+    return "A PID with that name already exists.";
   }
   if (!/^[0-9A-F]{2}$/.test(mode)) return "Mode is two hex digits, like 01 or 22.";
   if (!/^([0-9A-F]{2}){1,3}$/.test(pid)) return "PID is two, four or six hex digits, like 0C or 1234.";
-  if (!equation) return "Now the math that turns the reply into a number, like (256*A+B)/4.";
+  if (!equation) return "Enter the equation that turns the reply into a number, like (256*A+B)/4.";
   if (!/^[A-E0-9+\-*/%^().\s]+$/.test(equation)) {
-    return "Only A to E, numbers and + - * / ( ) work in here.";
+    return "Only A to E, numbers and + - * / % ^ ( ) are allowed.";
   }
   if (!/[A-E]/.test(equation)) return "Use at least one byte from the reply: A, B, C, D or E.";
   return null;
@@ -422,7 +415,7 @@ function PidForm({ customPids, onClose }: { customPids: CustomPid[]; onClose: ()
     pids.set(({ customPids }) => ({ customPids: [...customPids, customPid] }));
     saveCustomPids();
     emit("track-custom-pid", customPid);
-    addNotification("CUSTOM PID", `Tracking ${customPid.name}. It's on Live data now.`);
+    notify({ key: "custom-pid", kind: "done", text: `${customPid.name} was added to Live data.`, action: { label: "View", run: () => goToScreen("dashboard") } });
     onClose();
   };
 
@@ -458,7 +451,7 @@ function PidForm({ customPids, onClose }: { customPids: CustomPid[]; onClose: ()
       </div>
       <div className="pid-form-footer">
         <span className={"pid-form-hint" + (tried && problem ? " problem" : "")} id="pid-form-hint">
-          {problem ?? `Good to go. Asks your car for ${command} every second and puts it on Live data.`}
+          {problem ?? `Sends ${command} to your car every second and shows the result on Live data.`}
         </span>
         <button type="button" className="btn" id="pid-form-cancel" onClick={onClose}>
           Cancel

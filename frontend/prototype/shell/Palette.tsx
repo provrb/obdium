@@ -4,8 +4,8 @@
 import { CornerDownLeft, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "../../src/lib/store";
-import { connection, connectWithChoices, disconnectElm } from "../../src/state/connection";
-import { scan as scanDtcs } from "../../src/state/dtcs";
+import { connection, connectWithChoices, disconnectElm, portLabel } from "../../src/state/connection";
+import { hasDescription, lookUpCodes, scan as scanDtcs } from "../../src/state/dtcs";
 import { dashboard } from "../../src/state/readings";
 import { settings, updateSettings } from "../../src/state/settings";
 import { ui } from "../../src/state/ui";
@@ -13,7 +13,7 @@ import { ACCENTS, library, recentSpaces, TEMPLATES } from "./library";
 import { createAndOpen, nav, openPage, openSpace, PAGES, toggleCollapsed } from "./nav";
 import { MOD } from "./NavSidebar";
 
-type Kind = "Page" | "Space" | "Template" | "Action" | "Reading" | "Preference";
+type Kind = "Page" | "Space" | "Template" | "Action" | "Reading" | "Preference" | "Code";
 
 interface Item {
   id: string;
@@ -33,6 +33,7 @@ const KIND_WEIGHT: Record<Kind, number> = {
   Template: 20,
   Preference: 15,
   Reading: 10,
+  Code: 0,
 };
 
 // ------------------------------------------------------------- frecency
@@ -172,9 +173,9 @@ function useItems(): Item[] {
         id: "action:connect",
         kind: "Action",
         title: "Connect",
-        hint: `${connection.get().serialPort} · change it on the Connection page`,
+        hint: connection.get().serialPort ? `${portLabel(connection.get().serialPort)} · change it on the Connection page` : "Select an adapter first",
         aliases: ["open adapter", "elm327"],
-        run: connectWithChoices,
+        run: () => (connection.get().serialPort ? connectWithChoices() : openPage("connect-settings")),
       });
     }
 
@@ -227,10 +228,45 @@ function suggestions(items: Item[], uses: ReturnType<typeof loadUses>) {
   );
 }
 
+/** Trouble codes from OBDium's own list, car or no car. */
+function useCodeItems(query: string): Item[] {
+  const [items, setItems] = useState<Item[]>([]);
+  const q = query.trim();
+  useEffect(() => {
+    if (q.length < 3) {
+      setItems([]);
+      return;
+    }
+    let stale = false;
+    const timer = setTimeout(async () => {
+      const codes = await lookUpCodes(q);
+      if (stale) return;
+      setItems(
+        codes.slice(0, CODES_SHOWN).map((code) => ({
+          id: `code:${code.name}`,
+          kind: "Code",
+          title: code.name,
+          hint: hasDescription(code) ? code.description! : "Look up this code",
+          run: () => {
+            openPage("view-dtcs");
+            ui.set({ searchText: code.name });
+          },
+        })),
+      );
+    }, 120);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [q]);
+  return items;
+}
+
 // ---------------------------------------------------------------- palette
 
 const LIMIT = 50;
 const SPACES_SHOWN = 6;
+const CODES_SHOWN = 6;
 
 export function Palette() {
   const open = useStore(nav, (s) => s.paletteOpen);
@@ -253,6 +289,7 @@ export function Palette() {
 function PaletteDialog() {
   const items = useItems();
   const [query, setQuery] = useState("");
+  const codes = useCodeItems(query);
   const [selected, setSelected] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -263,7 +300,7 @@ function PaletteDialog() {
     const q = query.trim().toLowerCase();
     if (q === "") return suggestions(items, uses);
     let spacesShown = 0;
-    return items
+    const found = items
       .map((item) => ({ item, score: score(q, item, uses) }))
       .filter((r) => r.score > 0)
       .sort((a, b) => b.score - a.score)
@@ -272,7 +309,9 @@ function PaletteDialog() {
       .filter((r) => r.item.kind !== "Space" || spacesShown++ < SPACES_SHOWN)
       .slice(0, LIMIT)
       .map((r) => r.item);
-  }, [items, query]);
+    // "P0174" is a code, so codes come first. Words find pages first.
+    return /^[pcbu][0-3][0-9a-f]+$/.test(q) ? [...codes, ...found] : [...found, ...codes];
+  }, [items, codes, query]);
 
   useEffect(() => setSelected(0), [query]);
   useEffect(() => input.current?.focus(), []);

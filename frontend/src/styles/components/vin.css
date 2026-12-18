@@ -13,32 +13,112 @@
   height: 215px;
 }
 
-.vin-results {
+.vin-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
-  display: flex;
-  gap: 40px;
-  margin-top: 20px;
-  flex-wrap: wrap;
-  height: 100%;
+  padding: 0 4px 16px 0;
 }
 
-.vin-column {
+/* The VIN taken apart: what each group of characters says. */
+.vin-parts {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  margin-bottom: 26px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card, 8px);
+  user-select: text;
+}
+.vin-part {
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  padding: 12px 14px;
+  border-left: 1px solid var(--line);
 }
-
-.vin-label .label {
-  font-size: 11px;
-  color: var(--text-cool);
-  font-weight: 500;
-  text-transform: uppercase;
+.vin-part:first-child {
+  border-left: none;
 }
-
-.vin-label .value {
-  font-size: 15px;
-  font-weight: 700;
+.vin-part b {
   color: var(--text);
-  margin-bottom: -7px;
-  max-width: 400px;
+  font: 600 17px/1.2 var(--mono, monospace);
+  letter-spacing: 0.06em;
+}
+.vin-part-name {
+  margin-top: 8px;
+  color: var(--text);
+  font: 500 12.5px/1.4 var(--ui, "Montserrat", sans-serif);
+}
+.vin-part-about {
+  color: var(--faint);
+  font: 12px/1.4 var(--ui, "Montserrat", sans-serif);
+}
+
+.vin-section {
+  margin-bottom: 26px;
+}
+.vin-section-title {
+  margin-bottom: 4px;
+}
+.vin-section-about {
+  max-width: 110ch;
+  margin: 0 0 12px 1.5px;
+  color: var(--quiet);
+  font: 13px/1.5 var(--ui, "Montserrat", sans-serif);
+}
+
+/* Live data's cards. The values here are words as often as numbers, so
+   they are a size down and wrap. */
+.vin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 12px;
+}
+.vin-grid .card {
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 16px 18px;
+  user-select: text;
+}
+.vin-grid .card h3 {
+  font-size: 0.8rem;
+}
+.vin-grid .vin-value {
+  font-size: 1.3rem;
+  line-height: 1.2;
+  text-transform: uppercase;
+  overflow-wrap: break-word;
+}
+/* A phrase rather than a value: two or three lines, not five. */
+.vin-grid .vin-value.long {
+  font-size: 0.95rem;
+  line-height: 1.35;
+}
+.vin-grid .vin-value .unit {
+  margin-left: 5px;
+  font-size: 0.95rem;
+  text-transform: none;
+}
+.vin-about {
+  color: var(--faint);
+  font: 12px/1.4 var(--ui, "Montserrat", sans-serif);
+}
+
+@media (max-width: 1100px) {
+  .vin-parts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .vin-part:nth-child(4) {
+    border-left: none;
+  }
+  .vin-part:nth-child(n + 4) {
+    border-top: 1px solid var(--line);
+  }
+}
+
+.vin-problem {
+  max-width: 640px;
+  margin: 4px 0 14px;
+  color: var(--warn);
+  font-size: 0.85rem;
+  line-height: 1.5;
 }

@@ -1,7 +1,8 @@
-use std::{collections::HashMap, fs};
+use std::{collections::HashMap, fs, path::Path};
 
 use crate::{
     cmd::{Command, CommandType},
+    logs,
     obd::OBD,
     response::Response,
 };
@@ -44,6 +45,7 @@ impl OBD {
         self.recorded_replies = None;
         if state {
             self.requests_path = path;
+            logs::about_to_record(Path::new(&self.requests_path));
 
             match fs::OpenOptions::new()
                 .create(true)
@@ -65,12 +67,23 @@ impl OBD {
         println!("Recording requests: {state:?}");
     }
 
+    /// Whether readings come from a recording (demo mode too), not a car.
+    pub fn is_replaying(&self) -> bool {
+        self.replay_requests
+    }
+
     pub fn replay_requests(&mut self, state: bool) {
         // Read the file again on the next request, in case it changed.
         self.recorded_replies = None;
 
         // stop recording when replaying
         if state {
+            // Nothing recorded since the app opened: play the last recording
+            // rather than the demo's.
+            let last = logs::default_recording();
+            if self.requests_path == logs::DEMO_RECORDING && last.is_file() {
+                self.requests_path = last.to_string_lossy().into_owned();
+            }
             self.reset_played_flags();
             self.record_requests = false;
         }
@@ -80,6 +93,10 @@ impl OBD {
     }
 
     pub(crate) fn save_request(&mut self, request: &Command, response: &Response) {
+        logs::while_open(|| self.append_request(request, response));
+    }
+
+    fn append_request(&self, request: &Command, response: &Response) {
         // get the current file contents
         let mut contents_json = {
             let contents = fs::read_to_string(&self.requests_path).expect("file read error");

@@ -47,6 +47,18 @@ describe("Space document conversion", () => {
     expect(out.layout.items.find((i) => i.i === "w4")).toEqual({ i: "w4", x: 0, y: 7, w: 3, h: 2 });
   });
 
+  it("keeps each kind's settings", () => {
+    const widgets: SpaceDocument["widgets"] = {
+      w1: { kind: "gauge", version: 1, bindings: { value: ["obd.01.0C"] }, config: { min: 0, max: 8000, precision: 0 } },
+      w2: { kind: "list", version: 1, bindings: { readings: ["obd.01.0C", "obd.01.05"] }, config: { label: "Engine" } },
+      w3: { kind: "vehicle", version: 1, config: { vin: false } },
+      w4: { kind: "value", version: 1, bindings: { value: ["obd.01.05"] }, config: { extremes: false } },
+    };
+    const doc = { ...battery, widgets };
+    expect(toWidgets(doc).map((w) => w.kind).sort()).toEqual(["gauge", "list", "value", "vehicle"]);
+    expect(toDocument(doc, toWidgets(doc)).widgets).toEqual(widgets);
+  });
+
   it("writes edits back, dropping settings that are cleared", () => {
     const widgets = toWidgets(battery);
     widgets[0] = { ...widgets[0], label: undefined, bindings: ["obd.01.42", "adapter.voltage"] };

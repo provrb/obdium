@@ -8,11 +8,13 @@ export function Dialog({ title, children, close }: { title: string; children: Re
   useLayoutEffect(() => {
     const element = ref.current!;
     element.showModal();
+    // Otherwise it starts on Close, the first button in the box.
+    element.querySelector<HTMLElement>("[data-focus]")?.focus();
     return () => element.close();
   }, []);
   return createPortal(
     <dialog className="alt-dialog" ref={ref} aria-labelledby={id} onCancel={event => { event.preventDefault(); close(); }}>
-      <header><h2 id={id}>{title}</h2><button className="btn icon" aria-label="Close" onClick={close}><X size={15}/></button></header>
+      <header><h2 id={id}>{title}</h2><button className="pk-close" aria-label="Close" onClick={close}><X size={15}/></button></header>
       {children}
     </dialog>, document.body);
 }

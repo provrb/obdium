@@ -9,6 +9,7 @@ import { createStore } from "../../src/lib/store";
 import { connection } from "../../src/state/connection";
 import { listen } from "../../src/tauri";
 import { sourceForLegacy, sourceInfo, type SourceInfo } from "./sources";
+import { written } from "./units";
 
 export interface Sample {
   /** Milliseconds, performance.now() clock. */
@@ -17,8 +18,8 @@ export interface Sample {
   v: number | null;
 }
 
-/** Ten minutes at the fastest rate the prototype samples (2 a second). */
-const CAPACITY = 1200;
+/** Ten minutes at the fastest rate a reading is asked for (4 a second). */
+const CAPACITY = 2400;
 
 interface Series {
   samples: Sample[];
@@ -72,7 +73,7 @@ listen<{ name: string; value: number; unit: string }>("update-card", (payload) =
   const source = sourceForLegacy(payload.name ?? "");
   if (!source || !connection.get().connected || (source.requires === "vehicle" && connection.get().vehicleQuiet)) return;
   const noData = !Number.isFinite(payload.value) || (payload.unit ?? "").trim().toUpperCase() === "NO DATA";
-  push(source.id, noData ? null : payload.value, noData ? undefined : payload.unit);
+  push(source.id, noData ? null : payload.value, noData ? undefined : written(payload.unit ?? ""));
 });
 
 // When the link drops, every series gets a gap, so no line is drawn across
@@ -130,8 +131,8 @@ export type SourceState =
 export function stateOf(id: string): SourceState {
   const source = sourceInfo(id);
   const link = connection.get();
-  if (!source) return { kind: "unsupported", why: "Unknown reading" };
-  if (source.supported === false || (link.connected && unsupported.get().ids.has(id))) return { kind: "unsupported", why: "This vehicle doesn't report it" };
+  if (!source) return { kind: "unsupported", why: id.startsWith("mfr.") ? "This car has no such maker reading" : "Unknown reading" };
+  if (link.connected && unsupported.get().ids.has(id)) return { kind: "unsupported", why: "This vehicle doesn't report it" };
   if (!link.connected) return { kind: "disconnected" };
   if (link.demo && source.requires === "adapter" && source.kind === "number")
     return { kind: "unsupported", why: "The demo recording has no adapter readings" };
@@ -145,7 +146,7 @@ export function stateOf(id: string): SourceState {
   if (!last) return { kind: "waiting" };
   if (last.v === null) return { kind: "no-data" };
   const age = performance.now() - last.t;
-  if (age > Math.max(3000, source.interval * 1.5)) return { kind: "stale", age };
+  if (age > Math.max(3000, source.interval * 2.5)) return { kind: "stale", age };
   return { kind: "live" };
 }
 

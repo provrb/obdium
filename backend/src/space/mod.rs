@@ -5,7 +5,7 @@
 //! untrusted input: it is size- and depth-limited before parsing, migrated to
 //! the current format, then validated against the widget catalog and the
 //! source id grammar. Validation reports every problem at once, as JSON
-//! pointer paths with stable codes, so the editor, import and (later) MCP
+//! pointer paths with stable codes, so the editor, import and the agent
 //! tools can all act on them.
 //!
 //! A document can only *name* readings. It holds no commands, no code and no
@@ -20,10 +20,14 @@
 //! - [`migrate`]: format versions.
 //! - [`store`]: the on-disk library (atomic writes, index, trash, quarantine).
 //! - [`portable`]: import and export, with the privacy review.
+//! - [`readings`]: the readings there are, and which of them a car has.
+//! - [`edit`]: building and changing a Space for the agent tools.
 
+pub mod edit;
 pub mod migrate;
 pub mod model;
 pub mod portable;
+pub mod readings;
 pub mod source_id;
 pub mod store;
 pub mod validate;

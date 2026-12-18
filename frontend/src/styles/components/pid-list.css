@@ -73,7 +73,7 @@
    fields in one row with their labels above, then the hint and actions. */
 .pid-form {
   flex: none;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
   padding: 14px 16px;
   border: 1px solid var(--line);
   border-radius: var(--r, 6px);

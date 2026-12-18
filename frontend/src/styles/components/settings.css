@@ -141,3 +141,17 @@
 .set-stack .ai-key-status:not(.ok, .error) {
   color: var(--dim);
 }
+
+/* Searching: groups with no matching rows go away, and what's left reads
+   as one list. */
+.set-group:not(:has(.set-row)) {
+  display: none;
+}
+.set-columns.searching {
+  grid-template-columns: minmax(0, 620px);
+}
+.set-none {
+  padding: 24px 2px;
+  color: var(--faint);
+  font: 13px/1.4 var(--ui, "Montserrat", sans-serif);
+}

@@ -2,7 +2,8 @@
 // and the sidebar's width, collapsed state and open sections.
 
 import { createStore } from "../../src/lib/store";
-import { showScreen, ui, type ScreenId } from "../../src/state/ui";
+import { setNavigator, showScreen, ui, type ScreenId } from "../../src/state/ui";
+import { appWindow } from "../../src/tauri";
 import { createSpace, touchSpace } from "./library";
 
 export type SectionId = "spaces" | "diagnostics" | "vehicle" | "tools";
@@ -20,7 +21,9 @@ export const PAGES: Page[] = [
   { screen: "graphs", title: "Graphs", section: "diagnostics", aliases: ["charts", "plot"] },
   { screen: "view-dtcs", title: "Trouble codes", section: "diagnostics", aliases: ["dtc", "codes", "check engine", "freeze frame", "mil"] },
   { screen: "readiness-tests", title: "Readiness", section: "diagnostics", aliases: ["monitors", "i/m", "emissions", "smog"] },
+  { screen: "monitor-tests", title: "Test results", section: "diagnostics", aliases: ["mode 06", "mode 6", "misfire", "cylinder", "on-board tests", "limits"] },
   { screen: "vin", title: "Vehicle & VIN", section: "vehicle", aliases: ["vin", "decode", "car"] },
+  { screen: "maker-readings", title: "Maker readings", section: "vehicle", aliases: ["manufacturer", "mode 22", "enhanced", "extended pids", "oem", "transmission", "obdb"] },
   { screen: "edit", title: "PIDs", section: "vehicle", aliases: ["supported pids", "custom pid", "parameters"] },
   { screen: "terminal", title: "Terminal", section: "tools", aliases: ["console", "at commands", "elm327"] },
   { screen: "agent", title: "Agent access", section: "tools", aliases: ["mcp", "ai", "claude", "server"] },
@@ -38,10 +41,12 @@ interface Saved {
   width: number;
   closed: SectionId[];
   showAllPinned: boolean;
+  /** Space ids in the order they were dragged into. */
+  order: string[];
 }
 
 function load(): Saved {
-  const fallback: Saved = { collapsed: false, width: 236, closed: [], showAllPinned: false };
+  const fallback: Saved = { collapsed: false, width: 236, closed: [], showAllPinned: false, order: [] };
   try {
     return { ...fallback, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
   } catch {
@@ -65,8 +70,8 @@ export const nav = createStore({
 });
 
 nav.subscribe(() => {
-  const { collapsed, width, closed, showAllPinned } = nav.get();
-  try { localStorage.setItem(KEY, JSON.stringify({ collapsed, width, closed, showAllPinned })); }
+  const { collapsed, width, closed, showAllPinned, order } = nav.get();
+  try { localStorage.setItem(KEY, JSON.stringify({ collapsed, width, closed, showAllPinned, order })); }
   catch { /* Navigation still works without local preferences. */ }
 });
 
@@ -88,11 +93,19 @@ function defer(action: () => void) {
   return true;
 }
 
+/** Closes the app, after asking about a layout that isn't saved. */
+export function closeWindow() {
+  if (defer(() => appWindow().close())) return;
+  appWindow().close();
+}
+
 export function openPage(screen: ScreenId) {
   if (defer(() => openPage(screen))) return;
   nav.set({ openSpace: null });
   showScreen(screen);
 }
+
+setNavigator(openPage);
 
 export function openSpace(id: string) {
   if (nav.get().openSpace === id || defer(() => openSpace(id))) return;

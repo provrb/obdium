@@ -10,6 +10,7 @@ use std::sync::{
 
 use obdium::mcp::{
     server::{self, RunningServer},
+    spaces::SpaceAccess,
     McpContext,
 };
 use once_cell::sync::Lazy;
@@ -17,7 +18,9 @@ use serde::{Deserialize, Serialize};
 use tauri::{async_runtime::spawn, Emitter, Listener, Manager, WebviewWindow};
 
 use super::{
+    maker,
     mcp_clients::{self, ClientDirs, ClientState},
+    spaces::Spaces,
     ACTIVE_OBD,
 };
 
@@ -26,6 +29,10 @@ static MCP_SERVER: Lazy<Mutex<Option<RunningServer>>> = Lazy::new(|| Mutex::new(
 /// Whether agents may clear trouble codes and send raw commands.
 /// Shared with the running server so the toggle takes effect immediately.
 static MCP_ALLOW_WRITES: Lazy<Arc<AtomicBool>> = Lazy::new(|| Arc::new(AtomicBool::new(false)));
+
+/// Whether agents may create, change and delete Spaces. Separate from the
+/// car, so allowing one never allows the other.
+static MCP_ALLOW_SPACES: Lazy<Arc<AtomicBool>> = Lazy::new(|| Arc::new(AtomicBool::new(false)));
 
 /// Agent config files are edited one switch at a time.
 static CLIENT_CONFIG_LOCK: Mutex<()> = Mutex::new(());
@@ -41,6 +48,8 @@ static START_LOCK: Lazy<tokio::sync::Mutex<()>> = Lazy::new(|| tokio::sync::Mute
 #[serde(rename_all = "camelCase")]
 struct StartPayload {
     allow_writes: bool,
+    #[serde(default)]
+    allow_spaces: bool,
 }
 
 #[derive(Deserialize)]
@@ -57,6 +66,7 @@ struct McpStatus {
     url: Option<String>,
     port: Option<u16>,
     allow_writes: bool,
+    allow_spaces: bool,
     clients: Vec<ClientState>,
     error: Option<String>,
 }
@@ -86,6 +96,7 @@ fn send_status(window: &WebviewWindow, error: Option<String>) {
             url: server.as_ref().map(RunningServer::url),
             port: server.as_ref().map(RunningServer::port),
             allow_writes: MCP_ALLOW_WRITES.load(Ordering::Relaxed),
+            allow_spaces: MCP_ALLOW_SPACES.load(Ordering::Relaxed),
             clients,
             error,
         }
@@ -96,6 +107,18 @@ fn send_status(window: &WebviewWindow, error: Option<String>) {
 
 fn context_for(window: &Arc<WebviewWindow>) -> McpContext {
     let window = Arc::clone(window);
+
+    let spaces = window.app_handle().state::<Spaces>();
+    let space_window = Arc::clone(&window);
+    let spaces = SpaceAccess {
+        store: Arc::clone(&spaces.store),
+        allow_changes: Arc::clone(&MCP_ALLOW_SPACES),
+        editing: Arc::clone(&spaces.editing),
+        maker: Arc::new(|| (maker::current().0, maker::answered())),
+        changed: Arc::new(move |change| {
+            let _ = space_window.emit("space-changed", change);
+        }),
+    };
 
     let explanation_window = Arc::clone(&window);
     McpContext::new(
@@ -108,6 +131,7 @@ fn context_for(window: &Arc<WebviewWindow>) -> McpContext {
     .with_explanations(Arc::new(move |shown| {
         let _ = explanation_window.emit("dtc-explanation", shown);
     }))
+    .with_spaces(spaces)
 }
 
 /// Starts the server unless it is already running and returns its URL.
@@ -160,6 +184,7 @@ pub fn listen_mcp(window: &Arc<WebviewWindow>) {
     window.listen("mcp-start", move |event| {
         if let Ok(payload) = serde_json::from_str::<StartPayload>(event.payload()) {
             MCP_ALLOW_WRITES.store(payload.allow_writes, Ordering::Relaxed);
+            MCP_ALLOW_SPACES.store(payload.allow_spaces, Ordering::Relaxed);
         }
 
         let window = Arc::clone(&window_arc);
@@ -185,6 +210,14 @@ pub fn listen_mcp(window: &Arc<WebviewWindow>) {
     window.listen("mcp-set-allow-writes", move |event| {
         if let Ok(allow) = serde_json::from_str::<bool>(event.payload()) {
             MCP_ALLOW_WRITES.store(allow, Ordering::Relaxed);
+        }
+        send_status(&window_arc, None);
+    });
+
+    let window_arc = Arc::clone(window);
+    window.listen("mcp-set-allow-spaces", move |event| {
+        if let Ok(allow) = serde_json::from_str::<bool>(event.payload()) {
+            MCP_ALLOW_SPACES.store(allow, Ordering::Relaxed);
         }
         send_status(&window_arc, None);
     });

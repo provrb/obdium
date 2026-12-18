@@ -488,6 +488,8 @@ struct FakeElm {
     written: Vec<u8>,
     pending: VecDeque<u8>,
     tick: u32,
+    /// How long the adapter and car take to answer.
+    latency: Duration,
     log: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
 }
 
@@ -511,6 +513,7 @@ impl Write for FakeElm {
             if b == b'\r' {
                 let cmd = String::from_utf8_lossy(&self.written).to_string();
                 self.log.lock().unwrap().push(cmd.clone());
+                std::thread::sleep(self.latency);
                 let reply = self
                     .replies
                     .get(&cmd)
@@ -611,7 +614,14 @@ impl serialport::SerialPort for FakeElm {
     }
 }
 
-fn fake_obd(replies: &[(&str, &str)]) -> (OBD, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+pub(crate) fn fake_obd(replies: &[(&str, &str)]) -> (OBD, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    slow_fake_obd(replies, Duration::ZERO)
+}
+
+fn slow_fake_obd(
+    replies: &[(&str, &str)],
+    latency: Duration,
+) -> (OBD, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
     let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let port = FakeElm {
         replies: replies
@@ -621,6 +631,7 @@ fn fake_obd(replies: &[(&str, &str)]) -> (OBD, std::sync::Arc<std::sync::Mutex<V
         written: Vec::new(),
         pending: VecDeque::new(),
         tick: 0,
+        latency,
         log: log.clone(),
     };
     (OBD::with_port(Box::new(port)), log)
@@ -713,4 +724,153 @@ fn demo_mode_never_simulates_adapter_voltage() {
     obd.connect("DEMO MODE", 38400, 0).unwrap();
     assert!(obd.vehicle_responding());
     assert_eq!(obd.adapter_voltage(), None);
+}
+
+/// How many readings a second one adapter can give, for the performance
+/// baseline (docs/performance-baseline.md). Timing, so it isn't part of the
+/// normal run: cargo test --release adapter_rate -- --ignored --nocapture
+#[test]
+#[ignore]
+fn adapter_rate_baseline() {
+    let replies = [
+        ("010C", "7E8 04 41 0C 0C 80\r"),
+        ("0105", "7E8 03 41 05 7B\r"),
+        ("0142", "7E8 04 41 42 37 5A\r"),
+        ("010D", "7E8 03 41 0D 00\r"),
+    ];
+    for (name, ms) in [("fast CAN", 50), ("slow clone", 120), ("K-line", 250)] {
+        let (mut obd, log) = slow_fake_obd(&replies, Duration::from_millis(ms));
+        let start = std::time::Instant::now();
+        while start.elapsed() < Duration::from_secs(10) {
+            obd.rpm();
+            obd.coolant_temp();
+            obd.control_module_voltage();
+            obd.vehicle_speed();
+        }
+        let sent = log.lock().unwrap().len() as f64;
+        let each = start.elapsed().as_secs_f64() * 1000.0 / sent;
+        println!("{name}: {ms} ms adapter, {:.1} requests/s, {each:.1} ms each", 1000.0 / each);
+    }
+}
+
+#[test]
+fn clear_reply_reads_every_computer() {
+    use crate::diagnostics::{clear_reply, ClearFailure::*};
+    for (raw, expected) in [
+        ("7E8 01 44 \r\r", Ok(())),
+        ("7E8 01 44 \r7E9 01 44 \r\r", Ok(())),
+        ("18 DA F1 10 01 44 \r\r", Ok(())),
+        ("48 6B 10 44 07 \r\r", Ok(())),
+        ("44 \r\r", Ok(())),
+        ("SEARCHING...\r7E8 01 44 \r\r", Ok(())),
+        ("7E8 03 7F 04 78 \r7E8 01 44 \r\r", Ok(())),
+        ("7E8 03 7F 04 22 \r\r", Err(WrongConditions)),
+        ("7E8 03 7F 04 11 \r\r", Err(Refused)),
+        ("7E8 01 44 \r7E9 03 7F 04 22 \r\r", Err(Partly)),
+        ("7E8 03 7F 04 78 \r\r", Err(NoAnswer)),
+        ("NO DATA\r\r", Err(NoAnswer)),
+        ("", Err(NoAnswer)),
+        // Another service's reply says nothing about clearing.
+        ("7E8 04 41 0C 44 80 \r\r", Err(NoAnswer)),
+    ] {
+        assert_eq!(clear_reply(raw), expected, "{raw:?}");
+    }
+}
+
+#[test]
+fn demo_mode_does_not_pretend_to_clear_codes() {
+    let mut obd = OBD::new();
+    obd.connect("DEMO MODE", 38400, 0).unwrap();
+    assert!(obd.clear_trouble_codes().is_err());
+}
+
+#[test]
+fn supported_pids_combine_every_computer() {
+    let (mut obd, log) = fake_obd(&[
+        // Engine: 0C and "there is more". Transmission: only 0D.
+        (
+            "0100",
+            "7E8 06 41 00 00 10 00 01 \r7E9 06 41 00 00 08 00 00 \r\r",
+        ),
+        // 33, and nothing after 40.
+        ("0120", "7E8 06 41 20 00 00 20 00 \r\r"),
+    ]);
+    let pids = obd.supported_pids();
+    for pid in [0x0C, 0x0D, 0x33] {
+        assert!(pids.worth_asking(pid), "{pid:02X}");
+    }
+    for pid in [0x05, 0x2F, 0x42, 0xA6] {
+        assert!(!pids.worth_asking(pid), "{pid:02X}");
+    }
+    assert_eq!(*log.lock().unwrap(), ["0100", "0120"]);
+}
+
+#[test]
+fn a_car_that_does_not_say_has_everything_tried() {
+    let (mut obd, _) = fake_obd(&[("0100", "NO DATA\r\r")]);
+    assert!(obd.supported_pids().worth_asking(0x0C));
+}
+
+/// Expected values worked out from the OBDb SAEJ1979 tables.
+#[test]
+fn readings_follow_the_standard() {
+    use crate::scalar::Unit;
+    let read = |request: &str, reply: &str, get: fn(&mut OBD) -> crate::scalar::Scalar| {
+        let value = get(&mut fake_obd(&[(request, reply)]).0);
+        (value.unit != Unit::NoData).then_some(value.value)
+    };
+    let turbo = |reply| read("0174", reply, |o| o.turbocharger_rpm());
+    assert_eq!(turbo("7E8 07 41 74 01 27 10 00 00 \r\r"), Some(100_000.0));
+    assert_eq!(turbo("7E8 07 41 74 02 00 00 27 10 \r\r"), Some(100_000.0));
+    assert_eq!(turbo("7E8 07 41 74 00 27 10 00 00 \r\r"), None);
+
+    let evap = |reply| read("0132", reply, |o| o.evap_system_vapor_pressure());
+    assert_eq!(evap("7E8 04 41 32 FF 9C \r\r"), Some(-25.0));
+    assert_eq!(evap("7E8 04 41 32 00 64 \r\r"), Some(25.0));
+
+    let fuel = read("019D", "7E8 06 41 9D 01 F4 01 F4 \r\r", |o| o.engine_fuel_rate());
+    assert_eq!(fuel, Some(10.0));
+
+    let trim = |reply| {
+        read("0115", reply, |o| {
+            o.read_oxygen_sensor(&crate::SensorNumber::Sensor2).1
+        })
+    };
+    assert_eq!(trim("7E8 04 41 15 94 80 \r\r"), Some(0.0));
+    assert_eq!(trim("7E8 04 41 15 94 FF \r\r"), None);
+}
+
+#[test]
+fn readiness_comes_from_the_monitor_bytes() {
+    let status = |replies: &[(&str, &str)]| {
+        let mut obd = fake_obd(replies).0;
+        let tests = [obd.get_common_tests_status().to_vec(), obd.get_advanced_tests_status().to_vec()].concat();
+        move |name: &str| {
+            let test = tests.iter().find(|t| t.name == name).unwrap_or_else(|| panic!("{name}"));
+            (test.available, test.complete, test.this_drive)
+        }
+    };
+    // Petrol: misfire, fuel system and components there, fuel system not
+    // finished. Catalyst (bit 0) and evaporative (bit 2), the latter not
+    // finished. On this drive only misfire and catalyst are done. The gearbox
+    // answers first, with nothing.
+    let petrol = status(&[
+        ("0101", "7E9 06 41 01 00 00 00 00 \r7E8 06 41 01 81 27 05 04 \r\r"),
+        ("0141", "7E8 06 41 41 00 67 05 04 \r\r"),
+    ]);
+    assert_eq!(petrol("Misfire"), (true, true, Some(true)));
+    assert_eq!(petrol("Fuel System"), (true, false, Some(false)));
+    assert_eq!(petrol("Components"), (true, true, Some(false)));
+    assert_eq!(petrol("Catalyst"), (true, true, Some(true)));
+    assert_eq!(petrol("Evaporative System"), (true, false, Some(false)));
+    assert!(!petrol("Secondary Air System").0);
+
+    // A diesel, which doesn't have PID 41.
+    let diesel = status(&[("0101", "7E8 06 41 01 00 0F 40 40 \r\r")]);
+    assert_eq!(diesel("Misfire"), (true, true, None));
+    assert_eq!(diesel("Particulate Filter"), (true, false, None));
+    assert_eq!(
+        fake_obd(&[("0101", "7E8 06 41 01 00 0F 40 40 \r\r")]).0.get_engine_type(),
+        crate::engine::EngineType::CompressionIgnition
+    );
 }

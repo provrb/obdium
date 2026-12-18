@@ -1,115 +1,132 @@
-.notification {
-  position: relative;
-  background-color: var(--raised);
-  color: var(--text-cool);
-  border-radius: 5px;
-  /* Grow with the message (connection errors can run to a few lines) */
-  min-height: 120px;
-  box-sizing: border-box;
-  padding-bottom: 14px;
-  width: 350px;
-  border: 1px solid var(--line-faint);
-  opacity: 1;
-  transform: translateY(0);
-  transition:
-    opacity 0.2s ease,
-    transform 0.2s ease,
-    margin 0.2s ease;
-}
-
-.notification-hint {
-  padding-left: 12px;
-  padding-top: 4px;
-  padding-bottom: 4px;
-  font-size: 0.75rem;
-  color: #9a9fa3;
-  font-weight: 400;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-bottom: 1px solid var(--line-faint);
-}
-
-.notification-title {
-  font-size: 1rem;
-  padding-top: 7px;
-  padding-left: 12px;
-  color: var(--text);
-  font-weight: 500;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.notification-desc {
-  font-size: 0.9rem;
-  padding-top: 3px;
-  padding-left: 12px;
-  padding-right: 12px;
-  color: var(--text);
-  font-weight: 400;
-  overflow-wrap: anywhere;
-  /* Very long messages are cut at 6 lines; hover shows the full text */
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 6;
-  line-clamp: 6;
-  overflow: hidden;
-}
-
-.notification-close {
-  background: none;
-  border: none;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  position: absolute;
-  top: 5px;
-  right: 10px;
-}
-
-.notification-close svg {
-  width: 12px;
-  height: 12px;
-  color: var(--text-cool);
-  transition: fill 0.2s;
-}
-
-.notification-close:hover svg {
-  color: #ff5c5c;
-}
-
-.notification-progress {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  height: 3px;
-  background-color: #c2c2c2;
-  width: 0%;
-  animation: fillBar 6s linear forwards;
-  border-bottom-left-radius: 5px;
-  border-bottom-right-radius: 5px;
-}
-
-@keyframes fillBar {
-  from {
-    width: 0%;
-  }
-  to {
-    width: 100%;
-  }
-}
-
 /* Shares the main area's grid cell and hugs its bottom-right corner, so
-   notifications also stay clear of the status bars. */
+   notices also stay clear of the status bars. */
 #notification-container {
   grid-column: 2;
   grid-row: 1;
   align-self: end;
   justify-self: end;
-  margin: 0 20px 20px 0;
+  width: 350px;
+  max-width: calc(100% - 32px);
+  margin: 0 16px 16px 0;
   display: flex;
-  flex-direction: column-reverse;
-  gap: 12px;
+  flex-direction: column;
+  gap: 8px;
   z-index: 1000;
+  /* Only the notices themselves catch clicks, not the gaps. */
+  pointer-events: none;
+}
+
+.notice {
+  pointer-events: auto;
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 8px 8px 14px;
+  background: var(--raised);
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+  color: var(--text);
+  font: 500 13px/1.4 var(--ui, inherit);
+  font-feature-settings: "cv11", "ss01";
+  animation: notice-in 160ms ease-out;
+}
+.notice.removing {
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    opacity 150ms ease-in,
+    transform 150ms ease-in;
+}
+@keyframes notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.notice-problem {
+  flex: none;
+  margin-top: 6px;
+  color: var(--bad);
+}
+.notice-busy {
+  flex: none;
+  box-sizing: border-box;
+  width: 15px;
+  height: 15px;
+  margin-top: 6px;
+  border: 2px solid var(--line-2);
+  border-top-color: var(--quiet, #a8a2b0);
+  border-radius: 50%;
+  animation: notice-spin 900ms linear infinite;
+}
+@keyframes notice-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+.notice-text {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.notice-text small {
+  display: block;
+  margin-top: 2px;
+  color: var(--quiet, #a8a2b0);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.notice button {
+  flex: none;
+  height: 28px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.notice .notice-action {
+  padding: 0 9px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.notice .notice-close {
+  width: 28px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--faint);
+}
+.notice-action + .notice-close {
+  margin-left: -8px;
+}
+.notice button:hover {
+  background: var(--line);
+  color: var(--text);
+}
+.notice button:focus-visible {
+  outline: 2px solid var(--blue, #5aa2e6);
+  outline-offset: -2px;
+}
+
+.notice-more {
+  align-self: flex-end;
+  padding: 2px 10px;
+  color: var(--quiet, #a8a2b0);
+  font: 12px var(--ui, inherit);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notice,
+  .notice-busy {
+    animation: none;
+  }
 }

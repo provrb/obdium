@@ -9,6 +9,7 @@ import {
   agent,
   clearActivity,
   serverUrl,
+  setAllowSpaces,
   setAllowWrites,
   setClient,
   startServer,
@@ -53,14 +54,24 @@ export function Agent() {
             <div className="agent-client agent-permission">
               <span className="agent-client-dot" style={{ visibility: "hidden" }}></span>
               <span className="agent-client-text">
-                <span className="agent-client-name">Let agents change stuff on your car</span>
+                <span className="agent-client-name">Let agents edit Spaces</span>
                 <span className="agent-client-hint">
-                  {s.allowWrites
-                    ? "ON: THEY CAN CLEAR YOUR CODES AND SEND RAW COMMANDS, NOT JUST READ."
-                    : "OFF: THEY CAN LOOK BUT NOT TOUCH."}
+                  {s.allowSpaces ? "ON. AGENTS CAN MAKE, CHANGE AND DELETE SPACES." : "OFF. AGENTS CAN ONLY LOOK AT THEM."}
                 </span>
               </span>
-              <Switch id="agent-allow-writes" ariaLabel="Let agents change stuff on your car" checked={s.allowWrites} onChange={setAllowWrites} />
+              <Switch id="agent-allow-spaces" ariaLabel="Let agents edit Spaces" checked={s.allowSpaces} onChange={setAllowSpaces} />
+            </div>
+            <div className="agent-client agent-permission">
+              <span className="agent-client-dot" style={{ visibility: "hidden" }}></span>
+              <span className="agent-client-text">
+                <span className="agent-client-name">Let agents control the car</span>
+                <span className="agent-client-hint">
+                  {s.allowWrites
+                    ? "ON. AGENTS CAN CLEAR CODES AND SEND RAW COMMANDS TO YOUR CAR."
+                    : "OFF. AGENTS CAN ONLY READ FROM IT."}
+                </span>
+              </span>
+              <Switch id="agent-allow-writes" ariaLabel="Let agents control the car" checked={s.allowWrites} onChange={setAllowWrites} />
             </div>
           </div>
 
@@ -171,7 +182,7 @@ function ActivityFeed({ activity }: { activity: Map<string | number, Activity> }
       </div>
       <div className="agent-activity" id="agent-activity" ref={list} onScroll={() => (pinned.current = atBottom())}>
         <div className="agent-empty" id="agent-empty" style={count > 0 ? { display: "none" } : undefined}>
-          NOTHING YET. EVERYTHING AN AGENT ASKS YOUR CAR FOR SHOWS UP HERE.
+          NO ACTIVITY. EVERY REQUEST AN AGENT MAKES IS LISTED HERE.
         </div>
         {[...activity.values()].map((entry) => (
           <ActivityEntry key={entry.id} activity={entry} />

@@ -2,7 +2,7 @@ use sqlite::Connection;
 use std::cell::OnceCell;
 use thiserror::Error;
 
-use crate::vin::{vpic_db_path, ElementId};
+use crate::vin::{vpic_db_path, vpic_state, ElementId, VpicState};
 
 #[derive(Debug, Error)]
 pub enum Error {
@@ -99,7 +99,7 @@ impl VIN {
 
     fn get_transliteration(ch: &char, ch_index: usize) -> Result<u8, Error> {
         // Numeric digits use their own digits as transliteration
-        if ch.is_numeric() {
+        if ch.is_ascii_digit() {
             return Ok(ch.to_digit(10).unwrap() as u8);
         }
 
@@ -222,7 +222,12 @@ impl VIN {
     pub(crate) fn connect_to_vpic_db(&mut self) -> Result<&Connection, Error> {
         if self.vpic_db_con.is_none() {
             if let Some(vpic_db_path) = vpic_db_path() {
-                match Connection::open(vpic_db_path) {
+                if vpic_state() != VpicState::Ready {
+                    return Err(Error::VPICConnectFailed);
+                }
+                // Read-only, so a missing file is an error, not a new empty one.
+                let flags = sqlite::OpenFlags::new().with_read_only();
+                match Connection::open_with_flags(vpic_db_path, flags) {
                     Ok(con) => {
                         self.vpic_db_con = Some(con);
                         return self.vpic_connection();

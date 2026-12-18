@@ -16,6 +16,7 @@ import {
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { scrollFade } from "../lib/scrollFade";
 import { useStore } from "../lib/store";
+import { onScreen } from "../state/demand";
 import { graphReadings, type Reading } from "../state/readings";
 import { reportMatches, useSearchQuery } from "../state/ui";
 import { Screen } from "./Screen";
@@ -101,6 +102,9 @@ export function Graphs() {
   else if (graphs.length >= MAX_GRAPHS) hint = "Drag a reading onto a graph to replace it";
   else hint = "Click a reading to graph it";
 
+  const graphedSources = graphs.map((graph) => readings.get(graph.reading)?.source ?? "").filter(Boolean).join("\n");
+  useEffect(() => onScreen.set({ graphs: graphedSources ? graphedSources.split("\n") : [] }), [graphedSources]);
+
   const graphOf = (name: string) => graphsRef.current.find((graph) => graph.reading === name);
 
   const openGraph = (name: string) => {
@@ -137,7 +141,7 @@ export function Graphs() {
   const toggleReading = (name: string) => {
     const graph = graphOf(name);
     if (graph) closeGraph(graph.id);
-    else if (!openGraph(name)) setHintOverride("You've got four open already. Close one, or drag this onto one");
+    else if (!openGraph(name)) setHintOverride("Four graphs is the limit. Close one, or drag this onto one");
   };
 
   // A press on a reading is a click (open or close its graph) unless the

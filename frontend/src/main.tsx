@@ -7,13 +7,11 @@ import { autoConnect } from "./state/connection";
 import { applyStartupSettings } from "./state/settings";
 import { emit } from "./tauri";
 
-import { firstLaunch } from "../prototype/shell/Welcome";
 import "../prototype/styles";
 
 applyStartupSettings();
 void loadLibrary();
 
-firstLaunch();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />

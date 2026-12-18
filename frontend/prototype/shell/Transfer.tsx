@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Download, Upload } from "lucide-react";
 import * as api from "../../src/spaces/api";
 import type { ExportReview } from "../../src/spaces/types";
-import { addNotification } from "../../src/state/notifications";
+import { saidSaved } from "../../src/lib/saveFile";
+import { notify } from "../../src/state/notifications";
 import { Dialog } from "./Dialog";
 import { loadLibrary, reportSpacesError, type SpaceEntry } from "./library";
 import { openSpace } from "./nav";
@@ -17,7 +18,7 @@ export function ImportSpace() {
       await loadLibrary();
       openSpace(loaded.doc.id);
       const issue = loaded.report.issues[0];
-      if (issue) addNotification("Import warning", issue.message);
+      if (issue) notify({ key: "import", kind: "problem", text: `${loaded.doc.meta.name} was imported with a problem.`, why: issue.message });
     } catch (error) {
       reportSpacesError(error);
     } finally { setBusy(false); }
@@ -40,8 +41,9 @@ export function ExportSpace({ space, close }: { space: SpaceEntry; close: () => 
   async function save() {
     setBusy(true);
     try {
-      if (await api.exportSpace(space.id, include)) {
-        addNotification("Space exported", space.name);
+      const path = await api.exportSpace(space.id, include);
+      if (path) {
+        saidSaved(`${space.name} exported.`, path);
         close();
       }
     } catch (error) { reportSpacesError(error); }

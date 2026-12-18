@@ -8,6 +8,7 @@
 
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { emit as tauriEmit, listen as tauriListen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
 import { open } from "@tauri-apps/plugin-shell";
@@ -18,7 +19,17 @@ export interface SaveOptions {
   filters: { name: string; extensions: string[] }[];
 }
 
+/** The app's own window, for the title bar the app draws itself. */
+export interface AppWindow {
+  minimize(): void;
+  toggleMaximize(): void;
+  close(): void;
+  /** Says whether it is maximized, now and on every change. Returns a stop. */
+  onMaximized(handler: (maximized: boolean) => void): () => void;
+}
+
 export interface Bridge {
+  window: AppWindow;
   emit(event: string, payload?: unknown): Promise<void>;
   listen<T>(event: string, handler: (payload: T) => void): Promise<unknown>;
   save(options: SaveOptions): Promise<string | null>;
@@ -28,7 +39,27 @@ export interface Bridge {
   invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
 }
 
+const failed = (what: string) => (error: unknown) => console.error(`window ${what}:`, error);
+
+const tauriWindow: AppWindow = {
+  minimize: () => void getCurrentWindow().minimize().catch(failed("minimize")),
+  toggleMaximize: () => void getCurrentWindow().toggleMaximize().catch(failed("maximize")),
+  close: () => void getCurrentWindow().close().catch(failed("close")),
+  onMaximized(handler) {
+    const win = getCurrentWindow();
+    let stopped = false;
+    const check = () => win.isMaximized().then((on) => !stopped && handler(on)).catch(failed("state"));
+    void check();
+    const listening = win.onResized(check);
+    return () => {
+      stopped = true;
+      listening.then((stop) => stop()).catch(failed("state"));
+    };
+  },
+};
+
 const tauriBridge: Bridge = {
+  window: tauriWindow,
   emit: (event, payload) => tauriEmit(event, payload),
   listen: (event, handler) => tauriListen(event, (e) => handler(e.payload as never)),
   save: (options) => save(options),
@@ -43,6 +74,8 @@ let bridge: Bridge = tauriBridge;
 export function useBridge(replacement: Bridge) {
   bridge = replacement;
 }
+
+export const appWindow = () => bridge.window;
 
 export function emit(event: string, payload?: unknown): void {
   bridge.emit(event, payload).catch((error) => console.error(`emit ${event}:`, error));

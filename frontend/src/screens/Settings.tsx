@@ -1,13 +1,15 @@
 // Preferences: rows in framed groups, like Agent access. Each row has a
 // name, a line on what it does, and its control on the right.
 
-import { useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { Select } from "../components/Select";
 import { Switch } from "../components/Switch";
 import { scrollFade } from "../lib/scrollFade";
 import { createStore, useStore } from "../lib/store";
 import { connection } from "../state/connection";
 import { chooseProvider, currentProvider, dtcs } from "../state/dtcs";
 import { saveUnitPreference, settings, updateSettings, type UnitPreferences } from "../state/settings";
+import { reportMatches, useSearchQuery } from "../state/ui";
 import { chooseSavePath, emit, openInBrowser, sleep } from "../tauri";
 import { Screen } from "./Screen";
 
@@ -86,16 +88,32 @@ async function setRecordReplay(which: "record-responses" | "replay-responses", c
   }
 }
 
+/** The group a row is in, so searching "units" finds all of them. */
+const GroupTitle = createContext("");
+
+/** Whether a row with this text matches the search: every word typed is in
+ *  it, in any order. Rows that don't match aren't drawn, and a group with no
+ *  rows left is hidden (settings.css). */
+function useMatch(...text: string[]) {
+  const query = useSearchQuery("settings");
+  const all = [useContext(GroupTitle), ...text].join(" ").toUpperCase();
+  return query.split(/\s+/).every((word) => all.includes(word));
+}
+
 export function SettingsGroup({ title, className, children }: { title: string; className?: string; children: ReactNode }) {
   return (
     <section className={className ? `set-group ${className}` : "set-group"}>
       <div className="agent-heading">{title}</div>
-      <div className="set-rows">{children}</div>
+      <GroupTitle.Provider value={title}>
+        <div className="set-rows">{children}</div>
+      </GroupTitle.Provider>
     </section>
   );
 }
 
-export function SettingsRow({ label, hint, children }: { label: string; hint?: ReactNode; children?: ReactNode }) {
+/** `words`: what else the search finds the row by. */
+export function SettingsRow({ label, hint, words = "", children }: { label: string; hint?: ReactNode; words?: string; children?: ReactNode }) {
+  if (!useMatch(label, typeof hint === "string" ? hint : "", words)) return null;
   return (
     <div className="set-row">
       <div className="set-text">
@@ -105,6 +123,11 @@ export function SettingsRow({ label, hint, children }: { label: string; hint?: R
       {children}
     </div>
   );
+}
+
+/** A row that stacks what it holds instead of putting it on the right. */
+function StackedRow({ words, children }: { words: string; children: ReactNode }) {
+  return useMatch(words) ? <div className="set-row set-stack">{children}</div> : null;
 }
 
 interface ToggleProps {
@@ -129,7 +152,7 @@ function UnitRow({ type, label, items }: (typeof UNIT_CHOICES)[number]) {
   const saved = useStore(settings, (s) => s.values.unitPreferences[type]);
   const current = items.find((item) => item.value.toLowerCase() === saved?.toLowerCase()) ?? items[0];
   return (
-    <SettingsRow label={label}>
+    <SettingsRow label={label} words={items.map((item) => item.label).join(" ")}>
       <div className="set-choice" role="radiogroup" aria-label={label}>
         {items.map((item) => (
           <button
@@ -155,6 +178,16 @@ export function Settings({ about }: { about?: ReactNode }) {
   const canRecord = useStore(connection, (s) => s.recordReplayEnabled);
   const { recording, replaying } = useStore(recordReplay, (s) => s);
 
+  const query = useSearchQuery("settings");
+  const columns = useRef<HTMLDivElement>(null);
+  const [found, setFound] = useState(1);
+  // Counted from what was drawn: the rows decide for themselves.
+  useEffect(() => {
+    const count = columns.current?.querySelectorAll(".set-row").length ?? 0;
+    setFound(count);
+    reportMatches("settings", count);
+  }, [query]);
+
   const chooseLogFile = async () => {
     const path = await chooseSavePath({
       title: "Save as JSON",
@@ -172,7 +205,8 @@ export function Settings({ about }: { about?: ReactNode }) {
       <div className="connection-details">Customize OBDium</div>
 
       <div className="set-scroll fades" ref={scrollFade}>
-        <div className="set-columns">
+        {found === 0 && <div className="set-none">No preferences match.</div>}
+        <div className={query ? "set-columns searching" : "set-columns"} ref={columns}>
           <div className="set-column">
             <SettingsGroup title="Units">
               {UNIT_CHOICES.map((choice) => (
@@ -184,7 +218,7 @@ export function Settings({ about }: { about?: ReactNode }) {
               <ToggleRow
                 id="record-responses"
                 label="Record responses"
-                hint={canRecord ? "Saves what your car says so you can play it back later." : "Connect to your car first."}
+                hint={canRecord ? "Saves every reply from your car to a file." : "Connect to your car first."}
                 checked={recording}
                 disabled={!canRecord}
                 onChange={(checked) => setRecordReplay("record-responses", checked)}
@@ -192,12 +226,12 @@ export function Settings({ about }: { about?: ReactNode }) {
               <ToggleRow
                 id="replay-responses"
                 label="Replay saved responses"
-                hint={canRecord ? "Plays your recording back instead of reading your car." : "Connect to your car first."}
+                hint={canRecord ? "Replays your recording instead of reading your car." : "Connect to your car first."}
                 checked={replaying}
                 disabled={!canRecord}
                 onChange={(checked) => setRecordReplay("replay-responses", checked)}
               />
-              <SettingsRow label="Recording file" hint={<span id="log-file-path">{logFilePath || "recording.json, in OBDium's app folder"}</span>}>
+              <SettingsRow label="Recording file" words="save location folder path" hint={<span id="log-file-path">{logFilePath || "recording.json, in OBDium's app folder"}</span>}>
                 <button type="button" className="agent-small-btn" id="log-file-button" onClick={chooseLogFile}>
                   Choose file
                 </button>
@@ -212,30 +246,30 @@ export function Settings({ about }: { about?: ReactNode }) {
               <ToggleRow
                 id="auto-connect"
                 label="Connect on startup"
-                hint="Uses whatever adapter you had last time."
+                hint="Uses the last adapter you connected to."
                 checked={values.autoConnect}
                 onChange={(autoConnect) => updateSettings({ autoConnect })}
               />
               <ToggleRow
                 id="auto-check-codes"
                 label="Check for codes on connect"
-                hint="Runs a scan every time you connect."
+                hint="Scans for codes every time you connect."
                 checked={values.autoCheckCodes}
                 onChange={(autoCheckCodes) => updateSettings({ autoCheckCodes })}
               />
               <ToggleRow
                 id="save-dtcs"
                 label="Save trouble codes"
-                hint="Saves every scan to dtc_log.json. The new one replaces the old one."
+                hint="Saves each scan to dtc_log.json. A new scan replaces the last one."
                 checked={values.saveDtcs}
                 onChange={(saveDtcs) => updateSettings({ saveDtcs })}
               />
               <ToggleRow
-                id="hide-notifications"
-                label="Hide notifications"
-                hint="No popups in the corner. That includes errors."
-                checked={values.hideNotifications}
-                onChange={(hideNotifications) => updateSettings({ hideNotifications })}
+                id="only-problems"
+                label="Only show problems"
+                hint="Hides notifications about things that worked. Errors still show."
+                checked={values.onlyProblems}
+                onChange={(onlyProblems) => updateSettings({ onlyProblems })}
               />
             </SettingsGroup>
 
@@ -243,21 +277,21 @@ export function Settings({ about }: { about?: ReactNode }) {
               <ToggleRow
                 id="hide-vin"
                 label="Show partial VIN"
-                hint="Hides most of the VIN under your car's name. Good for screenshots."
+                hint="Hides most of the VIN in the sidebar. Use it before you share a screenshot."
                 checked={values.showPartialVin}
                 onChange={(showPartialVin) => updateSettings({ showPartialVin })}
               />
               <ToggleRow
                 id="del-logs"
                 label="Delete logs on exit"
-                hint="Deletes your recording and saved codes when you close OBDium."
+                hint="Deletes your recording and saved codes when OBDium closes."
                 checked={values.deleteLogsOnExit}
                 onChange={(deleteLogsOnExit) => updateSettings({ deleteLogsOnExit })}
               />
               <ToggleRow
                 id="hide-ai"
                 label="Hide AI features"
-                hint="No AI explanations, no Agent access, and the agent server shuts off."
+                hint="Removes AI explanations and Agent access, and stops the agent server."
                 checked={values.hideAi}
                 onChange={(hideAi) => updateSettings({ hideAi })}
               />
@@ -290,14 +324,14 @@ function AiSettings() {
   if (aiError) status = aiError;
   else if (api) {
     status = provider.ready
-      ? `Your key's saved (${provider.keyHint}). It uses ${provider.model}, and each explanation costs you a few cents.`
-      : `No ${provider.name} key yet. Explanations won't work without one.`;
+      ? `Key saved (${provider.keyHint}). Uses ${provider.model}. Each explanation costs a few cents.`
+      : `No ${provider.name} key. Explanations need one.`;
   } else if (provider.ready) {
-    status = `You've already got ${provider.name}, so there's nothing to set up. It can't see your files.`;
+    status = `${provider.name} is installed. No setup needed. It can't see your files.`;
   } else if (provider.needsSignIn) {
-    status = `You've got ${provider.name} but you're not signed in. Hit Explain on a code to sign in.`;
+    status = `${provider.name} is installed but not signed in. Select Explain on a code to sign in.`;
   } else {
-    status = `You don't have ${provider.name} on this computer.`;
+    status = `${provider.name} is not installed on this computer.`;
   }
 
   let statusClass = "ai-key-status";
@@ -308,23 +342,18 @@ function AiSettings() {
     <SettingsGroup title="Code explanations" className="ai-settings">
       <SettingsRow
         label="Explained by"
-        hint="It gets your codes and your car's year, make, model, engine and transmission. Never your VIN."
+        words="AI provider Claude ChatGPT OpenAI"
+        hint="Sends your codes and your car's year, make, model, engine and transmission. Never your VIN."
       >
-        <select
+        <Select
           id="ai-provider"
-          className="set-select"
-          aria-label="Explained by"
+          label="Explained by"
           value={provider.id}
-          onChange={(event) => chooseProvider(event.target.value)}
-        >
-          {providers.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.kind === "api" ? `${p.name} (API key)` : p.name}
-            </option>
-          ))}
-        </select>
+          onChange={chooseProvider}
+          options={providers.map((p) => ({ value: p.id, label: p.kind === "api" ? `${p.name} (API key)` : p.name }))}
+        />
       </SettingsRow>
-      <div className="set-row set-stack">
+      <StackedRow words={`${provider.name} API key ${status}`}>
         {api && (
           <div className="set-key" id="ai-key-fields">
             <input
@@ -363,7 +392,7 @@ function AiSettings() {
         <div className={statusClass} id="ai-key-status">
           {status}
         </div>
-      </div>
+      </StackedRow>
     </SettingsGroup>
   );
 }

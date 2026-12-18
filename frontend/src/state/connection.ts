@@ -4,11 +4,12 @@
 
 import { createStore } from "../lib/store";
 import { emit, listen, sleep } from "../tauri";
-import { addNotification } from "./notifications";
+import { endNotice, notify } from "./notifications";
 import { settings, updateSettings } from "./settings";
+import { showScreen, ui } from "./ui";
 
 export const PROTOCOLS: { value: string; label: string }[] = [
-  { value: "0", label: "AUTOMATIC" },
+  { value: "0", label: "Automatic" },
   { value: "1", label: "SAE J1850 PWM @41.6k" },
   { value: "2", label: "SAE J1850 VPW @10.4k" },
   { value: "3", label: "ISO 9141-2 (5 baud init)" },
@@ -20,10 +21,40 @@ export const PROTOCOLS: { value: string; label: string }[] = [
   { value: "9", label: "ISO 15765-4 CAN (29 bit ID @250k)" },
 ];
 
+/** The port name that replays the recorded example data. */
+export const DEMO_PORT = "DEMO MODE";
+
+/** "serial" is USB, or Bluetooth paired as a COM port. */
+export type AdapterKind = "serial" | "wifi" | "bluetooth";
+
+/** What kind of adapter an address (or something typed) leads to. Follows
+ * `Address::parse` in backend/src/link/mod.rs. */
+export function adapterKind(port: string): AdapterKind {
+  if (port.startsWith("ble:")) return "bluetooth";
+  if (port.startsWith("wifi:") || /^\d{1,3}(\.\d{1,3}){3}(:\d+)?$/.test(port.trim())) return "wifi";
+  return "serial";
+}
+
+/** An address the way a person would say it. */
+export function portLabel(port: string): string {
+  if (port === DEMO_PORT) return "Demo mode";
+  switch (adapterKind(port)) {
+    case "wifi":
+      return `Wi-Fi ${port.replace(/^wifi:/, "").replace(/:35000$/, "")}`;
+    case "bluetooth":
+      return connection.get().ports?.ports.find((p) => p.name === port)?.label || "Bluetooth adapter";
+    default:
+      return port;
+  }
+}
+
 export const BAUD_RATES = ["38400", "115200", "9600", "57600", "230400", "4800"];
 
 export interface SerialPortCandidate {
   name: string;
+  kind: AdapterKind;
+  /** The name a Bluetooth LE device gives itself. */
+  label: string | null;
   baudRate: number | null;
   isElm: boolean;
 }
@@ -50,13 +81,16 @@ export const connection = createStore({
   headerLabel: "ELM327 NOT CONNECTED",
   headerIcon: "/assets/icons/not-connected.png",
   vehicleQuiet: false,
-  details: "Not connected yet",
+  details: "Not connected",
+  /** The last attempt failed, and `details` says why. */
+  failed: false,
   demo: false,
   /** Recording and replaying responses only works with a real adapter. */
   recordReplayEnabled: false,
 
   protocol: "0",
-  serialPort: "DEMO MODE",
+  /** Empty until a port is picked, or an adapter answers the port check. */
+  serialPort: "",
   baudRate: "38400",
   ports: null as SerialPortList | null,
   refreshingPorts: false,
@@ -64,9 +98,14 @@ export const connection = createStore({
 
 export const isConnected = () => connection.get().connected;
 
+/** Whether the connection is ending because the user said so. */
+let leaving = false;
+
 export function connectElm(baudRate: string | number, serialPort: string, protocol: number) {
   if (isConnected()) return;
-  connection.set({ connectDisabled: true });
+  leaving = false;
+  endNotice("connection");
+  connection.set({ connectDisabled: true, failed: false, details: `Connecting to ${portLabel(serialPort)}` });
   emit("connect-elm", {
     serialPort,
     baudRate: parseInt(String(baudRate)),
@@ -76,10 +115,12 @@ export function connectElm(baudRate: string | number, serialPort: string, protoc
 
 export function connectWithChoices() {
   const { baudRate, serialPort, protocol } = connection.get();
+  if (serialPort.trim() === "") return;
   connectElm(baudRate.trim(), serialPort.trim(), parseInt(protocol));
 }
 
 export function disconnectElm() {
+  leaving = true;
   connection.set({ connectDisabled: true });
   emit("disconnect-elm");
 }
@@ -95,9 +136,15 @@ function useDefaultBaudRateIfUnset() {
   if (connection.get().baudRate.trim() === "0") connection.set({ baudRate: "38400" });
 }
 
+/** Demo mode in one step, for someone with no adapter. */
+export function startDemo() {
+  chooseSerialPort(DEMO_PORT);
+  connectWithChoices();
+}
+
 export function chooseSerialPort(name: string) {
   connection.set({ serialPort: name });
-  if (name === "DEMO MODE") {
+  if (name === DEMO_PORT || adapterKind(name) !== "serial") {
     connection.set({ baudRate: "0" });
     return;
   }
@@ -108,25 +155,29 @@ export function chooseSerialPort(name: string) {
 
 // The USB adapter can stay connected while the car stops answering
 // (ignition off). Show that instead of claiming a working connection.
-function showVehicleState(payload: ConnectionStatus, notify: boolean) {
-  const port = (payload.serialPort || "").toUpperCase();
+function showVehicleState(payload: ConnectionStatus) {
+  const port = payload.serialPort || "";
+  const label = portLabel(port);
 
   if (payload.vehicleResponding === false) {
+    // Once per silence: closing the notice doesn't bring it back.
+    if (!connection.get().vehicleQuiet) {
+      notify({ key: "car", kind: "ongoing", text: "Your car isn't responding.", why: "Check that the ignition is on. Still trying." });
+    }
     connection.set({
       headerLabel: "ELM327 CONNECTED · VEHICLE NOT RESPONDING",
-      details: `Adapter connected on ${port} · Waiting for the vehicle`,
+      details: `Adapter connected on ${label} · Waiting for the vehicle`,
       headerIcon: "/assets/icons/connected.png",
       vehicleQuiet: true,
     });
-    if (notify) addNotification("VEHICLE NOT RESPONDING", payload.message);
   } else {
     connection.set({
-      headerLabel: `ELM327 CONNECTED VIA ${port}`,
-      details: port === "DEMO MODE" ? "Demo mode · Recorded readings" : `Connected on ${port}`,
+      headerLabel: `ELM327 CONNECTED VIA ${port === DEMO_PORT ? port : label.toUpperCase()}`,
+      details: port === DEMO_PORT ? "Demo mode · Recorded readings" : `Connected on ${label}`,
       headerIcon: "/assets/icons/connected.png",
       vehicleQuiet: false,
     });
-    if (notify) addNotification("VEHICLE RESPONDING", payload.message);
+    endNotice("car");
   }
 }
 
@@ -138,7 +189,7 @@ listen<ConnectionStatus>("connection-status", async (payload) => {
     if (isConnected()) {
       // Already connected: this is the vehicle starting or stopping to answer.
       const resumed = connection.get().vehicleQuiet && payload.vehicleResponding === true;
-      showVehicleState(payload, true);
+      showVehicleState(payload);
       if (resumed) {
         emit("get-pids");
         emit("get-readiness-tests");
@@ -152,9 +203,10 @@ listen<ConnectionStatus>("connection-status", async (payload) => {
     const protocol = String(payload.protocol ?? "0");
     const demo = serialPort === "DEMO MODE";
 
-    showVehicleState(payload, false);
+    showVehicleState(payload);
     connection.set({
       connected: true,
+      failed: false,
       connectDisabled: true,
       recordReplayEnabled: !demo,
       demo,
@@ -163,7 +215,7 @@ listen<ConnectionStatus>("connection-status", async (payload) => {
       protocol,
     });
 
-    addNotification("CONNECTED VIA ELM", payload.message);
+    endNotice("connection");
     updateSettings({
       connectionConfig: { serialPort, baudRate, protocol: parseInt(protocol) },
     });
@@ -190,8 +242,11 @@ listen<ConnectionStatus>("connection-status", async (payload) => {
     // A connect attempt failed. Say why, and let the user try again.
     connection.set({ connectDisabled: false });
     if (payload.message) {
-      connection.set({ details: payload.message.toUpperCase() });
-      addNotification("COULD NOT CONNECT", payload.message);
+      connection.set({ details: payload.message, failed: true });
+      // The Connection page says it already.
+      if (ui.get().screen !== "connect-settings") {
+        notify({ key: "connection", kind: "problem", text: "Couldn't connect.", why: payload.message, action: { label: "Try again", run: connectWithChoices } });
+      }
     }
     return;
   }
@@ -200,14 +255,24 @@ listen<ConnectionStatus>("connection-status", async (payload) => {
     connected: false,
     connectDisabled: false,
     headerLabel: "ELM327 NOT CONNECTED",
-    details: "Not connected yet",
+    details: "Not connected",
     headerIcon: "/assets/icons/not-connected.png",
     vehicleQuiet: false,
     recordReplayEnabled: false,
     demo: false,
   });
   vehicle.set({ details: null });
-  addNotification("DISCONNECTED FROM ELM", payload.message);
+  endNotice("car");
+  if (!leaving) {
+    notify({
+      key: "connection",
+      kind: "problem",
+      text: "The adapter disconnected.",
+      why: "Check that it's plugged in and has power.",
+      action: { label: "Connect again", run: connectWithChoices },
+    });
+  }
+  leaving = false;
 });
 
 listen<SerialPortList | null>("update-serial-ports", (payload) => {
@@ -216,6 +281,14 @@ listen<SerialPortList | null>("update-serial-ports", (payload) => {
   // The first list arrives straight away and a second one follows once
   // every port has been checked, so keep spinning until then.
   if (payload && !payload.scanning) connection.set({ refreshingPorts: false });
+
+  // An adapter that answered is selected, unless something already is.
+  const { connected, connectDisabled, serialPort } = connection.get();
+  // Bluetooth LE adapters can't be asked before connecting, so one is only
+  // picked when it is the single candidate.
+  const nearby = payload?.ports.filter((port) => port.kind === "bluetooth") ?? [];
+  const found = payload?.ports.find((port) => port.isElm) ?? (nearby.length === 1 ? nearby[0] : undefined);
+  if (found && !connected && !connectDisabled && serialPort === "") chooseSerialPort(found.name);
 });
 
 // ------------------------------------------------------------- vehicle
@@ -237,6 +310,7 @@ export async function autoConnect() {
   await sleep(500);
   const values = settings.get().values;
   if (values.autoConnect && !isConnected() && values.connectionConfig) {
+    showScreen("dashboard");
     connectElm(values.connectionConfig.baudRate, values.connectionConfig.serialPort, 0);
   }
 }

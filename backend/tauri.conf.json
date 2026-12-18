@@ -13,6 +13,7 @@
       "./data/vpic.sqlite.xz",
       "./data/code-descriptions.sqlite",
       "./data/model-pids.sqlite",
+      "./data/maker-readings.sqlite",
       "./data/requests.json"
     ],
     "icon": [
@@ -25,7 +26,7 @@
   },
   "productName": "obdium",
   "mainBinaryName": "obdium",
-  "version": "1.5.0",
+  "version": "2.0.0",
   "identifier": "com.obdium.app",
   "plugins": {},
   "app": {
@@ -36,12 +37,24 @@
         "height": 700,
         "width": 1200,
         "minHeight": 400,
-        "minWidth": 1025,
+        "minWidth": 800,
+        "decorations": false,
         "useHttpsScheme": true
       }
     ],
     "security": {
-      "csp": null
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "style-src": "'self'",
+        "img-src": "'self' data: blob:",
+        "font-src": "'self' data:",
+        "connect-src": "'self' ipc: http://ipc.localhost https://ipc.localhost",
+        "object-src": "'none'",
+        "base-uri": "'none'",
+        "frame-src": "'none'",
+        "form-action": "'none'"
+      }
     }
   }
 }

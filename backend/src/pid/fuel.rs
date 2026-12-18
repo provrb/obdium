@@ -201,9 +201,11 @@ impl OBD {
     pub fn evap_system_vapor_pressure(&mut self) -> Scalar {
         self.query(Command::new_pid(b"0132")).map_no_data(|r| {
             Scalar::new(
-                ((256.0 * r.a_value()) + r.b_value()) / 4.0,
+                // Signed: the tank is often under vacuum.
+                f32::from(i16::from_be_bytes([r.a_value() as u8, r.b_value() as u8])) / 4.0,
                 Unit::Pascal,
-                Some(self.unit_preferences),
+                // Too small to show in kPa or PSI: it would round to 0.
+                None,
             )
         })
     }

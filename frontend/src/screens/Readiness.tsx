@@ -1,88 +1,49 @@
 // I/M Readiness screen: which of the vehicle's emissions self-tests
 // (monitors) have finished running.
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+import { NotConnected } from "../components/NotConnected";
+import { saveFile } from "../lib/saveFile";
 import { scrollFade } from "../lib/scrollFade";
-import { createStore, useStore } from "../lib/store";
-import { isConnected } from "../state/connection";
-import { addNotification } from "../state/notifications";
+import { useStore } from "../lib/store";
+import { connection } from "../state/connection";
+import { inOrder, readiness, readTests, STATUS_TEXT, statusOf, type Status, type Test } from "../state/readiness";
 import { reportMatches, useSearchQuery } from "../state/ui";
-import { chooseSavePath, emit, listen, writeText } from "../tauri";
 import { Screen } from "./Screen";
 
-interface Test {
-  name: string;
-  available: boolean;
-  complete: boolean;
-}
-
-type Status = "ready" | "not-ready" | "unsupported";
-
-const readiness = createStore({ tests: [] as Test[] });
-
-// A monitor the vehicle has is either ready (its self-test has finished) or
-// not ready yet. One it does not have is not supported.
-function statusOf(test: Test): Status {
-  if (!test.available) return "unsupported";
-  return test.complete ? "ready" : "not-ready";
-}
-
-// On screen; caps come from pid-list.css. STATUS_LABELS is what search and
-// the export use.
-const STATUS_TEXT: Record<Status, string> = {
-  ready: "Ready",
-  "not-ready": "Not ready",
-  unsupported: "Not supported",
-};
-
+// What search and the export use.
 const STATUS_LABELS: Record<Status, string> = {
   ready: "READY",
   "not-ready": "NOT READY",
   unsupported: "NOT SUPPORTED",
 };
 
-listen<Test[] | null>("update-readiness-tests", (payload) => {
-  // The backend sends placeholders named "Unknown" when the vehicle gave
-  // no answer; those are not tests.
-  const tests = (payload ?? []).filter((test) => test.name && test.name !== "Unknown");
-  addNotification("READINESS TESTS", "Your readiness tests are up to date.");
-  readiness.set({ tests });
-});
-
-async function exportTests(tests: Test[]) {
-  const path = await chooseSavePath({
-    title: "Save as JSON",
-    defaultPath: "readiness_tests.json",
-    filters: [{ name: "JSON", extensions: ["json"] }],
-  });
-  if (!path) return;
-
+function exportTests(tests: Test[]) {
   const report = tests.map((test) => ({
     name: test.name,
     available: test.available,
     complete: test.complete,
     status: STATUS_LABELS[statusOf(test)],
+    completeThisDrive: test.thisDrive ?? null,
   }));
 
-  try {
-    await writeText(path, JSON.stringify(report, null, 2));
-    addNotification("READINESS TESTS", "Saved your readiness tests.");
-  } catch (error) {
-    addNotification("READINESS TESTS", `Couldn't save the file: ${error}`);
-  }
+  void saveFile({
+    title: "Save as JSON",
+    defaultPath: "readiness_tests.json",
+    filters: [{ name: "JSON", extensions: ["json"] }],
+    what: "the readiness tests",
+    saved: "Readiness tests saved.",
+    content: () => JSON.stringify(report, null, 2),
+  });
 }
-
-const EMPTY = "CONNECT TO YOUR CAR TO SEE WHICH EMISSIONS SELF-TESTS IT'S FINISHED.";
 
 export function Readiness() {
   const tests = useStore(readiness, (s) => s.tests);
-  const [emptyText, setEmptyText] = useState(EMPTY);
+  const loading = useStore(readiness, (s) => s.loading);
+  const connected = useStore(connection, (s) => s.connected);
   const query = useSearchQuery("readiness-tests");
 
-  // What still needs to run comes first, then what is done, then the
-  // monitors this vehicle does not have.
-  const order: Record<Status, number> = { "not-ready": 0, ready: 1, unsupported: 2 };
-  const sorted = [...tests].sort((a, b) => order[statusOf(a)] - order[statusOf(b)]);
+  const sorted = inOrder(tests);
   const rowText = (test: Test) => test.name.toUpperCase() + STATUS_LABELS[statusOf(test)];
   const matches = sorted.filter((test) => rowText(test).includes(query)).length;
   useEffect(() => reportMatches("readiness-tests", matches), [matches, query]);
@@ -110,15 +71,10 @@ export function Readiness() {
         <button
           id="readiness-test-refresh"
           className="btn primary"
-          onClick={() => {
-            if (!isConnected()) {
-              setEmptyText("CONNECT TO YOUR CAR FIRST, THEN HIT REFRESH.");
-              return;
-            }
-            emit("get-readiness-tests");
-          }}
+          disabled={!connected || loading}
+          onClick={readTests}
         >
-          Refresh
+          {loading ? "Refreshing…" : "Refresh"}
         </button>
         <button id="readiness-test-export" className="btn" disabled={tests.length === 0} onClick={() => exportTests(tests)}>
           Export
@@ -131,9 +87,14 @@ export function Readiness() {
           style={supported.length ? { width: `${(ready / supported.length) * 100}%` } : undefined}
         ></div>
       </div>
-      <div className="readiness-empty" id="readiness-empty" style={tests.length === 0 ? undefined : { display: "none" }}>
-        {emptyText}
-      </div>
+      {tests.length === 0 &&
+        (connected ? (
+          <div className="readiness-empty" id="readiness-empty">
+            NO RESULTS YET. PRESS REFRESH.
+          </div>
+        ) : (
+          <NotConnected>Connect to your car to see which emissions self-tests it has finished.</NotConnected>
+        ))}
       <div id="readiness-tests-list" className="readiness-list fades" ref={scrollFade}>
         {sorted.map((test) => {
           const status = statusOf(test);
@@ -144,6 +105,9 @@ export function Readiness() {
               style={rowText(test).includes(query) ? undefined : { display: "none" }}
             >
               <span className="readiness-row-name">{test.name}</span>
+              {typeof test.thisDrive === "boolean" && (
+                <span className="readiness-row-drive">{test.thisDrive ? "Finished this drive" : "Not finished this drive"}</span>
+              )}
               <span className="readiness-row-tag">{STATUS_TEXT[status]}</span>
             </div>
           );

@@ -1,14 +1,20 @@
 mod cmd;
+pub mod computers;
 pub mod ai_providers;
 pub mod dicts;
 pub mod explain;
+pub mod link;
+pub mod logs;
+pub mod maker;
 pub mod mcp;
 pub mod mid;
 pub mod obd;
 mod pid;
+pub mod polling;
 mod replay;
 mod response;
 pub mod scalar;
+pub mod sources;
 pub mod space;
 pub mod vin;
 

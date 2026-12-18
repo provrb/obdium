@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "windows": [
+      {
+        "title": "OBDium",
+        "height": 700,
+        "width": 1200,
+        "minHeight": 400,
+        "minWidth": 800,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "useHttpsScheme": true
+      }
+    ]
+  }
+}

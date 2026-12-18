@@ -1,8 +1,10 @@
 // The data sources a Space can bind to, in the prototype. Ids follow the
 // proposal's grammar (namespace.path): obd.01.0C is service 01 PID 0C,
-// adapter.voltage is the adapter's ATRV reply. In the app this catalog
-// comes from Rust (src/source/catalog.rs); here it is a hand-written subset
-// matching the mock readings in prototype/mock/data.ts.
+// adapter.voltage is the adapter's ATRV reply. The other half of this list
+// is backend/src/sources.rs, which also says what is sent to the car. This
+// list adds plain names and ranges; a test there checks none is missing.
+
+import { createStore } from "../../src/lib/store";
 
 export type SourceKind = "number" | "status";
 
@@ -25,9 +27,10 @@ export interface SourceInfo {
   interval: number;
   /** The update-card name the legacy backend sends it as. */
   legacy?: string;
-  /** False when the example car's support bitmap doesn't list it. */
-  supported?: false;
-  category: "Electrical" | "Engine" | "Fuel and air" | "Temperatures" | "Vehicle";
+  /** One of the standard ones, or the system a maker reading belongs to. */
+  category: "Electrical" | "Engine" | "Fuel and air" | "Temperatures" | "Vehicle" | (string & {});
+  /** For readings that are words: what each value means. */
+  states?: Record<string, string>;
 }
 
 const obd = (
@@ -55,6 +58,20 @@ const obd = (
   ...extra,
 });
 
+// How often the backend asks for a reading that is on screen.
+const FAST = { interval: 250 };
+const SLOW = { interval: 2000 };
+const RARE = { interval: 5000 };
+
+// `fuel_system_status` in backend/src/pid/diagnostics.rs says the same.
+const FUEL_SYSTEM = {
+  1: "Open loop (engine still warming up)",
+  2: "Closed loop (normal)",
+  4: "Open loop (load or deceleration)",
+  8: "Open loop (system fault)",
+  16: "Closed loop (sensor fault)",
+};
+
 export const SOURCES: SourceInfo[] = [
   {
     id: "adapter.voltage",
@@ -67,18 +84,18 @@ export const SOURCES: SourceInfo[] = [
     range: [10, 16],
     requires: "adapter",
     provenance: "measured",
-    interval: 500,
+    ...FAST,
     category: "Electrical",
   },
   obd("42", "Control module voltage", "V", 2, [10, 16], "Electrical", "Control Module Voltage"),
-  obd("0C", "Engine speed", "rpm", 0, [0, 7000], "Engine", "Engine Speed"),
-  obd("0D", "Vehicle speed", "km/h", 0, [0, 240], "Vehicle", "Vehicle Speed"),
+  obd("0C", "Engine speed", "rpm", 0, [0, 7000], "Engine", "Engine Speed", FAST),
+  obd("0D", "Vehicle speed", "km/h", 0, [0, 240], "Vehicle", "Vehicle Speed", FAST),
   obd("04", "Engine load", "%", 1, [0, 100], "Engine", "Engine Load"),
-  obd("11", "Throttle position", "%", 1, [0, 100], "Engine", "Throttle Pos."),
+  obd("11", "Throttle position", "%", 1, [0, 100], "Engine", "Throttle Pos.", FAST),
   obd("0E", "Timing advance", "°", 1, [-20, 40], "Engine", "Timing Advance"),
-  obd("05", "Coolant temperature", "°C", 0, [-40, 130], "Temperatures", "Coolant Temp."),
-  obd("0F", "Intake air temperature", "°C", 0, [-40, 80], "Temperatures", "Intake Air Temp."),
-  obd("5C", "Engine oil temperature", "°C", 0, [-40, 150], "Temperatures", "Engine Oil Temp."),
+  obd("05", "Coolant temperature", "°C", 0, [-40, 130], "Temperatures", "Coolant Temp.", SLOW),
+  obd("0F", "Intake air temperature", "°C", 0, [-40, 80], "Temperatures", "Intake Air Temp.", SLOW),
+  obd("5C", "Engine oil temperature", "°C", 0, [-40, 150], "Temperatures", "Engine Oil Temp. (Mode 01)", SLOW),
   obd("10", "Mass airflow", "g/s", 2, [0, 50], "Fuel and air", "MAF Airflow Rate"),
   obd("0B", "Intake manifold pressure", "kPa", 0, [0, 255], "Fuel and air", "Intake Manifold Abs. Pressure"),
   obd("06", "Short term fuel trim, bank 1", "%", 1, [-25, 25], "Fuel and air", "Short Term Fuel Trim (Bank 1)"),
@@ -86,13 +103,80 @@ export const SOURCES: SourceInfo[] = [
   obd("14", "Oxygen sensor 1 voltage", "V", 2, [0, 1.275], "Fuel and air", "O2 Sensor (1) Voltage (1)"),
   obd("22", "Fuel rail pressure", "kPa", 0, [0, 5200], "Fuel and air", "Fuel Rail Pressure"),
   obd("23", "Fuel rail gauge pressure", "kPa", 0, [0, 20000], "Fuel and air", "Fuel Rail Gauge Pressure"),
-  // Read slowly: it barely changes, so it spends part of each cycle stale.
-  obd("2F", "Fuel tank level", "%", 1, [0, 100], "Fuel and air", "Fuel Tank Level", { interval: 6000 }),
-  obd("33", "Barometric pressure", "kPa", 0, [70, 110], "Fuel and air", "Absolute Barometric Pressure"),
+  obd("2F", "Fuel tank level", "%", 1, [0, 100], "Fuel and air", "Fuel Tank Level", RARE),
+  obd("33", "Barometric pressure", "kPa", 0, [70, 110], "Fuel and air", "Absolute Barometric Pressure", RARE),
   obd("2C", "Commanded EGR", "%", 0, [0, 100], "Engine", "Commanded EGR"),
-  // Not in the example car's PID list: shows what an unsupported binding
-  // looks like, and lets a fallback candidate take over.
-  obd("70", "Boost pressure", "kPa", 0, [0, 300], "Fuel and air", "Boost Pressure", { supported: false }),
+  obd("08", "Short term fuel trim, bank 2", "%", 1, [-25, 25], "Fuel and air", "Short Term Fuel Trim (Bank 2)"),
+  obd("09", "Long term fuel trim, bank 2", "%", 1, [-25, 25], "Fuel and air", "Long Term Fuel Trim (Bank 2)"),
+  obd("0A", "Fuel pressure", "kPa", 0, [0, 765], "Fuel and air", "Fuel Pressure"),
+  obd("32", "EVAP vapor pressure", "Pa", 0, [-8192, 8192], "Fuel and air", "EVAP System Vapor Pressure", SLOW),
+  obd("9D", "Engine fuel rate", "g/s", 2, [0, 50], "Fuel and air", "Engine Fuel Rate"),
+  obd("74", "Turbocharger speed", "rpm", 0, [0, 250000], "Engine", "Turbocharger RPM"),
+  obd("2D", "EGR error", "%", 1, [-100, 100], "Engine", "EGR Error"),
+  obd("2E", "Commanded EVAP purge", "%", 1, [0, 100], "Fuel and air", "Commanded EVAP Purge"),
+  obd("45", "Relative throttle position", "%", 1, [0, 100], "Engine", "Relative Throttle Pos."),
+  obd("47", "Throttle position B", "%", 1, [0, 100], "Engine", "Abs. Throttle Pos. (B)"),
+  obd("48", "Throttle position C", "%", 1, [0, 100], "Engine", "Abs. Throttle Pos. (C)"),
+  obd("49", "Accelerator pedal position D", "%", 1, [0, 100], "Engine", "Accelerator Pedal Pos. (D)"),
+  obd("4A", "Accelerator pedal position E", "%", 1, [0, 100], "Engine", "Accelerator Pedal Pos. (E)"),
+  obd("4B", "Accelerator pedal position F", "%", 1, [0, 100], "Engine", "Accelerator Pedal Pos. (F)"),
+  obd("61", "Demanded engine torque", "%", 1, [-125, 130], "Engine", "Drivers Demand Engine Torque"),
+  obd("62", "Actual engine torque", "%", 1, [-125, 130], "Engine", "Actual Engine Torque"),
+  obd("63", "Reference engine torque", "Nm", 0, [0, 1000], "Engine", "Reference Engine Torque", RARE),
+  obd("5D", "Fuel injection timing", "°", 1, [-30, 60], "Fuel and air", "Fuel Injection Timing"),
+  obd("A2", "Cylinder fuel rate", "mg/stroke", 1, [0, 100], "Fuel and air", "Cylinder Fuel Rate"),
+  obd("50", "Maximum mass airflow", "g/s", 2, [0, 500], "Fuel and air", "MAF Maximum Airflow Rate", RARE),
+  obd("52", "Ethanol in fuel", "%", 1, [0, 100], "Fuel and air", "Ethanol Fuel Percentage", RARE),
+  obd("46", "Outside air temperature", "°C", 0, [-40, 60], "Temperatures", "Ambient Air Temp.", SLOW),
+  obd("67", "Coolant temperature, sensor A", "°C", 0, [-40, 130], "Temperatures", "Coolant Temp. (Sensors: A)", SLOW),
+  obd("3C", "Catalyst temperature, bank 1 sensor 1", "°C", 0, [0, 1000], "Temperatures", "Catalyst Temp. (Bank 1: Sensor 1)", SLOW),
+  obd("3E", "Catalyst temperature, bank 1 sensor 2", "°C", 0, [0, 1000], "Temperatures", "Catalyst Temp. (Bank 1: Sensor 2)", SLOW),
+  obd("3D", "Catalyst temperature, bank 2 sensor 1", "°C", 0, [0, 1000], "Temperatures", "Catalyst Temp. (Bank 2: Sensor 1)", SLOW),
+  obd("3F", "Catalyst temperature, bank 2 sensor 2", "°C", 0, [0, 1000], "Temperatures", "Catalyst Temp. (Bank 2: Sensor 2)", SLOW),
+  obd("15", "Oxygen sensor 2 voltage", "V", 2, [0, 1.275], "Fuel and air", "O2 Sensor (2) Voltage (1)"),
+  obd("16", "Oxygen sensor 3 voltage", "V", 2, [0, 1.275], "Fuel and air", "O2 Sensor (3) Voltage (1)"),
+  obd("17", "Oxygen sensor 4 voltage", "V", 2, [0, 1.275], "Fuel and air", "O2 Sensor (4) Voltage (1)"),
+  obd("18", "Oxygen sensor 5 voltage", "V", 2, [0, 1.275], "Fuel and air", "O2 Sensor (5) Voltage (1)"),
+  obd("19", "Oxygen sensor 6 voltage", "V", 2, [0, 1.275], "Fuel and air", "O2 Sensor (6) Voltage (1)"),
+  obd("1A", "Oxygen sensor 7 voltage", "V", 2, [0, 1.275], "Fuel and air", "O2 Sensor (7) Voltage (1)"),
+  obd("1B", "Oxygen sensor 8 voltage", "V", 2, [0, 1.275], "Fuel and air", "O2 Sensor (8) Voltage (1)"),
+  obd("24", "Oxygen sensor 1 air-fuel ratio", "", 3, [0, 2], "Fuel and air", "O2 Sensor (1) AFR"),
+  obd("25", "Oxygen sensor 2 air-fuel ratio", "", 3, [0, 2], "Fuel and air", "O2 Sensor (2) AFR"),
+  obd("26", "Oxygen sensor 3 air-fuel ratio", "", 3, [0, 2], "Fuel and air", "O2 Sensor (3) AFR"),
+  obd("27", "Oxygen sensor 4 air-fuel ratio", "", 3, [0, 2], "Fuel and air", "O2 Sensor (4) AFR"),
+  obd("28", "Oxygen sensor 5 air-fuel ratio", "", 3, [0, 2], "Fuel and air", "O2 Sensor (5) AFR"),
+  obd("29", "Oxygen sensor 6 air-fuel ratio", "", 3, [0, 2], "Fuel and air", "O2 Sensor (6) AFR"),
+  obd("2A", "Oxygen sensor 7 air-fuel ratio", "", 3, [0, 2], "Fuel and air", "O2 Sensor (7) AFR"),
+  obd("2B", "Oxygen sensor 8 air-fuel ratio", "", 3, [0, 2], "Fuel and air", "O2 Sensor (8) AFR"),
+  obd("1F", "Run time since start", "s", 0, [0, 7200], "Engine", "Engine Runtime (Session)", SLOW),
+  obd("A6", "Odometer", "km", 0, [0, 500000], "Vehicle", "Odometer", RARE),
+  obd("21", "Distance with the check engine light on", "km", 0, [0, 1000], "Vehicle", "Dist. With Check Engine Light", RARE),
+  obd("4D", "Time with the check engine light on", "mins", 0, [0, 6000], "Vehicle", "Time With Check Engine Light", RARE),
+  obd("31", "Distance since codes cleared", "km", 0, [0, 10000], "Vehicle", "Dist. Since Codes Cleared", RARE),
+  obd("4E", "Time since codes cleared", "mins", 0, [0, 60000], "Vehicle", "Time Since Codes Cleared", RARE),
+  obd("30", "Warm-ups since codes cleared", "", 0, [0, 255], "Vehicle", "Warm-Ups Since Codes Cleared", RARE),
+  obd("34", "Wideband oxygen sensor 1 lambda", "", 3, [0, 2], "Fuel and air", "Wideband O2 Sensor (1) Lambda"),
+  obd("35", "Wideband oxygen sensor 2 lambda", "", 3, [0, 2], "Fuel and air", "Wideband O2 Sensor (2) Lambda"),
+  obd("36", "Wideband oxygen sensor 3 lambda", "", 3, [0, 2], "Fuel and air", "Wideband O2 Sensor (3) Lambda"),
+  obd("37", "Wideband oxygen sensor 4 lambda", "", 3, [0, 2], "Fuel and air", "Wideband O2 Sensor (4) Lambda"),
+  obd("38", "Wideband oxygen sensor 5 lambda", "", 3, [0, 2], "Fuel and air", "Wideband O2 Sensor (5) Lambda"),
+  obd("39", "Wideband oxygen sensor 6 lambda", "", 3, [0, 2], "Fuel and air", "Wideband O2 Sensor (6) Lambda"),
+  obd("3A", "Wideband oxygen sensor 7 lambda", "", 3, [0, 2], "Fuel and air", "Wideband O2 Sensor (7) Lambda"),
+  obd("3B", "Wideband oxygen sensor 8 lambda", "", 3, [0, 2], "Fuel and air", "Wideband O2 Sensor (8) Lambda"),
+  obd("03", "Fuel system status", "", 0, [0, 16], "Fuel and air", "Fuel System Status", { states: FUEL_SYSTEM }),
+  obd("44", "Commanded lambda", "", 3, [0, 2], "Fuel and air", "Commanded Lambda"),
+  obd("43", "Absolute load", "%", 1, [0, 200], "Engine", "Absolute Load"),
+  obd("59", "Fuel rail pressure, absolute", "kPa", 0, [0, 200000], "Fuel and air", "Fuel Rail Abs. Pressure"),
+  obd("5E", "Fuel use", "L/h", 1, [0, 40], "Fuel and air", "Fuel Use"),
+  obd("78", "Exhaust gas temperature, bank 1", "°C", 0, [0, 900], "Temperatures", "Exhaust Gas Temp. (Bank 1: Sensor 1)", SLOW),
+  obd("79", "Exhaust gas temperature, bank 2", "°C", 0, [0, 900], "Temperatures", "Exhaust Gas Temp. (Bank 2: Sensor 1)", SLOW),
+  obd("7A", "Particulate filter pressure drop", "kPa", 0, [0, 50], "Engine", "Particulate Filter Pressure Drop"),
+  obd("7C", "Particulate filter inlet temperature", "°C", 0, [0, 900], "Temperatures", "Particulate Filter Inlet Temp.", SLOW),
+  obd("8B", "Next particulate filter cleaning", "%", 1, [0, 100], "Engine", "Next Particulate Filter Cleaning", RARE),
+  obd("9B", "Diesel exhaust fluid level", "%", 1, [0, 100], "Vehicle", "Diesel Exhaust Fluid Level", RARE),
+  obd("5B", "Hybrid battery charge", "%", 1, [0, 100], "Electrical", "Hybrid Battery Charge", SLOW),
+  obd("B2", "Hybrid battery health", "%", 1, [0, 100], "Electrical", "Hybrid Battery Health", RARE),
+  obd("70", "Boost pressure", "kPa", 0, [0, 300], "Fuel and air", "Boost Pressure"),
   {
     id: "adapter.connection",
     name: "Connection",
@@ -124,15 +208,30 @@ export const SOURCES: SourceInfo[] = [
 const byId = new Map(SOURCES.map((source) => [source.id, source]));
 const byLegacy = new Map(SOURCES.filter((s) => s.legacy).map((source) => [source.legacy!.toLowerCase(), source]));
 
-byLegacy.set("engine oil temp. (mode 01)", byId.get("obd.01.5C")!);
+// This car's maker readings (makerSources.ts).
+let makerById = new Map<string, SourceInfo>();
+let makerByName = new Map<string, SourceInfo>();
+export const makerSources = createStore({
+  /** The ones worth offering: the car answered them, or they are on Live data. */
+  offered: [] as SourceInfo[],
+});
 
-export const sourceInfo = (id: string) => byId.get(id);
-export const sourceForLegacy = (name: string) => byLegacy.get(name.trim().toLowerCase());
+export function setMakerSources(all: SourceInfo[], offered: Set<string>) {
+  makerById = new Map(all.map((source) => [source.id, source]));
+  makerByName = new Map(all.map((source) => [source.name.toLowerCase(), source]));
+  makerSources.set({ offered: all.filter((source) => offered.has(source.id)) });
+}
 
-/** A value at the source's precision: 12.62 V, never 13. */
-export function formatValue(source: SourceInfo, value: number) {
+export const sourceInfo = (id: string) => byId.get(id) ?? makerById.get(id);
+export const sourceForLegacy = (name: string) => byLegacy.get(name.trim().toLowerCase()) ?? makerByName.get(name.trim().toLowerCase());
+
+/** A value at the source's precision: 12.62 V, never 13. `precision` can ask
+ *  for fewer decimals, never more than the source has. */
+export function formatValue(source: SourceInfo, value: number, precision?: number) {
+  const decimals = Math.min(precision ?? source.decimals, source.decimals);
+  if (source.states) return source.states[value] ?? String(value);
   return value.toLocaleString(undefined, {
-    minimumFractionDigits: source.decimals,
-    maximumFractionDigits: source.decimals,
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
   });
 }

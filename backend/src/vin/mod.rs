@@ -17,7 +17,28 @@ pub fn vpic_db_path() -> Option<PathBuf> {
     None
 }
 
-use std::{path::PathBuf, sync::OnceLock};
+/// The VIN database is unpacked on the first launch, which takes a while.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VpicState {
+    Unpacking,
+    Ready,
+    Failed,
+}
+
+static VPIC_STATE: RwLock<VpicState> = RwLock::new(VpicState::Unpacking);
+
+pub fn vpic_state() -> VpicState {
+    *VPIC_STATE.read().unwrap_or_else(|p| p.into_inner())
+}
+
+pub fn set_vpic_state(state: VpicState) {
+    *VPIC_STATE.write().unwrap_or_else(|p| p.into_inner()) = state;
+}
+
+use std::{
+    path::PathBuf,
+    sync::{OnceLock, RwLock},
+};
 
 pub use element_ids::*;
 pub use parser::*;

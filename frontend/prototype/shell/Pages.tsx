@@ -6,6 +6,7 @@
 import { Plus } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { scrollFade } from "../../src/lib/scrollFade";
+import { Select } from "../../src/components/Select";
 import { useStore } from "../../src/lib/store";
 import { Screen } from "../../src/screens/Screen";
 import { reportMatches, useSearchQuery } from "../../src/state/ui";
@@ -134,7 +135,7 @@ function Welcome() {
     <>
       <div className="sp-welcome caps">
         <h1>Spaces</h1>
-        <p>One page with just the stuff you care about. Pick your readings, graphs and codes, skip the rest.</p>
+        <p>A page with only the readings, graphs and codes you choose.</p>
         <button className="btn primary" onClick={() => create()}>
           <Plus size={15} />
           New Space
@@ -255,7 +256,7 @@ export function LibraryPage() {
           </button>
           <ImportSpace />
           <button className="btn" disabled={!!q} aria-pressed={templates} onClick={() => setTemplates(!templates)}>{templates ? "My Spaces" : "Templates"}</button>
-          {(!templates || q) && <select className="alt-sort" aria-label="Sort Spaces" value={order} onChange={e => setOrder(e.target.value)}><option value="recent">Last opened</option><option value="edited">Last edited</option><option value="name">Name</option></select>}
+          {(!templates || q) && <Select className="alt-sort" label="Sort Spaces" value={order} onChange={setOrder} options={[{ value: "recent", label: "Last opened" }, { value: "edited", label: "Last edited" }, { value: "name", label: "Name" }]} />}
         </div>
         {/* Title and buttons stay put; only this scrolls, as on the other screens. */}
         <div className="sp-body fades" ref={scrollFade}>{body}</div>

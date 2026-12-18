@@ -134,6 +134,15 @@ pub struct TroubleCode {
     pub permanant: bool,
 }
 
+/// The trouble code database that ships with OBDium. Read-only: nothing in
+/// the app writes to it, and the installed copy may not be writable.
+pub fn open_code_database() -> sqlite::Result<sqlite::ConnectionThreadSafe> {
+    let flags = sqlite::OpenFlags::new().with_read_only();
+    let mut con = sqlite::Connection::open_thread_safe_with_flags(CODE_DESC_DB_PATH, flags)?;
+    con.set_busy_timeout(1000)?;
+    Ok(con)
+}
+
 impl TroubleCode {
     pub fn new(category: TroubleCodeCategory, dtc: String, permanant: bool) -> Self {
         let mut code = Self {
@@ -151,7 +160,7 @@ impl TroubleCode {
         self.description = "none".to_string(); // default
 
         // connect to trouble code data base
-        let con = match sqlite::Connection::open(CODE_DESC_DB_PATH) {
+        let con = match open_code_database() {
             Ok(con) => con,
             Err(err) => {
                 println!("when connecting to codes database: {err}");
@@ -199,6 +208,10 @@ pub struct Test {
     pub name: &'static str,
     pub available: bool,
     pub complete: bool,
+    /// Whether it has finished since the engine was last started. None where
+    /// the car doesn't say, or won't run it on this drive.
+    #[serde(rename = "thisDrive")]
+    pub this_drive: Option<bool>,
 }
 
 impl fmt::Display for Test {
@@ -220,6 +233,7 @@ impl Test {
             name,
             available,
             complete,
+            this_drive: None,
         }
     }
 
@@ -302,7 +316,7 @@ fn format_reading(name: &str, scalar: &Scalar, decimals: usize) -> String {
 }
 
 /// Fuel system status (PID 03, byte A) in plain words.
-fn fuel_system_status(a: u8) -> Option<&'static str> {
+pub fn fuel_system_status(a: u8) -> Option<&'static str> {
     Some(match a {
         0x01 => "Open loop (engine still warming up)",
         0x02 => "Closed loop (normal)",
@@ -424,7 +438,48 @@ impl OBD {
     ///
     /// In demo mode the reply comes from the recorded requests file, and
     /// while recording it is saved there, like every other request.
-    fn request_raw(&mut self, request: &str) -> String {
+    /// Which service 01 PIDs the car has, asked range by range. Each range's
+    /// last bit says whether there is a next one.
+    pub fn supported_pids(&mut self) -> crate::polling::SupportedPids {
+        let mut supported = crate::polling::SupportedPids::default();
+        for base in (0x00..=0xE0u8).step_by(0x20) {
+            let Some(bits) = self
+                .supported_bits(base)
+                .or_else(|| self.supported_bits(base))
+            else {
+                break; // no answer: from here on, unknown
+            };
+            // A car with no PIDs at all is a bad reply, not an answer.
+            if base == 0 && bits == 0 {
+                break;
+            }
+            supported.record(base, bits);
+            if bits & 1 == 0 {
+                if let Some(next) = base.checked_add(0x20) {
+                    supported.none_after(next);
+                }
+                break;
+            }
+        }
+        supported
+    }
+
+    /// The bits of every ECU that answers `01<base>`, combined.
+    fn supported_bits(&mut self, base: u8) -> Option<u32> {
+        let raw = self.request_raw(&format!("01{base:02X}"));
+        reassemble_iso_tp(&raw)
+            .iter()
+            .filter_map(|(_, payload, _)| match payload[..] {
+                // Some replies keep their length byte in front.
+                [0x41, pid, a, b, c, d, ..] | [0x06, 0x41, pid, a, b, c, d, ..] if pid == base => {
+                    Some(u32::from_be_bytes([a, b, c, d]))
+                }
+                _ => None,
+            })
+            .reduce(|all, one| all | one)
+    }
+
+    pub(crate) fn request_raw(&mut self, request: &str) -> String {
         let mut command = Command::new_arb(request);
         if self.replay_requests {
             return self
@@ -446,54 +501,63 @@ impl OBD {
     }
 
     pub fn clear_trouble_codes(&mut self) -> Result<(), Error> {
-        let response = self.query(Command::new_svc(b"04"));
-        let raw = response.formatted_response.unwrap_or_default();
-
-        // positive response
-        if raw == "44" {
-            Ok(())
-        } else {
-            Err(Error::DTCClearFailed(raw))
+        // The recording has no reply to this, and nothing to clear.
+        if self.replay_requests {
+            return Err(Error::DTCClearFailed(ClearFailure::DemoMode));
         }
+        let raw = self.request_raw("04");
+        clear_reply(&raw).map_err(Error::DTCClearFailed)
+    }
+
+    /// The monitor bytes of PID 01 (since codes were cleared) or 41 (this
+    /// drive), from every computer together. The gearbox often answers too,
+    /// with no monitors of its own, and must not hide the engine's.
+    ///
+    /// B: bits 0 to 2 are the monitors there are, bits 4 to 6 the ones still
+    /// to finish, bit 3 a diesel. C: the engine's own monitors. D: which of
+    /// those are still to finish.
+    pub(crate) fn monitor_bytes(&mut self, pid: u8) -> Option<[u8; 3]> {
+        let raw = self.request_raw(&format!("01{pid:02X}"));
+        whole_messages(&raw)
+            .into_iter()
+            .filter_map(|(_, payload, framing)| {
+                // Header-less single frames keep their length byte in front.
+                let payload = match (framing, payload.first()) {
+                    (Framing::Bare, Some(6)) if payload.len() >= 7 => &payload[1..],
+                    _ => &payload[..],
+                };
+                match *payload {
+                    // Only the ones there are can be unfinished.
+                    [0x41, p, _, b, c, d, ..] if p == pid => {
+                        Some([b & 0x0F | (b & (b & 0x07) << 4), c, d & c])
+                    }
+                    _ => None,
+                }
+            })
+            .reduce(|all, one| [all[0] | one[0], all[1] | one[1], all[2] | one[2]])
+    }
+
+    /// Whether the monitor at `there` finished on this drive: `unfinished` is
+    /// its other bit.
+    fn this_drive(there: u8, unfinished: u8) -> Option<bool> {
+        (there != 0).then_some(unfinished == 0)
     }
 
     // See https://en.wikipedia.org/wiki/OBD-II_PIDs#Service_01_PID_01
     //
-    // Common tests incldue 'components, fuel system, misfire'"
+    // Common tests are components, fuel system and misfire.
     // If a response is invalid, Tests will have the name "Unknown"
     pub fn get_common_tests_status(&mut self) -> [Test; 3] {
-        let response = self.query(Command::new_pid(b"0101"));
-        if *response.get_payload_size() == 0 {
+        let Some([b, ..]) = self.monitor_bytes(0x01) else {
             return [Test::no_data(); 3];
-        }
+        };
+        let drive = self.monitor_bytes(0x41).map(|[b, ..]| b);
 
-        let byte = response.a_value() as u32;
-
-        // "For bits indicating test availability a bit set to 1
-        // indicates available, whilst for bits indicating test completeness
-        // a bit set to 0 indicates complete. "
-
-        let components = Test::new(
-            "Components",
-            (byte & 0b0000_0100) != 0,
-            // '== 0' instead of '!= 0'
-            // complete will be true if bit is equal to 0
-            (byte & 0b0100_0000) == 0,
-        );
-
-        let fuel_system = Test::new(
-            "Fuel System",
-            (byte & 0b0000_0010) != 0,
-            (byte & 0b0010_0000) == 0,
-        );
-
-        let misfire = Test::new(
-            "Misfire",
-            (byte & 0b0000_0001) != 0,
-            (byte & 0b0001_0000) == 0,
-        );
-
-        [components, fuel_system, misfire]
+        // A set bit means there, or still to finish.
+        [("Components", 0x04), ("Fuel System", 0x02), ("Misfire", 0x01)].map(|(name, bit)| Test {
+            this_drive: drive.and_then(|d| Self::this_drive(d & bit, d & bit << 4)),
+            ..Test::new(name, b & bit != 0, b & bit << 4 == 0)
+        })
     }
 
     // These tests are engine-type specific
@@ -503,14 +567,14 @@ impl OBD {
     // For Compression engines, two tests are reserved.
     // If a response is invalid, Tests will have the name "Unknown"
     pub fn get_advanced_tests_status(&mut self) -> [Test; 8] {
-        let engine_type = self.get_engine_type();
-        let response = self.query(Command::new_pid(b"0101"));
-        if *response.get_payload_size() == 0 {
+        let Some([b_byte, c_byte, d_byte]) = self.monitor_bytes(0x01) else {
             return [Test::no_data(); 8];
-        }
-
-        let c_byte = response.c_value() as u32;
-        let d_byte = response.d_value() as u32;
+        };
+        let engine_type = match b_byte & 0x08 {
+            0 => EngineType::SparkIgnition,
+            _ => EngineType::CompressionIgnition,
+        };
+        let drive = self.monitor_bytes(0x41);
 
         let mut tests: [Test; 8] = [Test::no_data(); 8];
         for (index, test) in tests.iter_mut().enumerate() {
@@ -538,18 +602,21 @@ impl OBD {
                 },
                 EngineType::CompressionIgnition => match index + 1 {
                     1 => "EGR and/or VVT System",
-                    2 => "PM filter monitoring",
+                    2 => "Particulate Filter",
                     3 => "Exhaust Gas Sensor",
                     4 | 6 => "Reserved",
                     5 => "Boost Pressure",
-                    7 => "NOx/SCR Monitor ",
+                    7 => "NOx/SCR Monitor",
                     8 => "NMHC Catalyst",
                     _ => unreachable!(),
                 },
                 _ => "Unknown",
             };
 
-            *test = Test::new(name, available, complete);
+            *test = Test {
+                this_drive: drive.and_then(|[_, c, d]| Self::this_drive(c & bit, d & bit)),
+                ..Test::new(name, available, complete)
+            };
         }
 
         tests
@@ -578,7 +645,7 @@ impl OBD {
 
     pub fn warm_ups_since_codes_cleared(&mut self) -> Scalar {
         self.query(Command::new_pid(b"0130"))
-            .map_no_data(|r| Scalar::new(r.a_value(), Unit::NoData, Some(self.unit_preferences)))
+            .map_no_data(|r| Scalar::new(r.a_value(), Unit::Unknown, Some(self.unit_preferences)))
     }
 
     pub fn distance_traveled_since_codes_cleared(&mut self) -> Scalar {
@@ -749,6 +816,58 @@ fn is_legacy_header(first: &str, second: &str) -> bool {
     }
 }
 
+/// Why a request to clear codes (service 04) didn't fully work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ClearFailure {
+    /// The car said no.
+    Refused,
+    /// The car said no because of its current state, usually a running engine.
+    WrongConditions,
+    /// Some of the car's computers cleared their codes, others refused.
+    Partly,
+    /// Nothing usable came back, so the codes may or may not be gone.
+    NoAnswer,
+    DemoMode,
+}
+
+impl fmt::Display for ClearFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Refused => "the car refused.",
+            Self::WrongConditions => "the car refused in its current state. Turn the engine off, leave the ignition on, and try again.",
+            Self::Partly => "some of the car's computers cleared their codes and others refused.",
+            Self::NoAnswer => "the car did not answer, so they may or may not be gone. Scan again to check.",
+            Self::DemoMode => "demo mode has no car to clear.",
+        })
+    }
+}
+
+/// Reads every computer's answer to service 04: `44` is yes, `7F 04 <reason>`
+/// is no. Reason 78 means "still working on it", so it decides nothing.
+pub(crate) fn clear_reply(raw: &str) -> Result<(), ClearFailure> {
+    const PENDING: u8 = 0x78;
+    const CONDITIONS_NOT_CORRECT: u8 = 0x22;
+
+    let mut cleared = false;
+    let mut refused = None;
+    for (_, payload, _) in reassemble_iso_tp(raw) {
+        match payload[..] {
+            [0x44, ..] => cleared = true,
+            [0x7F, 0x04, .., PENDING] => {}
+            [0x7F, 0x04, .., reason] => refused = Some(reason),
+            _ => {}
+        }
+    }
+    match (cleared, refused) {
+        (true, None) => Ok(()),
+        (true, Some(_)) => Err(ClearFailure::Partly),
+        (false, Some(CONDITIONS_NOT_CORRECT)) => Err(ClearFailure::WrongConditions),
+        (false, Some(_)) => Err(ClearFailure::Refused),
+        (false, None) => Err(ClearFailure::NoAnswer),
+    }
+}
+
 /// How a reassembled message was framed on the wire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Framing {
@@ -788,6 +907,18 @@ fn parse_hex_tokens(tokens: &[&str]) -> Option<Vec<u8>> {
 /// Lines that are not hex (`SEARCHING...`, `NO DATA`, `STOPPED`) are ignored.
 /// Returns `(ecu, payload, framing)` with the ISO-TP PCI bytes removed.
 pub(crate) fn reassemble_iso_tp(raw: &str) -> Vec<(String, Vec<u8>, Framing)> {
+    join_frames(raw, false)
+}
+
+/// The same, without messages that have a piece missing or out of order. For
+/// measurements: after a lost piece, every byte is in the wrong place.
+pub(crate) fn whole_messages(raw: &str) -> Vec<(String, Vec<u8>, Framing)> {
+    join_frames(raw, true)
+}
+
+fn join_frames(raw: &str, whole: bool) -> Vec<(String, Vec<u8>, Framing)> {
+    // ecu -> the number its next piece must have
+    let mut next: std::collections::HashMap<String, u8> = Default::default();
     // ecu -> (expected length, bytes so far)
     let mut partial: Vec<(String, usize, Vec<u8>)> = Vec::new();
     let mut done: Vec<(String, Vec<u8>, Framing)> = Vec::new();
@@ -869,11 +1000,17 @@ pub(crate) fn reassemble_iso_tp(raw: &str) -> Vec<(String, Vec<u8>, Framing)> {
             0x1 if bytes.len() >= 2 => {
                 let len = (((pci & 0x0F) as usize) << 8) | bytes[1] as usize;
                 partial.retain(|(e, _, _)| *e != ecu);
+                next.insert(ecu.clone(), 1);
                 partial.push((ecu.clone(), len, bytes[2..].to_vec()));
                 finish_if_complete(&mut partial, &mut done, &ecu);
             }
             // consecutive frame
             0x2 => {
+                let expected = next.entry(ecu.clone()).or_default();
+                if whole && *expected != pci & 0x0F {
+                    partial.retain(|(e, _, _)| *e != ecu);
+                }
+                *expected = (*expected + 1) & 0x0F;
                 if let Some(p) = partial.iter_mut().find(|(e, _, _)| *e == ecu) {
                     p.2.extend_from_slice(&bytes[1..]);
                 }
@@ -884,7 +1021,9 @@ pub(crate) fn reassemble_iso_tp(raw: &str) -> Vec<(String, Vec<u8>, Framing)> {
     }
 
     // Keep whatever arrived of messages that were cut short.
-    done.extend(partial.into_iter().map(|(e, _, b)| (e, b, Framing::IsoTp)));
+    if !whole {
+        done.extend(partial.into_iter().map(|(e, _, b)| (e, b, Framing::IsoTp)));
+    }
     done
 }
 
@@ -986,4 +1125,4 @@ mod dtc_tests {
 
 #[cfg(test)]
 #[path = "dtc_rigorous_tests.rs"]
-mod dtc_rigorous_tests;
+pub(crate) mod dtc_rigorous_tests;

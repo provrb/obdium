@@ -3,27 +3,31 @@
 // Edit mode works on a copy. Every change goes on an undo stack; Done keeps
 // the result, Cancel puts back the Space as it was when editing began.
 // Dragging previews free placements and swaps. Arrow keys move, Shift +
-// arrows resize it, Delete removes it, Ctrl Z / Ctrl Shift Z undo and redo.
+// arrows resize it, Enter opens its settings, Delete removes it, Ctrl Z /
+// Ctrl Shift Z undo and redo. What the keyboard did is also said aloud.
 
-import { Copy, Pencil, Plus, Redo2, Trash2, Undo2 } from "lucide-react";
+import { Copy, Download, Pencil, Plus, Redo2, SlidersHorizontal, Trash2, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { emit } from "../../src/tauri";
 import { Dialog } from "../shell/Dialog";
 import { scrollFade } from "../../src/lib/scrollFade";
 import { useStore } from "../../src/lib/store";
 import { connection } from "../../src/state/connection";
 import { Screen } from "../../src/screens/Screen";
-import { library, relativeTime, TEMPLATES, widgetCount, type Template, type WidgetKind } from "../shell/library";
+import { library, relativeTime, TEMPLATES, widgetCount, type Template } from "../shell/library";
 import { TemplateCard } from "../shell/Pages";
 import { nav } from "../shell/nav";
 import { RenameField, SpaceMenu } from "../shell/SpaceMenu";
+import { ExportSpace } from "../shell/Transfer";
 import { loadDocument, MAX_WIDGETS, newWidgetId, renameSpace, saveWidgets, useSpaceDocument, type Widget } from "./document";
-import { arrange, besides, clampRect, COLUMNS, firstFree, GAP, place, ROW_HEIGHT, rows, SIZES } from "./grid";
+import { arrange, besides, clampRect, COLUMNS, firstFree, GAP, NARROW, NARROW_COLUMNS, place, reflow, ROW_HEIGHT, rows, SIZES } from "./grid";
 import { Picker, type PickerResult } from "./Picker";
+import * as api from "../../src/spaces/api";
+import { onScreen } from "../../src/state/demand";
 import { templateWidgets } from "./templates";
 import { sourceInfo } from "./sources";
 import { unsupported } from "./telemetry";
-import { demandOf, WidgetBody } from "./Widgets";
+import { demandOf, KIND_NAMES, WidgetBody, widgetTitle } from "./Widgets";
+import { WidgetSettings } from "./WidgetSettings";
 
 interface History {
   /** As it was when editing began, for Cancel. */
@@ -33,24 +37,14 @@ interface History {
   future: Widget[][];
 }
 
-const KIND_NAMES: Record<WidgetKind, string> = {
-  value: "Value",
-  graph: "Graph",
-  gauge: "Gauge",
-  status: "Status",
-  notes: "Notes",
-  codes: "Trouble codes",
-  unknown: "Unknown widget",
-};
-
 /** What most of the Space is waiting on, said once in the header instead
  *  of on every widget. */
 function useLinkNote() {
   const link = useStore(connection, (s) => `${s.connected}|${s.vehicleQuiet}|${s.demo}`);
   const [connected, quiet, demo] = link.split("|").map((v) => v === "true");
-  if (!connected) return { tone: "quiet", text: "Not connected · hook up your car to see readings" };
-  if (demo) return { tone: "quiet", text: "Demo mode · this isn't your car" };
-  if (quiet) return { tone: "warn", text: "Adapter's connected · your car isn't answering" };
+  if (!connected) return { tone: "quiet", text: "Not connected · connect to your car to see readings" };
+  if (demo) return { tone: "quiet", text: "Demo mode · example data, not your car" };
+  if (quiet) return { tone: "warn", text: "Adapter connected · the car is not answering" };
   return null;
 }
 
@@ -70,19 +64,29 @@ export function SpaceView() {
   const [history, setHistory] = useState<History | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [picker, setPicker] = useState<{ mode: "add" } | { mode: "change"; widget: Widget } | null>(null);
+  const [configuring, setConfiguring] = useState<Widget | null>(null);
+  /** For screen readers: what the last keyboard edit did. */
+  const [said, say] = useState("");
   const editing = history !== null;
   const widgets = history?.present ?? saved;
   const note = useLinkNote();
   // A Space just made opens with its name ready to type, as a new document
   // does in Notion or Google Docs.
   const [renaming, setRenaming] = useState(false);
+  const [exporting, setExporting] = useState(false);
+
+  useEffect(() => {
+    if (!editing || !id) return;
+    void api.editing(id).catch(() => {});
+    return () => void api.editing(null).catch(() => {});
+  }, [editing, id]);
 
   const leaving = useStore(nav, s => s.leaving);
   const dirty = !!history && history.present !== history.base;
   useStore(unsupported, s => s.ids);
   const demand = space ? JSON.stringify(demandOf(widgets)) : "";
   useEffect(() => {
-    emit("space-demand", demand ? JSON.parse(demand) : null);
+    onScreen.set({ space: demand ? JSON.parse(demand) : [] });
   }, [demand]);
   useLayoutEffect(() => {
     nav.set({ dirty, saving });
@@ -95,6 +99,7 @@ export function SpaceView() {
     setHistory(null);
     setSelected(null);
     setPicker(null);
+    setConfiguring(null);
     const fresh = nav.get().fresh === id;
     setRenaming(fresh);
     if (fresh) nav.set({ fresh: null });
@@ -128,7 +133,9 @@ export function SpaceView() {
   };
 
   const remove = (widgetId: string) => {
+    const gone = widgets.find((w) => w.id === widgetId);
     change(widgets.filter((w) => w.id !== widgetId));
+    if (gone) say(`${widgetTitle(gone)} removed`);
     if (selected === widgetId) setSelected(null);
   };
   const duplicate = (widget: Widget) => {
@@ -142,7 +149,10 @@ export function SpaceView() {
   const pick = (result: PickerResult) => {
     if (!picker) return;
     if (picker.mode === "change") {
-      change(widgets.map((w) => (w.id === picker.widget.id ? { ...w, bindings: result.bindings, label: undefined } : w)));
+      change(widgets.map((w) => (w.id === picker.widget.id ? (w.kind === "graph" || w.kind === "list"
+              ? { ...w, bindings: result.bindings }
+              : // The rest was set for the old reading.
+                { ...w, bindings: result.bindings, label: undefined, min: undefined, max: undefined, precision: undefined }) : w)));
     } else if (result.separate && result.bindings.length > 1) {
       // A graph for each reading, placed one after another.
       const size = SIZES.graph.default;
@@ -179,7 +189,7 @@ export function SpaceView() {
     if (!editing) return;
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
-      if (leaving || saving || picker || target.closest("input, textarea, select, [contenteditable]")) return;
+      if (leaving || saving || picker || configuring || target.closest("input, textarea, [contenteditable], [role=combobox], [role=menu]")) return;
       const mod = event.ctrlKey || event.metaKey;
       if (mod && event.key.toLowerCase() === "z") {
         event.preventDefault();
@@ -203,16 +213,23 @@ export function SpaceView() {
         remove(item.id);
         return;
       }
+      if (event.key === "Enter") {
+        if (target.closest("button")) return;
+        event.preventDefault();
+        if (item.kind !== "unknown") setConfiguring(item);
+        return;
+      }
       const step: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
       const move = step[event.key];
       if (!move) return;
       event.preventDefault();
       const [dx, dy] = move;
-      change(
-        event.shiftKey
-          ? arrange(widgets, item.id, { w: Math.min(COLUMNS - item.x, item.w + dx), h: item.h + dy })
-          : arrange(widgets, item.id, { x: item.x + dx, y: item.y + dy }),
-      );
+      const next = event.shiftKey
+        ? arrange(widgets, item.id, { w: Math.min(COLUMNS - item.x, item.w + dx), h: item.h + dy })
+        : arrange(widgets, item.id, { x: item.x + dx, y: item.y + dy });
+      const now = next.find((w) => w.id === item.id)!;
+      change(next);
+      say(event.shiftKey ? `${now.w} columns by ${now.h} rows` : `Column ${now.x + 1}, row ${now.y + 1}`);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -231,6 +248,7 @@ export function SpaceView() {
 
   return (
     <Screen id="space">
+      {exporting && <ExportSpace space={space} close={() => setExporting(false)} />}
       {leaving && <Dialog title="Save your layout?" close={() => nav.set({ leaving: null })}>
         <p>You have unsaved changes in {space.name}.</p>
         <footer>
@@ -282,7 +300,7 @@ export function SpaceView() {
               <button className="btn icon" onClick={redo} disabled={!history.future.length} title="Redo (Ctrl Shift Z)" aria-label="Redo">
                 <Redo2 size={15} />
               </button>
-              <span className="sp-budget" title="How many readings this Space needs, and how often it has to ask your car">
+              <span className="sp-budget" title="Readings this Space uses, and the requests they need">
                 {readings} {readings === 1 ? "reading" : "readings"} · about {Math.round(rate)} requests a second
               </span>
               <span className="sp-toolbar-end">
@@ -297,7 +315,7 @@ export function SpaceView() {
           ) : (
             <>
               {readOnly ? (
-                <span className="sp-link warn" title="A newer OBDium made this, so you can look but not edit. It won't get overwritten.">
+                <span className="sp-link warn" title="Made in a newer OBDium. You can view it but not edit it.">
                   Made by a newer OBDium · read only
                 </span>
               ) : (
@@ -308,6 +326,10 @@ export function SpaceView() {
                   </button>
                 )
               )}
+              <button className="btn" onClick={() => setExporting(true)} disabled={loaded?.status !== "ready"} title="Save this Space as a file to share">
+                <Download size={14} />
+                Export
+              </button>
               <SpaceMenu space={space} onRename={() => setRenaming(true)} />
               {note && (
                 <span className={`sp-link ${note.tone}`}>
@@ -351,7 +373,7 @@ export function SpaceView() {
               onChange={change}
               onRemove={remove}
               onDuplicate={duplicate}
-              onConfigure={(widget) => setPicker({ mode: "change", widget })}
+              onConfigure={setConfiguring}
               // Outside edit mode these save straight away: they're settings
               // of a widget, not the layout.
               onQuiet={editing || readOnly ? undefined : (next) => void saveWidgets(space.id, next)}
@@ -359,6 +381,24 @@ export function SpaceView() {
           )}
         </div>
       </div>
+      <div className="sr-only" role="status">
+        {editing ? said : ""}
+      </div>
+      {configuring && (
+        <WidgetSettings
+          widget={configuring}
+          onClose={() => setConfiguring(null)}
+          onSave={(next) => {
+            change(widgets.map((w) => (w.id === next.id ? next : w)));
+            setConfiguring(null);
+          }}
+          onChangeReading={(next) => {
+            if (JSON.stringify(next) !== JSON.stringify(configuring)) change(widgets.map((w) => (w.id === next.id ? next : w)));
+            setConfiguring(null);
+            setPicker({ mode: "change", widget: next });
+          }}
+        />
+      )}
       {picker && <Picker mode={picker.mode} widget={picker.mode === "change" ? picker.widget : undefined} onPick={pick} onClose={() => setPicker(null)} />}
     </Screen>
   );
@@ -371,9 +411,9 @@ function EmptySpace({ editing, readOnly, onAdd, onTemplate }: { editing: boolean
     <div className="sp-start">
       <div className="sp-start-intro">
         <b>Build this Space</b>
-        <span>Throw in whatever you need: readings, graphs, gauges, notes. Put them where you want and they stay there.</span>
+        <span>Add readings, graphs, gauges and notes. Drag them where you want them.</span>
         {editing ? (
-          <span className="sp-start-hint">Hit Add widget up top to start.</span>
+          <span className="sp-start-hint">Use Add widget to start.</span>
         ) : (
           !readOnly && (
             <button className="btn primary" onClick={onAdd}>
@@ -446,7 +486,23 @@ function Canvas({
   const lastCell = useRef("");
   /** The preview, readable when the drag ends. */
   const landing = useRef<Widget[] | null>(null);
+  // Too narrow for twelve columns: two, in reading order. Editing always
+  // shows the real grid, and scrolls sideways if it has to.
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const body = canvas.current?.closest(".sp-body");
+    if (!body) return;
+    const observer = new ResizeObserver(([entry]) => setNarrow(entry.contentRect.width < NARROW));
+    observer.observe(body);
+    return () => observer.disconnect();
+  }, []);
+  const stacked = narrow && !editing;
+  const columns = stacked ? NARROW_COLUMNS : COLUMNS;
   const shown = preview ?? widgets;
+  const at = useMemo(() => new Map((stacked ? reflow(shown.map(clampRect)) : shown.map(clampRect)).map((w) => [w.id, w])), [shown, stacked]);
+  // Tab and screen readers follow the layout, not the order widgets were
+  // added in. While editing the order stays put, so nothing loses focus.
+  const inReadingOrder = editing ? shown : [...shown].sort((a, b) => a.y - b.y || a.x - b.x);
 
   const cell = () => {
     const width = canvas.current?.clientWidth ?? 960;
@@ -458,7 +514,10 @@ function Canvas({
     event.preventDefault();
     event.stopPropagation();
     onSelect(widget.id);
-    const box = (event.currentTarget as HTMLElement).closest(".wd")!.getBoundingClientRect();
+    const card = (event.currentTarget as HTMLElement).closest<HTMLElement>(".wd")!;
+    // So Enter and the arrows go to this widget, not the last button used.
+    card.focus({ preventScroll: true });
+    const box = card.getBoundingClientRect();
     const grabX = mode === "move" ? event.clientX - box.left : box.right - event.clientX;
     const grabY = mode === "move" ? event.clientY - box.top : box.bottom - event.clientY;
     pointer.current = { x: event.clientX, y: event.clientY };
@@ -604,7 +663,7 @@ function Canvas({
     positions.current = next;
   }, [shown, drag]);
 
-  const height = Math.max(rows(shown), drag ? rows(drag.base) : 0) + (drag ? 1 : 0);
+  const height = Math.max(rows([...at.values()]), drag ? rows(drag.base) : 0) + (drag ? 1 : 0);
   const quietChange = (widgetId: string, patch: Partial<Widget>) => onQuiet?.(widgets.map((w) => (w.id === widgetId ? { ...w, ...patch } : w)));
 
   return (
@@ -612,10 +671,11 @@ function Canvas({
       ref={canvas}
       className={"sp-canvas" + (editing ? " editing" : "") + (drag ? " dragging" : "")}
       style={{
-        gridTemplateColumns: `repeat(${COLUMNS}, minmax(0, 1fr))`,
+        gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
         gridTemplateRows: `repeat(${Math.max(height, 1)}, ${ROW_HEIGHT}px)`,
         gap: GAP,
-        backgroundSize: `calc((100% + ${GAP}px) / ${COLUMNS}) ${ROW_HEIGHT + GAP}px`,
+        minWidth: editing ? NARROW : undefined,
+        backgroundSize: `calc((100% + ${GAP}px) / ${columns}) ${ROW_HEIGHT + GAP}px`,
         backgroundPosition: `${-GAP / 2}px ${-GAP / 2}px`,
       }}
       onPointerMove={(event) => {
@@ -635,11 +695,12 @@ function Canvas({
           const target = clampRect(shown.find((w) => w.id === drag.id)!);
           return <div className="sp-drop" aria-hidden="true" style={{ gridColumn: `${target.x + 1} / span ${target.w}`, gridRow: `${target.y + 1} / span ${target.h}` }} />;
         })()}
-      {shown.map((widget) => {
+      {inReadingOrder.map((widget) => {
         const isDragged = drag?.id === widget.id;
         const floating = isDragged && drag.mode === "move";
-        const settled = clampRect(widget);
-        const configurable = widget.kind !== "notes" && widget.kind !== "codes" && widget.kind !== "unknown";
+        const settled = at.get(widget.id)!;
+        const configurable = widget.kind !== "unknown";
+        const title = widgetTitle(widget);
         return (
           <div
             key={widget.id}
@@ -663,10 +724,13 @@ function Canvas({
             onPointerDown={(event) => {
               if (!editing) return;
               const target = event.target as HTMLElement;
-              if (target.closest("button, textarea, input, select, .wd-resize")) return;
+              if (target.closest("button, textarea, input, .wd-resize")) return;
               begin(event, widget, "move");
             }}
-            aria-label={editing ? `${KIND_NAMES[widget.kind]} widget, ${settled.w} by ${settled.h}` : undefined}
+            role="group"
+            tabIndex={editing ? 0 : undefined}
+            onFocus={(event) => editing && event.target === event.currentTarget && onSelect(widget.id)}
+            aria-label={editing ? `${title}, ${KIND_NAMES[widget.kind].toLowerCase()}, column ${settled.x + 1}, row ${settled.y + 1}, ${settled.w} by ${settled.h}` : title}
           >
             <WidgetBody
               widget={widget}
@@ -677,14 +741,14 @@ function Canvas({
               <>
                 <div className="wd-tools">
                   {configurable && (
-                    <button onClick={() => onConfigure(widget)} title="Change reading" aria-label="Change reading">
-                      <Pencil size={13} />
+                    <button onClick={() => onConfigure(widget)} title="Settings (Enter)" aria-label={`Settings for ${title}`}>
+                      <SlidersHorizontal size={13} />
                     </button>
                   )}
-                  <button onClick={() => onDuplicate(widget)} title="Duplicate" aria-label="Duplicate">
+                  <button onClick={() => onDuplicate(widget)} title="Duplicate" aria-label={`Duplicate ${title}`}>
                     <Copy size={13} />
                   </button>
-                  <button onClick={() => onRemove(widget.id)} title="Remove (Delete)" aria-label="Remove">
+                  <button onClick={() => onRemove(widget.id)} title="Remove (Delete)" aria-label={`Remove ${title}`}>
                     <Trash2 size={13} />
                   </button>
                 </div>

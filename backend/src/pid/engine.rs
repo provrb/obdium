@@ -21,7 +21,7 @@ pub enum CylinderNumber {
     Cylinder12,
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum EngineType {
     SparkIgnition,
     CompressionIgnition,
@@ -107,7 +107,7 @@ impl OBD {
     pub fn engine_fuel_rate(&mut self) -> Scalar {
         self.query(Command::new_pid(b"019D")).map_no_data(|r| {
             Scalar::new(
-                r.a_value(),
+                ((256.0 * r.a_value()) + r.b_value()) / 50.0,
                 Unit::GramsPerSecond,
                 Some(self.unit_preferences),
             )
@@ -184,34 +184,6 @@ impl OBD {
                 Some(self.unit_preferences),
             )
         })
-    }
-
-    pub fn engine_oil_temp_sensors(&mut self) -> (Scalar, Scalar) {
-        let mut oil_temp = (Scalar::no_data(), Scalar::no_data());
-        let response = self.query(Command::new_pid(b"0167"));
-        if *response.get_payload_size() == 0 {
-            return oil_temp;
-        }
-
-        let sensors_supported = self.sensors_supported_for(response.a_value() as u8);
-
-        if sensors_supported.contains(&SensorNumber::Sensor1) {
-            oil_temp.0 = Scalar::new(
-                response.b_value() - 40.0,
-                Unit::Celsius,
-                Some(self.unit_preferences),
-            )
-        }
-
-        if sensors_supported.contains(&SensorNumber::Sensor2) {
-            oil_temp.1 = Scalar::new(
-                response.c_value() - 40.0,
-                Unit::Celsius,
-                Some(self.unit_preferences),
-            );
-        }
-
-        oil_temp
     }
 
     pub fn engine_oil_pressure(&mut self) -> Scalar {
@@ -300,8 +272,7 @@ impl OBD {
 
         match response.b_value() as u32 & 0b00001000 {
             0 => EngineType::SparkIgnition,
-            1 => EngineType::CompressionIgnition,
-            _ => unreachable!(),
+            _ => EngineType::CompressionIgnition,
         }
     }
 }

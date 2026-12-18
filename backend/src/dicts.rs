@@ -1211,7 +1211,7 @@ pub const PID_INFOS: &[PidInfo] = &[
         mode: "01",
         unit: "g/s",
         pid_name: "Engine Fuel Rate",
-        formula: "",
+        formula: "((256 * A)+B) / 50",
     },
     PidInfo {
         supported: false,

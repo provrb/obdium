@@ -251,7 +251,12 @@ pub fn validate(doc: &SpaceDocument) -> Report {
             );
             continue;
         }
-        if item.w == 0 || item.h == 0 || item.x + item.w > COLUMNS || item.y > MAX_ROW {
+        if item.w == 0
+            || item.h == 0
+            || item.x >= COLUMNS
+            || item.w > COLUMNS - item.x
+            || item.y > MAX_ROW
+        {
             report.error(
                 &path,
                 IssueCode::OutOfGrid,

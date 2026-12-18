@@ -15,7 +15,8 @@
   --line-2: #333333;
   --text: #f7f3ff;
   --quiet: #a8a2b0;
-  --faint: #6a6572;
+  /* Light enough to read (about 4.5:1) on every surface. */
+  --faint: #87818f;
   --marker: #f3f3f2;
   --good: #6fcf97;
   --warn: #e0b15a;
@@ -47,21 +48,32 @@
   color: var(--text);
 }
 
-.nv-side, .sp-page, .nv-palette {
+/* It's an app, not a web page: labels, titles and live numbers don't
+   select or show a text cursor. Fields do, and so does what people copy. */
+body {
   user-select: none;
   caret-color: transparent;
+  cursor: default;
 }
-:is(.nv-side, .sp-page, .nv-palette) :is(input, textarea, [contenteditable="true"]) {
+:is(input, textarea, [contenteditable="true"]) {
   user-select: text;
   caret-color: var(--text);
 }
-.sp-page .wd:not(.editable) :is(.wd-number, .wd-pid, .wd-legend b) {
+.nv-veh-vin,
+.terminal-output,
+.vin-value,
+.agent-entry-detail,
+.dtc-code,
+.dtc-desc,
+.dtc-detail,
+.dtc-answer,
+.dtc-modal-sub {
   user-select: text;
 }
 
 .nv-side button,
 .nv-palette button,
-.sp-page button:not(.btn) {
+.sp-page button:not(.btn, .select) {
   font: inherit;
   color: inherit;
   background: none;
@@ -83,11 +95,91 @@
   scrollbar-color: #2e2c31 transparent;
 }
 
+/* ---------------------------------------------------------- title bar */
+
+/* The window's own title bar takes the first row of the page grid (body,
+   styles.css); everything else moves down one. */
+body {
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+}
+.main,
+#notification-container {
+  grid-row: 2;
+}
+.demo-status {
+  grid-row: 4;
+}
+
+.tb {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  /* Over every popup, so the window can always be moved and closed. */
+  position: relative;
+  z-index: 4000;
+  display: flex;
+  align-items: center;
+  height: 34px;
+  padding-left: 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  font: 500 12px var(--ui);
+  font-feature-settings: "cv11", "ss01";
+  color: var(--text);
+  white-space: nowrap;
+  user-select: none;
+  cursor: default;
+}
+.tb.mac {
+  padding-left: 80px;
+}
+.tb-build {
+  margin-left: 8px;
+  font: 11px var(--mono);
+  color: var(--faint);
+}
+.tb.idle .tb-name,
+.tb.idle .tb-controls {
+  color: var(--faint);
+}
+
+.tb-controls {
+  margin-left: auto;
+  height: 100%;
+  display: flex;
+  color: var(--quiet);
+}
+.tb-controls button {
+  width: 46px;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: default;
+  transition: background-color 120ms ease-out;
+}
+.tb-controls button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.tb-controls button:active {
+  background: var(--line);
+}
+/* Red on close is what Windows and Linux both do. */
+.tb-controls .tb-close:hover {
+  background: #c42b1c;
+  color: #fff;
+}
+.tb-controls .tb-close:active {
+  background: #a32417;
+}
+
 /* ------------------------------------------------------------ sidebar */
 
 .nv-side {
   grid-column: 1;
-  grid-row: 1;
+  grid-row: 2;
   position: relative;
   min-width: 0;
   min-height: 0;
@@ -97,36 +189,18 @@
   border-right: 1px solid var(--line);
 }
 
-/* The app's name and build, small and plain. */
-.nv-brand {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 38px;
-  flex: none;
-  padding: 0 8px 0 16px;
-}
-.nv-wordmark {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--quiet);
-}
-.nv-wordmark span {
-  margin-left: 7px;
-  font: 11px var(--mono);
-  color: var(--faint);
-}
-
 .nv-veh {
   display: flex;
   flex-direction: column;
-  padding: 0 16px 12px;
+  padding: 8px 8px 12px 16px;
   border-bottom: 1px solid var(--line);
   margin-bottom: 8px;
+}
+.nv-veh-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .nv-veh-status {
@@ -137,12 +211,15 @@
   font-weight: 500;
   color: var(--quiet);
   white-space: nowrap;
+  min-width: 0;
+}
+.nv-veh-status span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .nv-veh-name {
-  margin-top: 6px;
+  margin-top: 2px;
   font: 700 15px/1.25 var(--brand);
   letter-spacing: 0.01em;
   /* Wraps rather than cutting the car's name off; two lines at most. */
@@ -318,6 +395,35 @@
   padding-right: 2px;
   gap: 2px;
 }
+/* Dragging a Space: it lifts and follows the pointer, and the rows it
+   passes slide out of its way (reorder.ts). */
+.nv-tree.dragging,
+.nv-tree.dragging * {
+  cursor: grabbing !important;
+}
+.nv-tree.dragging > [data-row] {
+  transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.nv-tree.dragging > .lifted {
+  position: relative;
+  z-index: 5;
+  background: var(--line) !important;
+  border-radius: var(--r);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.45);
+  color: var(--text) !important;
+  transition: none;
+}
+.nv-tree.dragging > .lifted.settling {
+  transition: transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.nv-tree.dragging .sp-menu-button {
+  opacity: 0 !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nv-tree.dragging > [data-row] {
+    transition: none !important;
+  }
+}
 .nv-space-open {
   flex: 1;
   min-width: 0;
@@ -478,10 +584,6 @@
 .btn:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
-}
-/* Hold to clear: the fill grows inside the outline. */
-.btn .btn-hold-fill {
-  background-color: #2c2c2c;
 }
 
 /* ----------------------------------------------------------- palette */
@@ -1179,16 +1281,146 @@
   align-items: center;
   margin-bottom: 14px !important;
 }
-#dashboard .grid,
-#vin-container {
+#dashboard .grid {
   margin-top: 0 !important;
 }
 #connect-settings .button-row {
   margin-top: 12px;
   margin-bottom: 0 !important;
 }
-#connect-settings .text-hint {
-  margin-top: 10px !important;
+/* Connection: the three choices, the buttons, then the guide, which takes
+   the choices' full width (three dropdowns and the gaps between them). */
+.connect-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  /* An open menu near the bottom scrolls instead of being cut off. */
+  padding-bottom: 16px;
+  scrollbar-width: thin;
+  scrollbar-color: #2e2c31 transparent;
+}
+#connect-settings .connection-details.failed {
+  color: var(--bad) !important;
+}
+#connect-settings .form-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px 10px;
+  max-width: 890px;
+}
+#connect-settings .dropdown {
+  width: auto;
+  margin-right: 0;
+}
+#connect-settings .label-row {
+  justify-content: space-between;
+  gap: 8px;
+}
+#connect-settings .refresh {
+  width: 26px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-in);
+  color: var(--quiet);
+}
+#connect-settings .refresh:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+#connect-settings .refresh:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+#connect-settings .refresh .spinning {
+  animation: spin 1s linear infinite;
+}
+#connect-settings .dropdown-toggle {
+  color: var(--text);
+}
+#connect-settings .dropdown-toggle:disabled {
+  color: var(--faint);
+  cursor: default;
+}
+#connect-settings .dropdown-hint {
+  min-height: 18px;
+  margin: 6px 0 0 1.5px;
+  color: var(--faint);
+  font: 12px/18px var(--ui);
+}
+/* Its menus are the app's menus (.sp-menu-list). */
+#connect-settings .dropdown-menu {
+  margin-top: 4px;
+  padding: 4px;
+  background: var(--raised);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-card) !important;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+}
+#connect-settings .dropdown-menu li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: none;
+  border-radius: var(--r-in);
+  color: var(--quiet);
+  font: 13px/18px var(--ui);
+}
+#connect-settings .dropdown-menu li:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+#connect-settings .dropdown-menu li::after {
+  margin-right: 0;
+  font: 12px var(--ui);
+}
+#connect-settings .dropdown-menu li.port-elm {
+  color: var(--text);
+}
+#connect-settings .dropdown-menu li input {
+  font: 13px var(--ui);
+}
+#connect-settings .dropdown-toggle {
+  height: 38px;
+  padding: 0 8px 0 11px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+}
+#connect-settings .dropdown-toggle::after {
+  margin: 0;
+  padding: 0;
+  height: 20px;
+}
+.connect-guide {
+  max-width: 890px;
+  margin-top: 28px;
+}
+.connect-number {
+  width: 12px;
+  flex: none;
+  color: var(--faint);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.set-row.connect-go {
+  width: 100%;
+  border-width: 0 0 1px;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.set-row.connect-go:hover,
+.set-row.connect-go:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+.set-row.connect-go svg {
+  flex: none;
+  color: var(--faint);
 }
 
 /* Containers, each matching what's beside it. */
@@ -1198,8 +1430,7 @@
 .agent-activity {
   border-radius: var(--r) !important;
 }
-.card,
-.notification {
+.card {
   border-radius: var(--r-card) !important;
 }
 .dtc-modal {
@@ -1393,18 +1624,30 @@
   grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
   gap: 12px;
 }
+#dashboard .no-data-row {
+  grid-column: 1 / -1;
+  padding: 4px 0;
+}
+/* Tall enough for a name on two lines, so every row is the same height. */
 #dashboard .card {
-  padding: 20px 20px;
+  min-height: 114px;
+  padding: 14px 20px;
   gap: 7px;
 }
 #dashboard .card h3 {
   font-size: 0.8rem;
 }
+/* Always one line: a long reading gets smaller, never a second row. */
+#dashboard .card {
+  container-type: inline-size;
+}
 #dashboard .card .value {
-  font-size: 2.5rem;
+  font-size: min(2.5rem, calc(100cqi / var(--ems, 4)));
+  line-height: 2.5rem;
+  white-space: nowrap;
 }
 #dashboard .card .unit {
-  font-size: 1.05rem;
+  font-size: 0.42em;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1415,6 +1658,82 @@
     animation: none;
     transition: none;
   }
+}
+
+/* ------------------------------------------------------------- dropdown */
+
+/* src/components/Select.tsx. The list looks like a Space's menu. */
+.select {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px 0 10px;
+  background: none;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r);
+  color: var(--text);
+  font: 13px var(--ui);
+  cursor: pointer;
+}
+.select svg {
+  flex: none;
+  color: var(--faint);
+}
+.select:hover:not(:disabled) {
+  border-color: #4a4650;
+}
+.select:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+.select.wd-window {
+  gap: 4px;
+  padding: 0 5px 0 7px;
+}
+.select-list {
+  position: fixed;
+  z-index: 4000;
+  overflow: auto;
+  padding: 4px;
+  background: var(--raised);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-card);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+  color: var(--quiet);
+  font: 13px var(--ui);
+}
+.alt-dialog > .select-list {
+  margin: 0;
+}
+.select-list div {
+  display: flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--r-in);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.select-list div.at {
+  background: var(--hover);
+  color: var(--text);
+}
+.select-list div[aria-selected="true"] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Said by screen readers, not shown. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* ------------------------------------------------------ an empty Space */
@@ -1453,6 +1772,39 @@
   margin-top: 28px;
 }
 
+/* ------------------------------------------------------------ VIN */
+
+/* The VIN field is a field like the Spaces search: hairline, 6 px, Inter,
+   and the VIN itself in mono capitals so it reads character by character. */
+.vin-row {
+  display: flex;
+  gap: 8px;
+}
+.vin-input {
+  flex: 0 1 320px;
+  width: 320px !important;
+  height: 30px !important;
+  margin: 0 !important;
+  padding: 0 10px !important;
+  background: none !important;
+  border: 1px solid var(--line-2) !important;
+  border-radius: var(--r) !important;
+  outline: none;
+  color: var(--text) !important;
+  font: 13px var(--mono) !important;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.vin-input::placeholder {
+  font: 13px var(--ui);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--faint) !important;
+}
+.vin-input:focus {
+  border-color: #4a4650 !important;
+}
+
 /* ------------------------------------------------------------ switches */
 
 /* A size down, in step with 13 px rows and 26 px buttons. */
@@ -1471,4 +1823,220 @@
 .switch input:focus-visible + .slider {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------ test results */
+
+.monitor-empty {
+  padding: 14px 2px;
+  font: 13px var(--ui);
+  color: var(--faint);
+}
+.monitor-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.monitor-scroll .agent-heading {
+  margin-bottom: 8px;
+}
+.monitor-table {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  border-spacing: 0;
+  font: 13px var(--ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--quiet);
+}
+.monitor-table th,
+.monitor-table td {
+  height: 38px;
+  padding: 6px 12px;
+  text-align: left;
+  font-weight: 400;
+}
+.monitor-table tbody :is(th, td) {
+  border-top: 1px solid var(--line);
+}
+.monitor-table thead th {
+  height: 32px;
+  font-size: 12px;
+  color: var(--faint);
+}
+.monitor-table tbody th {
+  font-weight: 500;
+  color: var(--text);
+}
+.monitor-table td.some,
+.monitor-table .failed td {
+  color: var(--text);
+}
+.monitor-table .failed .outcome {
+  color: var(--bad);
+}
+.monitor-table .not-run :is(th, td),
+.monitor-ecu {
+  color: var(--faint);
+}
+
+/* ---------------------------------------------------------- maker readings */
+
+.maker-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.maker-list section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 400px;
+}
+.maker-list .agent-heading {
+  margin-bottom: 8px;
+}
+.maker-rows {
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+.maker-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(90px, auto) 130px 160px 25px;
+  align-items: center;
+  gap: 14px;
+  min-height: 42px;
+  padding: 6px 8px 6px 12px;
+  font: 13px var(--ui);
+  color: var(--quiet);
+}
+.maker-row + .maker-row {
+  border-top: 1px solid var(--line);
+}
+.maker-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--text);
+  font-weight: 500;
+}
+.maker-name small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--faint);
+}
+.maker-value {
+  text-align: right;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.maker-row .alt-add {
+  position: static;
+}
+.maker-live {
+  justify-self: end;
+  height: 26px;
+  padding: 0 8px;
+  background: none;
+  border: none;
+  border-radius: var(--r-in);
+  color: var(--faint);
+  font: 12.5px var(--ui);
+  cursor: pointer;
+}
+.maker-live:hover {
+  color: var(--text);
+  background: var(--line);
+}
+.maker-live.on {
+  color: var(--quiet);
+}
+@media (max-width: 1080px) {
+  .maker-row {
+    grid-template-columns: minmax(0, 1fr) minmax(70px, auto) 150px 25px;
+  }
+  .maker-row .pid-row-code {
+    display: none;
+  }
+}
+.maker-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: min(440px, calc(100vh - 200px));
+}
+.maker-picker-fields {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.maker-picker-fields .pk-search {
+  flex: 1;
+  margin: 0;
+}
+.maker-year input {
+  width: 74px;
+}
+.maker-picker .pk-list {
+  flex: 1;
+  min-height: 0;
+}
+.maker-picker .pk-source {
+  background: none;
+  border: none;
+  color: var(--quiet);
+  font: 13px var(--ui);
+  text-align: left;
+  cursor: pointer;
+}
+.maker-picker .pk-source:hover {
+  color: var(--text);
+}
+.maker-picker .pk-source:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.licences {
+  max-width: 520px;
+  font: 13px/1.6 var(--ui);
+  color: var(--quiet);
+}
+.licences p {
+  margin: 0 0 12px;
+}
+.licences a {
+  color: var(--text);
+}
+
+/* Readiness: whether it has run since the engine was started */
+.readiness-row-tag {
+  min-width: 84px;
+}
+.readiness-row-drive {
+  margin-left: auto;
+  margin-right: 18px;
+  font: 12.5px var(--ui);
+  color: var(--faint);
+}
+
+.maker-list,
+.monitor-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #2e2c31 transparent;
+}
+.maker-list {
+  padding-right: 6px;
+}
+
+/* Beside a button, so as wide around its words as one. */
+#terminal-follow {
+  padding: 0 14px !important;
+}
+/* As tall as the buttons beside it, or it pushes them down. */
+.sp-toolbar .alt-sort {
+  height: 30px;
 }

@@ -90,6 +90,10 @@
 .wd.editable:hover {
   border-color: var(--line-2);
 }
+.wd:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
 .wd.selected {
   border-color: #55505c;
 }
@@ -199,6 +203,9 @@
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
 }
+.wd-minmax span {
+  white-space: nowrap;
+}
 .wd-minmax b {
   color: var(--text);
   font-weight: 600;
@@ -252,13 +259,6 @@
 }
 
 /* Graph */
-select.wd-window {
-  background: var(--raised);
-  color-scheme: dark;
-  color: var(--quiet) !important;
-  font: inherit;
-  cursor: pointer;
-}
 .wd-duration {
   position: absolute;
   top: 100%;
@@ -361,6 +361,136 @@ select.wd-window {
 .wd-legend .off b {
   color: var(--faint);
   font-weight: 400;
+}
+
+/* Bar: the number, then a straight scale with its ends underneath. */
+.wd-bar {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  margin-top: 2px;
+}
+.wd[data-kind="bar"] .wd-number {
+  font-size: clamp(18px, 26cqh, 40px);
+}
+.wd[data-kind="bar"] .wd-number small {
+  font-size: max(11.5px, 0.45em);
+}
+.wd-bar-span {
+  display: none;
+  float: right;
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 20px;
+  letter-spacing: 0;
+}
+.wd-bar-track {
+  position: relative;
+  height: 6px;
+  margin-top: 8px;
+  background: var(--line-2);
+}
+.wd-bar-track i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--blue);
+}
+.stale .wd-bar-track i {
+  opacity: 0.45;
+}
+.wd-bar-ends {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  color: var(--faint);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Rows of a name and what it says: a Readings list, Readiness. */
+.wd-rows {
+  flex: 1;
+  min-height: 0;
+  margin-top: 4px;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #2e2c31 transparent;
+}
+.wd-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 30px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+}
+.wd-row:last-child {
+  border-bottom: none;
+}
+.wd-row span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--quiet);
+}
+.wd-row b {
+  flex: none;
+  max-width: 60%;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.wd-row b.stale {
+  opacity: 0.45;
+}
+.wd-row small {
+  margin-left: 4px;
+  color: var(--quiet);
+  font-size: 11.5px;
+  font-weight: 400;
+}
+.wd-row em {
+  flex: none;
+  color: var(--faint);
+  font-size: 11.5px;
+  font-style: normal;
+}
+.wd-row em.not-ready {
+  color: var(--warn);
+}
+.wd-row em.ready {
+  color: var(--quiet);
+}
+.wd-sum {
+  margin-top: 4px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* Vehicle */
+.wd-car {
+  margin: auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.wd-car b {
+  font-size: clamp(15px, 16cqh, 22px);
+  font-weight: 600;
+  line-height: 1.25;
+}
+.wd-car span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--quiet);
+  font-size: 12px;
 }
 
 /* Status */
@@ -478,11 +608,10 @@ textarea.wd-notes:focus {
 }
 /* The tools take the place of the state and window controls, and the
    title stops short of them instead of running underneath. */
-.wd.editable:hover .wd-head > :not(.wd-title, select),
-.wd.selected .wd-head > :not(.wd-title, select) {
+.wd.editable:hover .wd-head > :not(.wd-title),
+.wd.selected .wd-head > :not(.wd-title) {
   display: none;
 }
-.wd.editable[data-kind="graph"] .wd-head,
 .wd.editable:hover .wd-head,
 .wd.selected .wd-head {
   padding-right: calc(var(--tools, 3) * 26px + 4px);
@@ -517,6 +646,76 @@ textarea.wd-notes:focus {
 .wd.editable:hover .wd-resize::after,
 .wd.selected .wd-resize::after {
   border-color: var(--quiet);
+}
+
+/* ------------------------------------------------------ widget settings */
+
+.ws {
+  display: flex;
+  flex-direction: column;
+}
+.alt-dialog > .ws {
+  margin: 4px 16px;
+}
+.ws-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 46px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.ws-row:last-child {
+  border-bottom: none;
+}
+.ws-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ws-text small {
+  color: var(--quiet);
+  font-size: 12px;
+}
+.ws-field {
+  width: 220px;
+  height: 30px;
+  padding: 0 10px;
+  background: none;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r);
+  color: var(--text);
+  font: 13px var(--ui);
+  outline: none;
+}
+.alt-dialog .ws-field:focus {
+  border-color: #55505c;
+  outline: none;
+}
+.ws-field[aria-invalid="true"] {
+  border-color: var(--warn);
+}
+.ws-field::placeholder {
+  color: var(--faint);
+}
+.ws-range {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--quiet);
+}
+.ws-range .ws-field {
+  width: 78px;
+  font-variant-numeric: tabular-nums;
+}
+.alt-dialog .ws-problem {
+  margin: 8px 0;
+}
+.ws .switch {
+  flex: 0 0 42px;
+  margin: 0;
 }
 
 /* ------------------------------------------------------------- picker */
@@ -589,6 +788,8 @@ textarea.wd-notes:focus {
   flex: none;
   padding: 8px;
   overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #2e2c31 transparent;
   border-right: 1px solid var(--line);
 }
 .pk-kinds button {
@@ -790,8 +991,12 @@ textarea.wd-notes:focus {
    drops the extras in order rather than squeezing everything. */
 @container (max-height: 96px) {
   .wd-foot,
-  .wd-minmax {
+  .wd-minmax,
+  .wd-bar-ends {
     display: none;
+  }
+  .wd-bar-span {
+    display: inline;
   }
   .wd-number {
     font-size: clamp(20px, 34cqh, 34px);

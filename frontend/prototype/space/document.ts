@@ -8,7 +8,7 @@ import { useEffect } from "react";
 import { createStore, useStore } from "../../src/lib/store";
 import * as api from "../../src/spaces/api";
 import type { SpaceDocument, WidgetDoc } from "../../src/spaces/types";
-import { addNotification } from "../../src/state/notifications";
+import { notify } from "../../src/state/notifications";
 import { library, reportSpacesError, type WidgetKind } from "../shell/library";
 import { toDocument, toSpaceEntry, toWidgets } from "./convert";
 
@@ -22,9 +22,9 @@ export interface Widget {
   w: number;
   h: number;
   /**
-   * What it reads. For a Value or Gauge: candidates in order, the first one
+   * What it reads. For a Value, Gauge or Bar: candidates in order, the first one
    * the vehicle supports is used. For a Graph: one source per series (up to
-   * 4). Status: one status source. Notes and trouble codes: none.
+   * 4). Readings list: one per row. Status: one status source. The rest: none.
    */
   bindings: string[];
   label?: string;
@@ -34,12 +34,24 @@ export interface Widget {
   shared?: boolean;
   /** Graph: how much history it shows, in seconds. */
   window?: number;
+  /** Value, Gauge, Bar: decimal places. Unset: as fine as the reading is. */
+  precision?: number;
+  /** Gauge, Bar: the ends, in the reading's standard unit. Unset: its
+   *  usual range. */
+  min?: number;
+  max?: number;
+  /** Value: whether the lowest and highest show. */
+  extremes?: boolean;
+  /** Vehicle: whether the VIN shows. Only this choice is saved. */
+  vin?: boolean;
   /** The document entry it was read from, so saving keeps what this screen
    *  doesn't edit. */
   raw?: WidgetDoc;
 }
 
 export const MAX_SERIES = 4;
+/** Rows in a Readings list. */
+export const MAX_ROWS = 12;
 export const MAX_WIDGETS = 200;
 
 export type Loaded =
@@ -81,13 +93,24 @@ function refreshEntry(doc: SpaceDocument) {
   }));
 }
 
+/** Takes in a version saved elsewhere, without going back to "loading". */
+export async function refreshDocument(id: string) {
+  if (docs.get().bySpace.get(id)?.status !== "ready" || writes.has(id)) return;
+  try {
+    const loaded = await api.load(id);
+    if (!writes.has(id)) put(id, ready(loaded.doc, loaded.readOnly));
+  } catch (error) {
+    reportSpacesError(error);
+  }
+}
+
 export async function loadDocument(id: string) {
   put(id, { status: "loading" });
   try {
     const loaded = await api.load(id);
     put(id, ready(loaded.doc, loaded.readOnly));
     if (loaded.migratedFrom !== null) {
-      addNotification("SPACE UPDATED", `This one's from an older OBDium (format ${loaded.migratedFrom}). It switches to the new format next time you save.`);
+      notify({ key: `old-${id}`, kind: "done", text: `${loaded.doc.meta.name} was made in an older OBDium.`, why: "It's converted the next time you save it." });
     }
   } catch (error) {
     put(id, { status: "error", message: api.isSpacesError(error) ? error.message : String(error) });
@@ -108,7 +131,7 @@ export function useSpaceDocument(id: string | null): Loaded | undefined {
  * refused they're put back and the reason is shown.
  *
  * A save names the revision it was made from, so if the Space changed
- * elsewhere since it was opened (another window, later an agent), nothing
+ * elsewhere since it was opened (another window, an agent), nothing
  * is overwritten: the Space is reloaded instead.
  */
 type SaveResult = "saved" | "reloaded" | "failed";
@@ -143,7 +166,7 @@ async function flushWidgets(spaceId: string): Promise<SaveResult> {
     return "saved";
   } catch (error) {
     if (api.isSpacesError(error) && error.code === "conflict") {
-      addNotification("SPACE CHANGED ELSEWHERE", "Something else changed this Space while you had it open, so your change didn't save. You're looking at the latest version now.");
+      notify({ key: `conflict-${spaceId}`, kind: "problem", text: `Your last change to ${current.doc.meta.name} wasn't saved.`, why: "The Space was changed elsewhere. This is the latest version." });
       await loadDocument(spaceId);
       return "reloaded";
     }

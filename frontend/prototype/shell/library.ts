@@ -6,14 +6,14 @@
 
 import { createStore } from "../../src/lib/store";
 import * as api from "../../src/spaces/api";
-import { addNotification } from "../../src/state/notifications";
+import { notify } from "../../src/state/notifications";
 import { newDocument, toSpaceEntry } from "../space/convert";
 import type { Widget } from "../space/document";
 import { templateWidgets } from "../space/templates";
 
 /** "unknown" is a kind made by a newer OBDium: shown as a placeholder and
  *  kept as it is. */
-export type WidgetKind = "value" | "graph" | "gauge" | "status" | "notes" | "codes" | "unknown";
+export type WidgetKind = "value" | "graph" | "gauge" | "bar" | "list" | "status" | "codes" | "readiness" | "vehicle" | "notes" | "unknown";
 
 /** A widget's place on the Space's 12-column grid. */
 export interface LayoutRect {
@@ -61,7 +61,7 @@ export interface Template {
 }
 
 export const TEMPLATES: Template[] = [
-  { id: "blank", name: "Blank", description: "Start with nothing, add what you want.", accent: "grey", layout: [] },
+  { id: "blank", name: "Blank", description: "An empty Space.", accent: "grey", layout: [] },
   {
     id: "battery",
     name: "Battery & Charging",
@@ -79,7 +79,7 @@ export const TEMPLATES: Template[] = [
   {
     id: "engine",
     name: "Engine overview",
-    description: "The basics. Speed, load, temps and throttle.",
+    description: "Speed, load, temperatures and throttle.",
     accent: "blue",
     layout: [
       rect(0, 0, 4, 4, "gauge"),
@@ -92,7 +92,7 @@ export const TEMPLATES: Template[] = [
   {
     id: "fuel",
     name: "Fuel & combustion",
-    description: "Running rich or lean? Fuel trims, airflow and O2 sensors.",
+    description: "Fuel trims, airflow and O2 sensors.",
     accent: "green",
     layout: [
       rect(0, 0, 6, 4, "graph"),
@@ -109,6 +109,13 @@ export const TEMPLATES: Template[] = [
     description: "Review codes alongside temperature and notes.",
     accent: "red",
     layout: [rect(0, 0, 7, 5, "codes"), rect(7, 0, 5, 2, "status"), rect(7, 2, 5, 3, "value"), rect(0, 5, 12, 2, "notes")],
+  },
+  {
+    id: "emissions",
+    name: "Emissions check",
+    description: "Self-tests, codes and how long since they were cleared.",
+    accent: "green",
+    layout: [rect(0, 0, 5, 3, "vehicle"), rect(5, 0, 7, 4, "list"), rect(0, 3, 5, 6, "readiness"), rect(5, 4, 7, 5, "codes")],
   },
 ];
 
@@ -185,7 +192,7 @@ export const library = createStore({ spaces: [] as SpaceEntry[], loaded: false }
 export function reportSpacesError(error: unknown) {
   const message = api.isSpacesError(error) ? error.message : String(error);
   const first = api.isSpacesError(error) ? error.report?.issues.find((issue) => issue.severity === "error") : undefined;
-  addNotification("SPACES", first ? `${message}: ${first.message}` : message);
+  notify({ key: `spaces-${message}`, kind: "problem", text: message, why: first?.message });
 }
 
 /** Reads the library index. Damaged files the backend moved aside are
@@ -195,7 +202,7 @@ export async function loadLibrary() {
     const view = await api.library();
     library.set({ spaces: view.index.spaces.map(toSpaceEntry), loaded: true });
     for (const file of view.quarantined) {
-      addNotification("SPACE NOT LOADED", `Couldn't read ${file.file} (${file.reason}). It got moved out of the way, and your other Spaces are fine.`);
+      notify({ key: `space-${file.file}`, kind: "problem", text: `Couldn't read ${file.file}.`, why: `${file.reason}. The file was set aside. Your other Spaces are fine.` });
     }
   } catch (error) {
     library.set({ loaded: true });
@@ -268,6 +275,20 @@ export function togglePin(id: string) {
     patch(id, { pinned: !pinned });
     reportSpacesError(error);
   });
+}
+
+/** Brings a Space back from the trash. False if it couldn't be. */
+export async function restoreSpace({ id, pinned }: SpaceEntry) {
+  try {
+    await api.restore(id);
+    // The trash doesn't remember pins.
+    if (pinned) await api.setPinned(id, true);
+    await loadLibrary();
+    return true;
+  } catch (error) {
+    reportSpacesError(error);
+    return false;
+  }
 }
 
 /** Moves a Space to the trash, where it's kept for 30 days. */

@@ -6,6 +6,7 @@
 //! connection and where to report what the agent is doing.
 
 pub mod server;
+pub mod spaces;
 pub mod tools;
 
 use std::sync::{
@@ -37,6 +38,8 @@ pub struct McpContext {
     /// Where `show_code_explanation` sends its explanation. When `None`, the
     /// tool says there is nowhere to show it.
     pub explanations: Option<ExplanationSink>,
+    /// The app's Spaces. When `None`, the Space tools say there are none.
+    pub spaces: Option<spaces::SpaceAccess>,
 }
 
 impl McpContext {
@@ -46,11 +49,17 @@ impl McpContext {
             activity,
             allow_writes,
             explanations: None,
+            spaces: None,
         }
     }
 
     pub fn with_explanations(mut self, sink: ExplanationSink) -> Self {
         self.explanations = Some(sink);
+        self
+    }
+
+    pub fn with_spaces(mut self, spaces: spaces::SpaceAccess) -> Self {
+        self.spaces = Some(spaces);
         self
     }
 

@@ -55,8 +55,8 @@ describe("shared telemetry", () => {
     expect(stateOf("adapter.voltage").kind).toBe("unsupported");
   });
   it("bounds history and clears incompatible units", () => {
-    for (let i = 0; i < 1300; i++) card("Vehicle Speed", i, "KPH");
-    expect(samplesOf("obd.01.0D")).toHaveLength(1200);
+    for (let i = 0; i < 2500; i++) card("Vehicle Speed", i, "KPH");
+    expect(samplesOf("obd.01.0D")).toHaveLength(2400);
     card("Vehicle Speed", 15, "MPH");
     expect(samplesOf("obd.01.0D")).toHaveLength(1);
   });

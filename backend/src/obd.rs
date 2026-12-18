@@ -1,4 +1,3 @@
-use serialport::SerialPort;
 use sqlite::State;
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -8,6 +7,7 @@ use std::time::Duration;
 use thiserror::Error;
 
 use crate::cmd::{Command, CommandType};
+use crate::link::{self, Address, DemoLink, Link};
 use crate::response::Response;
 use crate::scalar::{Scalar, Unit, UnitPreferences};
 use crate::vin::VIN;
@@ -53,8 +53,8 @@ pub enum Error {
         "Received response explicitly containing 'NODATA' thus no meaningful data was received"
     )]
     NoData,
-    #[error("No positive response received after sending OBD request to clear DTCs. Expected positive response '44' but got '{0}'")]
-    DTCClearFailed(String),
+    #[error("The codes were not cleared: {0}")]
+    DTCClearFailed(crate::diagnostics::ClearFailure),
 
     #[error(
         "Error occured during I/O operation via serial communication. Error details (if any): {0}"
@@ -70,117 +70,37 @@ pub enum Service {
     Mode22,
 }
 
-// Fake serial port used for simulating.
-// Specifically demo mode.
-struct DummySerialPort;
-
-impl SerialPort for DummySerialPort {
-    fn name(&self) -> Option<String> {
-        Some("DEMO MODE".to_string())
-    }
-    fn baud_rate(&self) -> serialport::Result<u32> {
-        Ok(0)
-    }
-    fn data_bits(&self) -> serialport::Result<serialport::DataBits> {
-        Ok(serialport::DataBits::Eight)
-    }
-    fn flow_control(&self) -> serialport::Result<serialport::FlowControl> {
-        Ok(serialport::FlowControl::None)
-    }
-    fn parity(&self) -> serialport::Result<serialport::Parity> {
-        Ok(serialport::Parity::None)
-    }
-    fn stop_bits(&self) -> serialport::Result<serialport::StopBits> {
-        Ok(serialport::StopBits::One)
-    }
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(0)
-    }
-    fn set_timeout(&mut self, _timeout: Duration) -> serialport::Result<()> {
-        Ok(())
-    }
-    fn write_request_to_send(&mut self, _level: bool) -> serialport::Result<()> {
-        Ok(())
-    }
-    fn write_data_terminal_ready(&mut self, _level: bool) -> serialport::Result<()> {
-        Ok(())
-    }
-    fn read_clear_to_send(&mut self) -> serialport::Result<bool> {
-        Ok(true)
-    }
-    fn read_data_set_ready(&mut self) -> serialport::Result<bool> {
-        Ok(true)
-    }
-    fn read_ring_indicator(&mut self) -> serialport::Result<bool> {
-        Ok(false)
-    }
-    fn read_carrier_detect(&mut self) -> serialport::Result<bool> {
-        Ok(false)
-    }
-    fn bytes_to_read(&self) -> serialport::Result<u32> {
-        Ok(0)
-    }
-    fn bytes_to_write(&self) -> serialport::Result<u32> {
-        Ok(0)
-    }
-    fn clear(&self, _buffer: serialport::ClearBuffer) -> serialport::Result<()> {
-        Ok(())
-    }
-    fn try_clone(&self) -> serialport::Result<Box<dyn SerialPort>> {
-        Ok(Box::new(DummySerialPort))
-    }
-    fn set_baud_rate(&mut self, _baud_rate: u32) -> serialport::Result<()> {
-        Ok(())
-    }
-    fn set_data_bits(&mut self, _data_bits: serialport::DataBits) -> serialport::Result<()> {
-        Ok(())
-    }
-    fn set_flow_control(
-        &mut self,
-        _flow_control: serialport::FlowControl,
-    ) -> serialport::Result<()> {
-        Ok(())
-    }
-    fn set_parity(&mut self, _parity: serialport::Parity) -> serialport::Result<()> {
-        Ok(())
-    }
-    fn set_stop_bits(&mut self, _stop_bits: serialport::StopBits) -> serialport::Result<()> {
-        Ok(())
-    }
-    fn set_break(&self) -> serialport::Result<()> {
-        Ok(())
-    }
-    fn clear_break(&self) -> serialport::Result<()> {
-        Ok(())
-    }
-}
-
-impl Read for DummySerialPort {
-    fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
-        Ok(0)
-    }
-}
-
-impl Write for DummySerialPort {
-    fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
-        Ok(0)
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
 /// Baud rates tried when looking for an ELM327, most common first.
 pub const PROBE_BAUD_RATES: [u32; 6] = [38400, 115200, 9600, 57600, 230400, 4800];
 
-/// One serial port found by [`OBD::scan_serial_ports`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AdapterKind {
+    Serial,
+    Wifi,
+    Bluetooth,
+}
+
+/// One place an adapter may be, found by [`OBD::scan_adapters`].
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SerialPortCandidate {
+    /// What to connect to: a port name, or a [`link::Address`].
     pub name: String,
+    pub kind: AdapterKind,
+    /// The name the device gives itself, for Bluetooth LE.
+    pub label: Option<String>,
     /// The speed an ELM327 answered at, if one did.
     pub baud_rate: Option<u32>,
+    /// Whether an ELM327 answered. Bluetooth LE devices are only seen, not
+    /// asked, until they are connected to.
     pub is_elm: bool,
+}
+
+impl SerialPortCandidate {
+    pub fn serial(name: String, baud_rate: Option<u32>) -> Self {
+        Self { name, kind: AdapterKind::Serial, label: None, baud_rate, is_elm: baud_rate.is_some() }
+    }
 }
 
 /// Sorts and de-duplicates port names. macOS lists every adapter twice, as
@@ -205,7 +125,7 @@ fn tidy_port_names(mut names: Vec<String>) -> Vec<String> {
 
 /// Collects a probe's reply: everything up to the ELM327 prompt (`>`), or
 /// whatever arrived before `wait` ran out.
-fn read_probe_reply<R: Read + ?Sized>(connection: &mut R, wait: Duration) -> Vec<u8> {
+pub(crate) fn read_probe_reply<R: Read + ?Sized>(connection: &mut R, wait: Duration) -> Vec<u8> {
     let deadline = std::time::Instant::now() + wait;
     let mut reply = Vec::new();
     let mut buffer = [0u8; 64];
@@ -238,7 +158,7 @@ fn read_probe_reply<R: Read + ?Sized>(connection: &mut R, wait: Duration) -> Vec
 /// An adapter either names itself (`ELM327 v1.5`) or, if it was mid-command,
 /// answers with an error and its `>` prompt. At the wrong speed the bytes
 /// come back as noise, which is rejected for not being plain text.
-fn is_elm_reply(reply: &[u8]) -> bool {
+pub(crate) fn is_elm_reply(reply: &[u8]) -> bool {
     let text = String::from_utf8_lossy(reply);
     if text.contains("ELM") {
         return true;
@@ -253,7 +173,7 @@ fn is_elm_reply(reply: &[u8]) -> bool {
 
 #[derive(Default)]
 pub struct OBD {
-    connection: Option<Box<dyn SerialPort>>,
+    connection: Option<Box<dyn Link>>,
     elm_version: Option<String>,
     freeze_frame_query: bool,
     protocol: u8,
@@ -272,6 +192,9 @@ pub struct OBD {
     /// `check_vehicle_responding`. A working adapter may outlive an ECU session.
     vehicle_responding: bool,
     last_vehicle_probe: Option<std::time::Instant>,
+
+    /// What the adapter was told to talk to one computer (see `computers.rs`).
+    pub(crate) aim: crate::computers::Aim,
 }
 
 /// True if an ELM327 reply contains at least one line of vehicle data
@@ -305,16 +228,16 @@ fn voltage_is_not_an_ecu_reply() {
 impl OBD {
     /// Test hook: an `OBD` that talks to the given (fake) serial port.
     #[cfg(test)]
-    pub(crate) fn with_port(port: Box<dyn SerialPort>) -> Self {
+    pub(crate) fn with_port(port: Box<dyn serialport::SerialPort>) -> Self {
         Self {
-            connection: Some(port),
+            connection: Some(Box::new(link::SerialLink(port))),
             ..Self::new()
         }
     }
 
     pub fn new() -> Self {
         Self {
-            requests_path: "./data/requests.json".to_string(),
+            requests_path: crate::logs::DEMO_RECORDING.to_string(),
             vehicle_responding: true,
             ..Default::default()
         }
@@ -329,7 +252,7 @@ impl OBD {
         if port == "DEMO MODE" {
             // No connection required
             self.replay_requests = true;
-            self.connection = Some(Box::new(DummySerialPort));
+            self.connection = Some(Box::new(DemoLink));
 
             return Ok(());
         }
@@ -340,10 +263,11 @@ impl OBD {
         if self.connection.is_some() {
             return Ok(());
         }
+        self.aim = Default::default();
 
-        self.connection = serialport::new(port, baud_rate)
-            .timeout(Duration::from_secs(1))
-            .open()
+        self.connection = Address::parse(port)
+            .open(baud_rate)
+            .inspect_err(|err| println!("could not open {port}: {err}"))
             .ok();
 
         if self.is_connected() {
@@ -457,7 +381,7 @@ impl OBD {
 
     pub fn serial_port_baud_rate(&self) -> Option<u32> {
         match &self.connection {
-            Some(connection) => connection.baud_rate().ok(),
+            Some(connection) => Some(connection.baud_rate()),
             None => None,
         }
     }
@@ -551,11 +475,7 @@ impl OBD {
             .map(|name| {
                 std::thread::spawn(move || {
                     let baud_rate = Self::probe_serial_port(&name);
-                    SerialPortCandidate {
-                        name,
-                        baud_rate,
-                        is_elm: baud_rate.is_some(),
-                    }
+                    SerialPortCandidate::serial(name, baud_rate)
                 })
             })
             .collect();
@@ -570,6 +490,38 @@ impl OBD {
 
         println!("Ports: {:?}", candidates);
         candidates
+    }
+
+    /// Looks everywhere an adapter can be: serial ports, Wi-Fi and Bluetooth
+    /// LE, all at once. Ones that answered come first, then Bluetooth LE
+    /// devices that look like adapters, then everything else.
+    pub fn scan_adapters() -> Vec<SerialPortCandidate> {
+        let wifi = std::thread::spawn(link::scan_wifi);
+        let bluetooth = std::thread::spawn(link::scan_bluetooth);
+        let mut found = Self::scan_serial_ports();
+
+        found.extend(wifi.join().unwrap_or_default().into_iter().map(|name| SerialPortCandidate {
+            name,
+            kind: AdapterKind::Wifi,
+            label: None,
+            baud_rate: None,
+            is_elm: true,
+        }));
+        found.extend(bluetooth.join().unwrap_or_default().into_iter().map(|(name, label)| {
+            SerialPortCandidate {
+                name,
+                kind: AdapterKind::Bluetooth,
+                label: Some(label),
+                baud_rate: None,
+                is_elm: false,
+            }
+        }));
+        found.sort_by_key(|adapter| match (adapter.is_elm, adapter.kind) {
+            (true, _) => 0,
+            (false, AdapterKind::Bluetooth) => 1,
+            _ => 2,
+        });
+        found
     }
 
     /// The serial ports an ELM327 answered on, with the baud rate it used.
@@ -677,19 +629,28 @@ impl OBD {
             return Ok(());
         }
 
+        let cmd = req.as_bytes();
+        // The adapter's voltage doesn't depend on who it talks to.
+        if self.is_aimed() && cmd != b"ATRV" {
+            self.aim_at_everyone();
+        }
+        self.write_line(&cmd)
+    }
+
+    /// Sends a line to the adapter as it is.
+    pub(crate) fn write_line(&mut self, line: &[u8]) -> Result<(), Error> {
         let stream = match &mut self.connection {
             Some(stream) => stream,
             None => return Err(Error::NoConnection),
         };
 
-        let _ = stream.set_timeout(Duration::from_secs(1));
-        let _ = stream.clear(serialport::ClearBuffer::All);
+        stream.set_timeout(Duration::from_secs(1));
+        stream.clear();
 
-        let mut cmd = req.as_bytes();
-        if cmd.is_empty() {
+        if line.is_empty() {
             return Ok(());
         }
-
+        let mut cmd = line.to_vec();
         cmd.push(b'\r');
         match stream.write_all(&cmd) {
             Ok(()) => (),
@@ -1104,6 +1065,10 @@ impl OBD {
         }
 
         response
+    }
+
+    pub fn unit_preferences(&self) -> UnitPreferences {
+        self.unit_preferences
     }
 
     pub fn set_unit_preferences(&mut self, preferences: UnitPreferences) {

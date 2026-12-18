@@ -98,11 +98,16 @@ impl OBD {
                 Unit::Volts,
                 Some(self.unit_preferences),
             ),
-            Scalar::new(
-                ((100.0 / 128.0) * response.b_value()) - 100.0,
-                Unit::Percent,
-                Some(self.unit_preferences),
-            ),
+            // FF means this sensor isn't used for fuel trim.
+            if response.b_value() == 255.0 {
+                Scalar::no_data()
+            } else {
+                Scalar::new(
+                    ((100.0 / 128.0) * response.b_value()) - 100.0,
+                    Unit::Percent,
+                    Some(self.unit_preferences),
+                )
+            },
         )
     }
 
