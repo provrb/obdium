@@ -44,7 +44,7 @@ export function About() {
 
   return (
     <SettingsGroup title="About">
-      <SettingsRow label={NAME} hint={"A preview of the new OBDium. Not yet tested on a real car. Expect bugs."} />
+      <SettingsRow label={NAME} hint={"A preview of the new OBDium. Expect bugs."} />
       <SettingsRow label={`Version ${BUILD.version}`} hint={`${BUILD_ID}, ${BUILD.kind}. Include this in bug reports.`}>
         <button type="button" className="agent-small-btn" onClick={copy}>
           {label}
