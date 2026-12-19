@@ -64,10 +64,17 @@
   --good: #6fcf97;
   --warn: #e0b15a;
   --bar-height: 64px;
+  --banner-height: 0px;
+  /* Everything that stays at the top of the window */
+  --top-height: calc(var(--banner-height) + var(--bar-height));
   --side-width: 304px;
   --heading-font: "Montserrat", sans-serif;
   --text-font: "Selawik", "Segoe UI", sans-serif;
   --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+}
+
+:root.has-banner {
+  --banner-height: 40px;
 }
 
 * {
@@ -79,8 +86,8 @@
 html {
   /* Lets the page list's sections animate open */
   interpolate-size: allow-keywords;
-  /* Keeps headings clear of the top bar */
-  scroll-padding-top: calc(var(--bar-height) + 28px);
+  /* Keeps headings clear of the banner and top bar */
+  scroll-padding-top: calc(var(--top-height) + 28px);
 }
 
 body {
@@ -117,11 +124,66 @@ button {
   color: #ffffff;
 }
 
+/* ---------- Banner ---------- */
+
+/* One line of text, so its height is known and the offsets below hold */
+.banner {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  height: var(--banner-height);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 48px;
+  background-color: var(--raised);
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  color: var(--quiet);
+  white-space: nowrap;
+}
+
+.banner .short {
+  display: none;
+}
+
+.banner a {
+  margin-left: 6px;
+  padding: 6px 2px;
+  font-weight: 600;
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--faint);
+  text-underline-offset: 3px;
+}
+
+.banner a:hover {
+  text-decoration-color: var(--text);
+}
+
+.banner button {
+  position: absolute;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--quiet);
+}
+
+.banner button:hover {
+  color: var(--text);
+  background-color: var(--hover);
+}
+
 /* ---------- Top bar ---------- */
 
 .bar {
   position: sticky;
-  top: 0;
+  top: var(--banner-height);
   z-index: 10;
   height: var(--bar-height);
   display: flex;
@@ -340,8 +402,8 @@ kbd {
 
 .nav {
   position: sticky;
-  top: var(--bar-height);
-  height: calc(100vh - var(--bar-height));
+  top: var(--top-height);
+  height: calc(100vh - var(--top-height));
   overflow-y: auto;
   padding: 24px 16px 0;
   background-color: var(--panel);
@@ -466,7 +528,7 @@ kbd {
   min-width: 0;
   width: 100%;
   /* Keeps the footer off screen while the page loads */
-  min-height: calc(100vh - var(--bar-height));
+  min-height: calc(100vh - var(--top-height));
   max-width: 920px;
   margin: 0 auto;
   padding: 56px 56px 120px;
@@ -939,8 +1001,8 @@ pre:hover .copy,
 
 .outline {
   position: sticky;
-  top: var(--bar-height);
-  height: calc(100vh - var(--bar-height));
+  top: var(--top-height);
+  height: calc(100vh - var(--top-height));
   overflow-y: auto;
   padding: 56px 28px 48px 0;
 }
@@ -1375,6 +1437,19 @@ pre:hover .copy,
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .banner {
+    justify-content: flex-start;
+    padding: 0 44px 0 20px;
+  }
+
+  .banner .long {
+    display: none;
+  }
+
+  .banner .short {
+    display: inline;
+  }
+
   .bar {
     padding: 0 12px;
   }
@@ -1420,7 +1495,7 @@ pre:hover .copy,
   .nav {
     display: none;
     position: fixed;
-    top: var(--bar-height);
+    top: var(--top-height);
     left: 0;
     right: 0;
     z-index: 9;

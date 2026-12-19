@@ -16,7 +16,8 @@ const COPIED_MS = 1500;
 const MAX_TABS = 4;
 
 // Pages in reading order. `path` is from the site root; `icon` is a key
-// of APP_ICONS.
+// of APP_ICONS. `startClosed` keeps a section folded in the page list until
+// it is opened or one of its pages is visited.
 const SECTIONS = [
   {
     title: "Before You Start",
@@ -104,7 +105,43 @@ const SECTIONS = [
       { title: "Preferences", path: "reference/preferences.html" },
     ],
   },
+  {
+    // The next generation of the app. The sections above are for 1.x.
+    title: "OBDium Alterra",
+    icon: "alterra",
+    startClosed: true,
+    pages: [
+      { title: "What Alterra Is", path: "alterra/what_is.html" },
+      { title: "Installing Alterra", path: "alterra/installing.html" },
+      { title: "Finding Your Way Around", path: "alterra/getting_around.html" },
+      { title: "Connecting in Alterra", path: "alterra/connecting.html" },
+      { title: "Spaces", path: "alterra/spaces.html" },
+      { title: "Editing a Space", path: "alterra/editing_spaces.html" },
+      { title: "Sharing and Deleting Spaces", path: "alterra/sharing_spaces.html" },
+      { title: "Live Data and Graphs", path: "alterra/live_data.html" },
+      { title: "Looking Back and Markers", path: "alterra/history.html" },
+      { title: "Recordings", path: "alterra/recordings.html" },
+      { title: "Alerts", path: "alterra/alerts.html" },
+      { title: "Maker Readings", path: "alterra/maker_readings.html" },
+      { title: "Trouble Codes in Alterra", path: "alterra/trouble_codes.html" },
+      { title: "Readiness and Test Results", path: "alterra/readiness.html" },
+      { title: "My Cars and VIN Decoding", path: "alterra/cars.html" },
+      { title: "PIDs and the Terminal", path: "alterra/pids_terminal.html" },
+      { title: "Agent Access in Alterra", path: "alterra/agent.html" },
+      { title: "Alterra Preferences", path: "alterra/preferences.html" },
+    ],
+  },
 ];
+
+// The line above the top bar on every page. Changing `id` shows it again to
+// people who closed it. Set BANNER to null to take it off the site.
+const BANNER = {
+  id: "alterra-preview",
+  text: "OBDium Alterra, the next generation of OBDium, is ready to test.",
+  shortText: "Alterra is ready to test.",
+  link: "Try Alterra",
+  path: "alterra/what_is.html",
+};
 
 // Derived from this file's address so links work from any folder.
 const ROOT = new URL(".", document.currentScript.src);
@@ -147,6 +184,7 @@ const EDIT_ICON = lineIcon(
   `<path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />`,
   { size: 14 },
 );
+const CLOSE_ICON = lineIcon(`<path d="M18 6 6 18M6 6l12 12" />`);
 const CHECK_ICON = lineIcon(`<path d="M20 6 9 17l-5-5" />`, { size: 14, width: 2.4 });
 const GITHUB_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" /></svg>`;
 
@@ -160,6 +198,7 @@ const APP_ICONS = {
   agent: `<path d="M12 8V4H8" /><rect width="16" height="12" x="4" y="8" rx="2" /><path d="M2 14h2" /><path d="M20 14h2" /><path d="M15 13v2" /><path d="M9 13v2" />`,
   install: `<path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" />`,
   help: `<circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="4" /><path d="m4.93 4.93 4.24 4.24" /><path d="m14.83 9.17 4.24-4.24" /><path d="m14.83 14.83 4.24 4.24" /><path d="m9.17 14.83-4.24 4.24" />`,
+  alterra: `<rect width="7" height="7" x="3" y="3" rx="1" /><rect width="7" height="7" x="14" y="3" rx="1" /><rect width="7" height="7" x="14" y="14" rx="1" /><rect width="7" height="7" x="3" y="14" rx="1" />`,
   reference: `<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />`,
 };
 
@@ -370,6 +409,46 @@ async function loadArticle() {
   if (title && currentPage) document.title = `${title} - OBDium User Manual`;
 }
 
+/* ---------- Banner ---------- */
+
+const BANNER_CLOSED = "obdium-banner-closed";
+
+// Added only if it was not closed before, so it never appears and then goes.
+// The "has-banner" class makes room for it (--banner-height in docs.css).
+function buildBanner() {
+  if (!BANNER) return;
+  try {
+    if (localStorage.getItem(BANNER_CLOSED) === BANNER.id) return;
+  } catch {
+    // Storage is blocked: it shows on every page.
+  }
+
+  document.documentElement.classList.add("has-banner");
+  document.body.insertAdjacentHTML(
+    "afterbegin",
+    `<aside class="banner" id="banner" aria-label="Announcement">
+       <p>
+         <span class="long">${escapeHtml(BANNER.text)}</span>
+         <span class="short">${escapeHtml(BANNER.shortText)}</span>
+         <a href="${new URL(BANNER.path, ROOT).href}">${escapeHtml(BANNER.link)}</a>
+       </p>
+       <button id="banner-close" aria-label="Close this announcement" title="Close">${CLOSE_ICON}</button>
+     </aside>`,
+  );
+
+  document.getElementById("banner-close").addEventListener("click", () => {
+    try {
+      localStorage.setItem(BANNER_CLOSED, BANNER.id);
+    } catch {
+      // It stays closed until the next page.
+    }
+    document.getElementById("banner").remove();
+    document.documentElement.classList.remove("has-banner");
+    // The button had the focus; keyboard users carry on from the top bar.
+    document.querySelector("#bar .brand").focus({ preventScroll: true });
+  });
+}
+
 /* ---------- Top bar ---------- */
 
 function buildBar() {
@@ -444,6 +523,8 @@ const NAV_STATE = "obdium-nav";
 function buildNav() {
   const state = JSON.parse(sessionStorage.getItem(NAV_STATE)) ?? {};
 
+  const closed = state.closed ?? SECTIONS.filter((section) => section.startClosed).map((section) => section.title);
+
   const sections = SECTIONS.map((section) => {
     const links = pagesIn(section)
       .map((page) => {
@@ -451,7 +532,7 @@ function buildNav() {
         return `<a href="${page.url}"${current}>${escapeHtml(page.title)}</a>`;
       })
       .join("");
-    const open = !state.closed?.includes(section.title) || currentPage?.section === section.title;
+    const open = !closed.includes(section.title) || currentPage?.section === section.title;
     return `<details data-section="${escapeHtml(section.title)}"${open ? " open" : ""}>
       <summary><span class="name">${appIcon(section.icon)}${escapeHtml(section.title)}</span>${CHEVRON_ICON}</summary>
       ${links}
@@ -770,12 +851,15 @@ function buildOutline() {
 
     const links = [...outline.querySelectorAll(".parts a")];
     const marker = outline.querySelector(".marker");
+    // Just under where a heading lands when its link is clicked.
+    const fold = () => parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) + 28;
     const mark = () => {
       // The last heading above the fold is current; at the bottom the last one wins.
       const atBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 2;
+      const line = fold();
       const current = atBottom
         ? headings.length - 1
-        : headings.findLastIndex((heading) => heading.getBoundingClientRect().top <= 120);
+        : headings.findLastIndex((heading) => heading.getBoundingClientRect().top <= line);
       links.forEach((link, index) => link.classList.toggle("current", index === current));
 
       marker.hidden = current < 0;
@@ -1017,6 +1101,7 @@ function buildSearch() {
 /* ---------- Start ---------- */
 
 countView();
+buildBanner();
 buildBar();
 buildNav();
 buildFooter();

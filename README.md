@@ -63,6 +63,12 @@ HTML also works inside Markdown. The manual uses:
 
 The page then appears in the page list, the home page, previous/next links and search.
 
+Pages about OBDium Alterra go in `alterra/` and the "OBDium Alterra" section. The other sections are for OBDium 1.x.
+
+## The banner
+
+The line above the top bar is `BANNER` in `site.js`. Closing it is remembered in the browser. Give it a new `id` to show it again to people who closed it, or set `BANNER` to `null` to remove it. Keep the text short: it has to fit on one line.
+
 ## Files
 
 | File | Purpose |
