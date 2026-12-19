@@ -13,7 +13,7 @@ import { showList } from "../../src/state/demand";
 import { formatValue, makerSources, SOURCES, type SourceInfo } from "./sources";
 import { useStore } from "../../src/lib/store";
 import { hasReading, KIND_NAMES } from "./Widgets";
-import { connectionText, describeState, engineRunning, latest, stateOf, unitOf, unsupported, useTelemetry, type SourceState } from "./telemetry";
+import { connectionText, describeState, engineRunning, lacking, latest, stateOf, unitOf, unsupported, useTelemetry, type SourceState } from "./telemetry";
 
 export interface PickerResult {
   kind: WidgetKind;
@@ -43,8 +43,6 @@ const NOTHING_TO_PICK: Partial<Record<WidgetKind, string>> = {
   tires: "Shows the pressure at each wheel, if your car's maker readings have it. Not every car sends it.",
   vehicle: "Shows the year, make, model and VIN. They are never saved in the Space.",
 };
-
-const lacking = (source: SourceInfo, missing: Set<string>) => missing.has(source.id);
 
 const accepts = (kind: WidgetKind, source: SourceInfo) =>
   kind === "status"
@@ -105,14 +103,14 @@ export function Picker({
 
   const q = query.trim().toLowerCase();
   const missing = useStore(unsupported, (s) => s.ids);
-  const offered = useStore(makerSources, (s) => s.offered);
+  const { offered, common } = useStore(makerSources, (s) => s);
   const list = useMemo(
     () =>
       [...SOURCES, ...offered].filter((source) => accepts(kind, source))
         .filter((source) => !q || `${source.name} ${source.technical} ${source.category} ${source.id}`.toLowerCase().includes(q))
         // What this car can't give goes last.
-        .sort((a, b) => Number(lacking(a, missing)) - Number(lacking(b, missing))),
-    [kind, q, missing, offered],
+        .sort((a, b) => Number(lacking(a.id) !== null) - Number(lacking(b.id) !== null)),
+    [kind, q, missing, offered, common],
   );
   useEffect(() => (needsSource ? showList() : undefined), [needsSource]);
   // Re-renders as those readings change, at most once a frame.

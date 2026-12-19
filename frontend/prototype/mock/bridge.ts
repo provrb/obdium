@@ -10,6 +10,7 @@ import {
   MCP_STATUS,
   PID_INDEX,
   READINESS,
+  MAKER_COMMON,
   MAKER_READINGS,
   MONITOR_TESTS,
   READINGS,
@@ -40,6 +41,9 @@ let ticks = 0;
 let codes = DTCS.slice();
 let checking = false;
 let makerWanted = new Set<string>();
+let makerListed = false;
+let makerTried: string[] = [];
+let answered = new Set<string>();
 
 function connectionStatus(message: string) {
   const connected = link !== "not-connected";
@@ -64,6 +68,10 @@ function startReadings() {
       if (value === null) send("update-card", { ...card, unit: "NO DATA", value: 0 });
       else send("update-card", { ...card, unit: reading.unit, value, text: reading.states?.[value] });
     }
+    // Live data lists them once the car was checked.
+    for (const { id, name, from, unit, value, text } of MAKER_COMMON)
+      if (makerWanted.has(id) || (makerListed && answered.has(MAKER_READINGS[from].reading.id)))
+        send("update-card", { source: id, name, unit, value, text });
     for (const reading of READINGS) {
       // Fuel level is read every sixth cycle, as a slow reading would be.
       if (reading.name === "Fuel Tank Level" && ticks % 6 !== 1) continue;
@@ -130,27 +138,44 @@ const handlers: Record<string, (payload: unknown) => void> = {
   "get-maker-readings": (payload) => {
     const car = payload as { make: string; model: string; year: number | null };
     const readings = /volkswagen/i.test(car.make) ? MAKER_READINGS.map((entry) => entry.reading) : [];
-    send("update-maker-readings", readings.length ? { ...car, make: "Volkswagen", readings } : null, 200);
+    send("update-maker-readings", readings.length ? { ...car, make: "Volkswagen", readings, common: Object.fromEntries(MAKER_COMMON.map(({ id, from }) => [id, [from]])) } : null, 200);
   },
-  "check-maker-readings": () => {
+  "check-maker-readings": (payload) => {
     checking = true;
-    const total = MAKER_READINGS.length;
-    MAKER_READINGS.forEach(({ reading, value }, i) =>
-      setTimeout(() => {
-        if (!checking) return;
-        const answers = value === null ? [] : [{ id: reading.id, value: { value, unit: reading.unit, text: reading.states?.[value] ?? null } }];
-        send("maker-check", { done: i + 1, total, answers, finished: false, stopped: false, problem: null }, 0);
-        if (i + 1 === total) send("maker-check", { done: total, total, answers: [], finished: true, stopped: false, problem: null, computers: { answered: 2, refused: 1, silent: 3 } }, 50);
-      }, 400 * (i + 1)),
-    );
+    const { tried = [] } = (payload ?? {}) as { tried?: string[] };
+    const mains = new Set(MAKER_COMMON.map(({ from }) => from));
+    const key = (i: number) => MAKER_READINGS[i].reading.technical;
+    const all = MAKER_READINGS.map((_, i) => i).filter((i) => !tried.includes(key(i)) || answered.has(MAKER_READINGS[i].reading.id));
+    const order = [...all.filter((i) => mains.has(i)), ...all.filter((i) => !mains.has(i))];
+    const first = all.filter((i) => mains.has(i)).length;
+    // Most of a real list gets no answer.
+    const silent = tried.length ? 0 : 40;
+    const total = order.length + silent;
+    makerTried = [];
+    const step = (done: number) => {
+      if (!checking) return;
+      const i = order[done];
+      const { reading, value } = MAKER_READINGS[i] ?? { reading: null, value: null };
+      if (reading) makerTried.push(key(i));
+      const answers = !reading || value === null ? [] : [{ id: reading.id, value: { value, unit: reading.unit, text: reading.states?.[value] ?? null } }];
+      const common = MAKER_COMMON.filter(({ from }) => from === i).map(({ id, unit, value, text }) => ({ id, value: { value, unit, text: text ?? null } }));
+      send("maker-check", { done: done + 1, total, first, answers, common, finished: false, stopped: false, problem: null }, 0);
+      if (done + 1 < total) setTimeout(() => step(done + 1), 150 + Math.random() * 350);
+      else send("maker-check", { done: total, total, first, answers: [], finished: true, stopped: false, problem: null, computers: { answered: 2, refused: 1, silent: 3 }, reached: "alone", tried: makerTried }, 50);
+    };
+    setTimeout(() => step(0), 300);
   },
   "stop-maker-check": () => {
     checking = false;
-    send("maker-check", { done: 0, total: 1, answers: [], finished: true, stopped: true, problem: null }, 50);
+    send("maker-check", { done: 0, total: 1, answers: [], finished: true, stopped: true, problem: null, reached: "alone", tried: makerTried }, 50);
+  },
+  "maker-answered": (payload) => {
+    answered = new Set(payload as string[]);
   },
   demand: (payload) => {
     const { sources = [], all = false, maker = [] } = payload as { sources?: string[]; all?: boolean; maker?: string[] };
     makerWanted = new Set([...sources, ...(all ? maker : [])]);
+    makerListed = all;
   },
   "get-dtcs": () => {
     send("freeze-frame", FREEZE_FRAME, 600);

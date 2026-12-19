@@ -11,9 +11,11 @@ use sqlite::{ConnectionThreadSafe, OpenFlags, State};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::str::FromStr;
 
+use crate::common::{self, Candidate, Filling};
 use crate::polling::{Pace, Place, Wanted};
 use crate::scalar::{Scalar, Unit, UnitPreferences};
 use crate::sources::{Demand, BOOST_CARD, SOURCES};
+use crate::space::readings;
 
 const DB_PATH: &str = "./data/maker-readings.sqlite";
 const FIRST_YEAR: i32 = 1996;
@@ -32,6 +34,14 @@ pub struct Request {
     /// Who the reply is addressed to. Empty for the usual F1.
     pub tester: String,
     pub code: String,
+}
+
+impl Request {
+    /// What tells it from every other request: "7E0 221940".
+    pub fn key(&self) -> String {
+        let second = if self.extended.is_empty() { "" } else { "-" };
+        format!("{}{second}{} {}", self.to, self.extended, self.code)
+    }
 }
 
 /// How sure it is that a car has this and that it is worked out right.
@@ -95,6 +105,19 @@ pub struct CarReadings {
     #[serde(skip)]
     known: Vec<i64>,
     pub readings: Vec<Reading>,
+    /// Which of them can fill the readings every car shares, best first
+    /// (`common.rs`). The window gets their places in `readings`.
+    #[serde(serialize_with = "places")]
+    pub common: BTreeMap<&'static str, Vec<Candidate>>,
+}
+
+fn places<S: serde::Serializer>(
+    common: &BTreeMap<&'static str, Vec<Candidate>>,
+    to: S,
+) -> Result<S::Ok, S::Error> {
+    to.collect_map(common.iter().map(|(id, found)| {
+        (id, found.iter().map(|one| one.reading).collect::<Vec<_>>())
+    }))
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -142,10 +165,15 @@ impl Bits {
 }
 
 impl Reading {
+    /// The plain number in a reply, in the reading's own unit.
+    pub fn number(&self, data: &[u8]) -> Option<f64> {
+        let range = self.low.zip(self.high).filter(|_| self.states.is_none());
+        self.bits.decode(data, range)
+    }
+
     /// `data` is the reply without its service and identifier.
     pub fn decode(&self, data: &[u8], preferences: UnitPreferences) -> Option<Value> {
-        let range = self.low.zip(self.high).filter(|_| self.states.is_none());
-        let value = self.bits.decode(data, range)?;
+        let value = self.number(data)?;
         if let Some(states) = &self.states {
             // A state nobody has named yet means nothing to the reader.
             let text = states.get(&(value as i64))?.clone();
@@ -275,10 +303,11 @@ pub fn find(make: &str, model: &str, year: Option<i32>) -> sqlite::Result<Option
     let mut found = CarReadings { make, model, year, ..Default::default() };
     let mut requests: HashMap<i64, usize> = HashMap::new();
     let mut ids = HashSet::new();
+    let mut signals: HashMap<i64, usize> = HashMap::new();
     // For a model that isn't listed, also what the make's other models are
     // known to have in that year. The make's own list leaves some of it out.
     let mut rows = db.prepare(
-        "SELECT r.id AS rid, r.to_id, r.from_id, r.extended, r.tester, r.code,
+        "SELECT r.id AS rid, s.id AS sid, r.to_id, r.from_id, r.extended, r.tester, r.code,
                 s.name, s.system, s.first, s.length, s.little, s.signed, s.mul, s.div, s.plus,
                 s.low, s.high, s.null_low, s.null_high, s.unit, s.decimals, s.states,
                 CASE c.car WHEN ?1 THEN c.status ELSE 1 END AS status, c.years
@@ -335,6 +364,7 @@ pub fn find(make: &str, model: &str, year: Option<i32>) -> sqlite::Result<Option
         if !ids.insert(id.clone()) {
             continue;
         }
+        signals.insert(rows.read("sid")?, found.readings.len());
         found.readings.push(Reading {
             id,
             name: rows.read("name")?,
@@ -366,6 +396,28 @@ pub fn find(make: &str, model: &str, year: Option<i32>) -> sqlite::Result<Option
             found.known[index] = rows.read("cars")?;
         }
     }
+    let mut ranked: BTreeMap<&'static str, Vec<(i64, Candidate)>> = BTreeMap::new();
+    let mut rows = db.prepare("SELECT signal, id, rank, states FROM common")?;
+    while let State::Row = rows.next()? {
+        let Some(&reading) = signals.get(&rows.read("signal")?) else { continue };
+        let Some(common) = common::find(&rows.read::<String, _>("id")?) else { continue };
+        // Not sure enough to go by a plain name.
+        if found.readings[reading].confidence == Confidence::Unconfirmed {
+            continue;
+        }
+        let states = rows
+            .read::<Option<String>, _>("states")?
+            .and_then(|states| serde_json::from_str(&states).ok());
+        ranked.entry(common.id).or_default().push((rows.read("rank")?, Candidate { reading, states }));
+    }
+    for (id, mut list) in ranked {
+        list.sort_by_key(|(rank, one)| {
+            let reading = &found.readings[one.reading];
+            // Rank 2 is a last resort, however sure it is that the car has it.
+            (*rank == 2, reading.confidence, *rank, -found.known[reading.request], one.reading)
+        });
+        found.common.insert(id, list.into_iter().map(|(_, one)| one).collect());
+    }
     found.name_apart();
     Ok(Some(found))
 }
@@ -383,6 +435,8 @@ impl CarReadings {
             .iter()
             .flat_map(|source| source.cards)
             .chain([&BOOST_CARD])
+            .copied()
+            .chain(readings::all().iter().map(|reading| reading.name.as_str()))
             .map(|name| (name.to_lowercase(), 1))
             .collect();
         for reading in &self.readings {
@@ -403,19 +457,25 @@ impl CarReadings {
 
     /// The requests that fill what is on screen. One reply can fill several
     /// readings, so it is the request that is asked for, once.
-    pub fn plan(&self, demand: &Demand) -> Vec<Wanted> {
+    pub fn plan(&self, demand: &Demand, common: &[Filling]) -> Vec<Wanted> {
         let mut wanted: BTreeMap<usize, (Pace, Place)> = BTreeMap::new();
+        let mut want = |request, pace, place: Place| {
+            let entry = wanted.entry(request).or_insert((pace, place));
+            entry.1 = place.max(entry.1);
+            if pace == Pace::Normal {
+                entry.0 = pace;
+            }
+        };
+        for filling in common {
+            let pace = common::find(filling.id).map_or(Pace::Normal, |common| common.pace);
+            want(self.readings[filling.candidate.reading].request, pace, filling.place);
+        }
         for reading in &self.readings {
             let listed = demand.maker.contains(&reading.id);
             let Some(place) = demand.place(&reading.id, listed) else {
                 continue;
             };
-            let pace = reading.pace();
-            let entry = wanted.entry(reading.request).or_insert((pace, place));
-            entry.1 = place.max(entry.1);
-            if pace == Pace::Normal {
-                entry.0 = pace;
-            }
+            want(reading.request, reading.pace(), place);
         }
         wanted
             .into_iter()
@@ -437,11 +497,19 @@ impl CarReadings {
         self.readings.iter().filter(move |reading| reading.request == request)
     }
 
-    /// Requests in the order to try them: the surest first, and one computer
-    /// at a time, since changing computer costs several commands. What another
-    /// model of the same year answers counts as sure, because a computer that
-    /// stays silent is given up on (`survey.rs`).
-    pub fn to_try(&self) -> Vec<usize> {
+    /// Requests in the order to try them, and how many of them come first
+    /// because they can fill a reading every car shares. Those are the ones
+    /// people look for, so nobody has to wait for the rest to see them.
+    ///
+    /// In both parts the surest go first, and one computer at a time, since
+    /// changing computer costs several commands. What another model of the
+    /// same year answers counts as sure, because a computer that stays silent
+    /// is given up on (`survey.rs`).
+    pub fn to_try(&self) -> (Vec<usize>, usize) {
+        let mut main = vec![false; self.requests.len()];
+        for one in self.common.values().flatten() {
+            main[self.readings[one.reading].request] = true;
+        }
         let mut surest = vec![Confidence::Unconfirmed; self.requests.len()];
         for reading in &self.readings {
             surest[reading.request] = surest[reading.request].min(reading.confidence);
@@ -452,11 +520,11 @@ impl CarReadings {
                 let r = &self.requests[i];
                 let round = if self.known[i] > 0 { Confidence::Confirmed } else { surest[i] };
                 let computer = (r.to.len(), &r.to, &r.extended);
-                (round, computer, surest[i], -self.known[i], &r.code)
+                (!main[i], round, computer, surest[i], -self.known[i], &r.code)
             };
             key(a).cmp(&key(b))
         });
-        order
+        (order, main.iter().filter(|main| **main).count())
     }
 }
 
@@ -554,10 +622,91 @@ mod tests {
         let car = find("Toyota", "Camry", Some(2019)).unwrap().unwrap();
         let index = (0..car.requests.len()).find(|&i| car.filled_by(i).count() > 1).unwrap();
         let sources: Vec<String> = car.filled_by(index).map(|r| r.id.clone()).collect();
-        let plan = car.plan(&Demand { all: false, sources, ..Default::default() });
+        let plan = car.plan(&Demand { all: false, sources, ..Default::default() }, &[]);
         assert_eq!(plan.len(), 1);
         assert_eq!(car.index_of(&plan[0].id), Some(index));
         // Nothing on screen, nothing asked.
-        assert!(car.plan(&Demand { all: true, ..Default::default() }).is_empty());
+        assert!(car.plan(&Demand { all: true, ..Default::default() }, &[]).is_empty());
+    }
+
+    /// Replies recorded on 2018 Encores, and what they can and can't mean.
+    #[test]
+    fn an_encores_values_make_sense() {
+        let car = find("Buick", "Encore", Some(2018)).unwrap().unwrap();
+        let metric = UnitPreferences::default();
+        let value = |technical: &str, data: &[u8]| {
+            let reading = car.readings.iter().find(|r| r.technical == technical).unwrap();
+            reading.decode(data, metric).map(|value| value.value)
+        };
+        let word = |technical: &str, data: &[u8]| {
+            let reading = car.readings.iter().find(|r| r.technical == technical).unwrap();
+            reading.decode(data, metric).and_then(|value| value.text).unwrap_or_default()
+        };
+        assert_eq!(word("7E2 22 199A", &[0x01]), "1st, or not driving");
+        assert_eq!(word("7E2 22 199A", &[0x06]), "6th");
+        assert_eq!(word("7E0 22 3201", &[0x00]), "No forward gear");
+        assert_eq!(word("7E0 22 1124", &[0x51]), "Released");
+        assert_eq!(word("7E0 22 1124", &[0xDD]), "Pressed");
+        assert_eq!(word("7E0 22 1124", &[0xFD]), "Pressed");
+        assert_eq!(word("7E2 22 1124", &[0x08]), "Pressed");
+        assert_eq!(word("7E2 22 1124", &[0x00]), "Released");
+        assert_eq!(word("7E0 22 207E", &[0x02]), "On");
+        assert_eq!(word("7E0 22 2020", &[0x00]), "Off");
+        let unexplained = car.readings.iter().find(|r| r.technical == "7E0 22 135F").unwrap();
+        assert!(unexplained.name.contains("meaning unknown"), "{}", unexplained.name);
+        // Idling in park at 700 rpm
+        assert_eq!(value("7E2 22 1941", &[0x14, 0x62]), Some(652.3));
+        assert_eq!(value("7E2 22 1942", &[0x3A, 0xF3]), Some(1886.4));
+        // Fourth, fifth and sixth gear, then nothing
+        assert_eq!(value("7E2 22 19A1", &[0x5C]), Some(1.44));
+        assert_eq!(value("7E2 22 19A1", &[0x40]), Some(1.0));
+        assert_eq!(value("7E2 22 19A1", &[0x2F]), Some(0.73));
+        assert_eq!(value("7E2 22 19A1", &[0xFF]), None);
+        assert_eq!(value("7E2 22 19A1", &[0x00]), None);
+        assert_eq!(value("7E0 22 1145", &[0xD5]), Some(946.0));
+        // It has no oil pressure sensor. Others send 24 with the engine off.
+        assert_eq!(value("7E0 22 115C", &[0x00]), None);
+        assert_eq!(value("7E0 22 115C", &[0x24]), Some(0.0));
+        assert_eq!(value("7E0 22 2344", &[0x00]), None);
+        assert_eq!(value("7E0 22 232C", &[0x98]), None);
+        assert_eq!(value("7E0 22 232C", &[0x00]), None);
+        assert_eq!(value("7E0 22 232C", &[0x3A]), Some(18.0));
+    }
+
+    /// Every correction that names values has to name what the car sends.
+    #[test]
+    fn a_gear_is_named_by_what_was_sent() {
+        let word = |make, model, technical: &str, sent: u8| {
+            let car = find(make, model, Some(2023)).unwrap().unwrap();
+            let reading = car.readings.iter().find(|r| r.technical == technical).unwrap();
+            reading.decode(&[sent], UnitPreferences::default()).and_then(|value| value.text).unwrap()
+        };
+        for (sent, name) in [(1, "Neutral"), (2, "Park"), (3, "Reverse"), (4, "Drive, 1st gear")] {
+            assert_eq!(word("Chevrolet", "Equinox", "7E2 22 1B30", sent), name);
+        }
+        // OBDb's own words, for a car that has them
+        assert_eq!(word("Cadillac", "CT4", "14DA18F1 22 1B30", 2), "Park");
+        assert_eq!(word("Cadillac", "CT4", "14DA18F1 22 1B30", 4), "Drive, first gear");
+    }
+
+    /// Plain readings are extra: what they're read from stays on the list.
+    #[test]
+    fn plain_readings_take_nothing_away() {
+        for (make, model) in [("Buick", "Encore"), ("Volkswagen", "Golf"), ("Toyota", "Camry")] {
+            let car = find(make, model, Some(2018)).unwrap().unwrap();
+            let db = open().unwrap();
+            let mut rows = db
+                .prepare(
+                    "SELECT COUNT(DISTINCT s.request || '.' || s.first || '-' || s.length) AS n
+                     FROM car_signal c JOIN signal s ON s.id = c.signal JOIN car ON car.id = c.car
+                     WHERE car.make = ? AND car.model = ?",
+                )
+                .unwrap();
+            rows.bind((1, car.make.as_str())).unwrap();
+            rows.bind((2, car.model.as_str())).unwrap();
+            rows.next().unwrap();
+            assert_eq!(car.readings.len() as i64, rows.read::<i64, _>("n").unwrap(), "{make}");
+            assert!(!car.common.is_empty(), "{make}");
+        }
     }
 }

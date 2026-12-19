@@ -122,10 +122,13 @@ export const MONITOR_TESTS = [
   ]),
 ];
 
+/** The backend adds the request to names that a plain reading also has. */
+const SHARED = /^(Engine oil temperature|Oil pressure|.* tire pressure)$/;
 const makerReading = (code: string, to: string, name: string, system: string, unit: string, value: number | null, confidence = "confirmed", states: Record<string, string> | null = null, high = 200) => ({
   reading: {
     id: `mfr.${to}-${(parseInt(to, 16) + (to.startsWith("7E") ? 8 : 0x6a)).toString(16).toUpperCase()}.${code}.0-16`,
-    name, system, unit, decimals: unit === "V" || unit === "bar" ? 2 : 0, low: 0, high, states, confidence,
+    name: SHARED.test(name) ? `${name} (${to} ${code.slice(0, 2)} ${code.slice(2)})` : name,
+    system, unit, decimals: unit === "V" || unit === "bar" ? 2 : 0, low: 0, high, states, confidence,
     technical: `${to} ${code.slice(0, 2)} ${code.slice(2)}`, request: 0,
   },
   value,
@@ -144,6 +147,18 @@ export const MAKER_READINGS = [
   makerReading("222A03", "750", "Rear left tire pressure", "Tires", "bar", 1.71, "confirmed", null, 5),
   makerReading("222A04", "750", "Rear right tire pressure", "Tires", "bar", 2.28, "confirmed", null, 5),
   makerReading("222294", "714", "Battery voltage at the dash", "Electrical", "V", 14.1, "related-make", null, 16),
+];
+
+/** The plain readings those fill, and what the backend makes of them. */
+export const MAKER_COMMON: { id: string; name: string; from: number; unit: string; value: number; text?: string }[] = [
+  { id: "car.oil_pressure", name: "Oil pressure", from: 1, unit: "kPa", value: 235 },
+  { id: "car.transmission_temperature", name: "Transmission temperature", from: 4, unit: "°C", value: 81 },
+  { id: "car.gear_lever", name: "Gear lever", from: 5, unit: "", value: 23, text: "Drive" },
+  { id: "car.gear", name: "Gear", from: 5, unit: "", value: 2, text: "2nd" },
+  { id: "car.tire_pressure_fl", name: "Front left tire pressure", from: 7, unit: "kPa", value: 235 },
+  { id: "car.tire_pressure_fr", name: "Front right tire pressure", from: 8, unit: "kPa", value: 232 },
+  { id: "car.tire_pressure_rl", name: "Rear left tire pressure", from: 9, unit: "kPa", value: 171 },
+  { id: "car.tire_pressure_rr", name: "Rear right tire pressure", from: 10, unit: "kPa", value: 228 },
 ];
 
 export const DTCS = [

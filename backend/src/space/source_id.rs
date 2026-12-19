@@ -6,6 +6,8 @@
 //! obd.01.0C@7E9    the same, as reported by ECU 7E9
 //! obd.02.05        coolant temperature in the freeze frame
 //! adapter.voltage  the adapter's supply voltage (ATRV)
+//! car.gear         a reading many cars have, that each maker sends its own
+//!                  way (`common.rs`)
 //! vehicle.engine_running   derived from engine speed
 //! dtc.stored       trouble codes, refreshed on demand (read only)
 //! mfr.7E0-7E8.221940.0-8   a maker reading: who is asked and who answers
@@ -41,6 +43,8 @@ pub enum Namespace {
     Dtc(DtcList),
     Readiness,
     Maker(MakerSource),
+    /// One of the fixed list in `common.rs`
+    Car(&'static str),
 }
 
 /// Naming one doesn't send it: it only does something on a car whose list of
@@ -183,6 +187,7 @@ impl SourceId {
             ("dtc", ["pending"]) => Namespace::Dtc(DtcList::Pending),
             ("dtc", ["permanent"]) => Namespace::Dtc(DtcList::Permanent),
             ("readiness", ["monitors"]) => Namespace::Readiness,
+            ("car", [_]) => Namespace::Car(crate::common::find(body).ok_or(SourceIdError::Malformed)?.id),
             ("mfr", path) => Namespace::Maker(MakerSource::parse(path)?),
             ("calc", rest) if !rest.is_empty() => {
                 return Err(SourceIdError::NotYetSupported)
@@ -200,6 +205,7 @@ impl SourceId {
         match self.namespace {
             Namespace::Obd { .. }
             | Namespace::Maker(_)
+            | Namespace::Car(_)
             | Namespace::Adapter(AdapterSource::Voltage) => SourceKind::Number,
             Namespace::Adapter(AdapterSource::Connection) | Namespace::Vehicle(_) => {
                 SourceKind::Status
@@ -224,6 +230,7 @@ impl fmt::Display for SourceId {
             Namespace::Dtc(DtcList::Pending) => f.write_str("dtc.pending")?,
             Namespace::Dtc(DtcList::Permanent) => f.write_str("dtc.permanent")?,
             Namespace::Readiness => f.write_str("readiness.monitors")?,
+            Namespace::Car(id) => f.write_str(id)?,
             Namespace::Maker(maker) => {
                 write!(f, "mfr.{}-{}", maker.to, maker.from)?;
                 if let Some(extended) = &maker.extended {
@@ -267,6 +274,7 @@ mod tests {
             "mfr.6F1-612-12.22D112.16-16",
             "mfr.18DADBF1-18DAF1DB.2291C9.0-32",
             "mfr.7B0-7B8.2141.8-1",
+            "car.gear",
         ] {
             assert_eq!(SourceId::parse(id).unwrap().to_string(), id, "{id}");
         }
@@ -304,6 +312,8 @@ mod tests {
             "obd.01.0C@7E8@7E9",
             "terminal.send",
             "dtc.clear",
+            "car.horn",
+            "car.gear.1",
             // Maker services that write, control or unlock are not readings.
             "mfr.7E0-7E8.2E1940.0-8",
             "mfr.7E0-7E8.2F1940.0-8",

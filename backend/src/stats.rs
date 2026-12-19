@@ -3,6 +3,7 @@
 //! What can be asked for is in `obdium::sources`, and what goes next is
 //! decided by `obdium::polling`.
 
+use obdium::common::{self, Filling, Finder};
 use obdium::computers::Reply;
 use obdium::diagnostics::fuel_system_status;
 use obdium::equation::only_reads;
@@ -114,7 +115,16 @@ fn read_custom(obd: &mut OBD, name: &str) -> Scalar {
 
 /// Asks for one maker request and fills every card it has the answer to.
 /// Whether the car answered it.
-fn read_maker(window: &WebviewWindow, obd: &Mutex<OBD>, car: &obdium::maker::CarReadings, id: &str) -> bool {
+///
+/// `filling`: the readings every car shares that this car's make fills.
+fn read_maker(
+    window: &WebviewWindow,
+    obd: &Mutex<OBD>,
+    car: &obdium::maker::CarReadings,
+    id: &str,
+    filling: &[Filling],
+    finder: &mut Finder,
+) -> bool {
     let Some(index) = car.index_of(id) else { return false };
     let (reply, preferences) = {
         let mut obd = lock(obd);
@@ -147,6 +157,22 @@ fn read_maker(window: &WebviewWindow, obd: &Mutex<OBD>, car: &obdium::maker::Car
         };
         send(window, card);
     }
+    for one in filling {
+        let reading = &car.readings[one.candidate.reading];
+        let Some(common) = common::find(one.id).filter(|_| reading.request == index) else { continue };
+        let value = match &reply {
+            Reply::Data(data) => common.value(reading, &one.candidate, data, finder.seen(one.id), preferences),
+            _ => None,
+        };
+        if !finder.heard(one, value.is_some()) {
+            continue;
+        }
+        let (unit, value, text) = match value {
+            Some(value) => (value.unit, value.value, value.text),
+            None => (Unit::NoData.as_str().to_string(), 0.0, None),
+        };
+        send(window, Card { source: one.id.to_string(), name: common.info().name.clone(), unit, value, text });
+    }
     matches!(reply, Reply::Data(_))
 }
 
@@ -166,6 +192,9 @@ pub fn start(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
         let mut units = lock(&obd).unit_preferences();
         let mut planned = None;
         let mut missing = Vec::new();
+        let mut filling = Vec::new();
+        let mut finder = Finder::default();
+        let mut finder_for = 0;
         let mut announce_at = Instant::now();
 
         loop {
@@ -197,22 +226,33 @@ pub fn start(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
             let mut custom: Vec<String> = lock(&CUSTOM_PIDS_TRACKED).keys().cloned().collect();
             custom.sort_unstable();
             let (car, car_version) = maker::current();
+            let (answered, answered_version) = maker::answered();
+            if finder_for != car_version {
+                finder_for = car_version;
+                finder = Finder::default();
+            }
             let current = (
                 lock(&DEMAND).clone().unwrap_or_default(),
                 custom,
                 responding,
-                car_version,
+                (car_version, answered_version, finder.version),
             );
             if planned.as_ref() != Some(&current) {
-                let (mut wanted, lacking) = plan(&current.0, &current.1, responding, &pids);
+                let (mut wanted, mut lacking) = plan(&current.0, &current.1, responding, &pids);
                 // Another make's answer to these means something else, so not
                 // before the VIN says it's a GM either. The demo recording has
                 // them, and no VIN.
                 if !replaying && !car.as_ref().is_some_and(|car| car.is_gm()) {
                     wanted.retain(|one| !one.id.starts_with("mfr.gm."));
                 }
+                filling.clear();
                 if let Some(car) = car.as_ref().filter(|_| responding) {
-                    wanted.extend(car.plan(&current.0));
+                    // The demo recording only has standard readings.
+                    if !replaying {
+                        filling = finder.plan(car, &answered, &current.0, |pid| pids.worth_asking(pid));
+                    }
+                    wanted.extend(car.plan(&current.0, &filling));
+                    lacking.retain(|source| !filling.iter().any(|one| one.id == source.id));
                 }
                 scheduler.want(&wanted, Instant::now());
                 missing = lacking;
@@ -253,7 +293,7 @@ pub fn start(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
                 scheduler.done(&id, started, value.unit != Unit::NoData);
                 update_card(&window, &id, name, value);
             } else if let Some(car) = car.filter(|car| car.index_of(&id).is_some()) {
-                let answered = read_maker(&window, &obd, &car, &id);
+                let answered = read_maker(&window, &obd, &car, &id, &filling, &mut finder);
                 scheduler.done(&id, started, answered);
             } else if let Some(source) = source(&id) {
                 let values = (source.read)(&mut lock(&obd));

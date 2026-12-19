@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::computers::Reply;
+use crate::computers::{tidy, Reply};
 use crate::maker::Request;
 
 /// A computer that has ignored this many requests and answered none is most
@@ -20,6 +20,8 @@ struct Computer {
     replied: bool,
     answered: bool,
     ignored: u32,
+    /// It ignored something at any time.
+    silent: bool,
     impossible: bool,
 }
 
@@ -50,6 +52,14 @@ impl Survey {
         })
     }
 
+    /// Starts on another part of the list. What a computer ignored in the last
+    /// part may have been unlikely there, so it gets its chances again.
+    pub fn next_part(&mut self) {
+        for computer in self.computers.values_mut() {
+            computer.ignored = 0;
+        }
+    }
+
     /// A standard request that shows whether the computer `request` is for is
     /// in the car. None if there's no telling, or it's known already.
     pub fn knock(&self, request: &Request) -> Option<Request> {
@@ -70,7 +80,13 @@ impl Survey {
         computer.impossible || (!computer.replied && computer.ignored >= most)
     }
 
-    pub fn heard(&mut self, request: &Request, reply: &Reply) {
+    /// Whether the adapter can get a request to this computer at all.
+    pub fn reaches(&self, request: &Request) -> bool {
+        let address = (request.to.clone(), request.extended.clone());
+        self.computers.get(&address).is_none_or(|computer| !computer.impossible)
+    }
+
+    pub fn heard(&mut self, request: &Request, reply: &Reply, raw: &str) {
         let computer = self.computer(request);
         let word = match reply {
             Reply::Data(_) => {
@@ -84,15 +100,19 @@ impl Survey {
             }
             Reply::Silent => {
                 computer.ignored += 1;
+                computer.silent = true;
                 "silent"
             }
-            Reply::Impossible => {
+            Reply::OutOfReach | Reply::Impossible => {
                 computer.impossible = true;
-                "impossible"
+                if *reply == Reply::Impossible { "impossible" } else { "out of reach" }
             }
         };
-        let second = if request.extended.is_empty() { "" } else { "-" };
-        self.asked.push(format!("{}{second}{} {} {word}", request.to, request.extended, request.code));
+        let mut line = format!("{} {word}", request.key());
+        if matches!(reply, Reply::Refused | Reply::Silent) {
+            line.push_str(&format!(": {}", tidy(raw)));
+        }
+        self.asked.push(line);
     }
 
     pub fn computers(&self) -> Computers {
@@ -100,12 +120,12 @@ impl Survey {
         Computers {
             answered: count(|one| one.answered),
             refused: count(|one| one.replied && !one.answered),
-            silent: count(|one| !one.replied && one.ignored > 0),
+            silent: count(|one| !one.replied && one.silent),
         }
     }
 
     /// One line for every request sent, for looking into a check that found
-    /// less than it should. Never the data, which can hold the VIN.
+    /// less than it should. Never the data of an answer.
     pub fn asked(&self) -> &[String] {
         &self.asked
     }
@@ -130,7 +150,11 @@ mod tests {
     fn check(list: &crate::maker::CarReadings, car: impl Fn(&Request) -> Reply) -> (Survey, usize) {
         let mut survey = Survey::default();
         let mut found = 0;
-        for index in list.to_try() {
+        let (order, first) = list.to_try();
+        for (place, index) in order.into_iter().enumerate() {
+            if place == first {
+                survey.next_part();
+            }
             let request = &list.requests[index];
             if let Some(knock) = survey.knock(request) {
                 let reply = car(&knock);
@@ -141,7 +165,7 @@ mod tests {
             }
             let reply = car(request);
             found += usize::from(matches!(reply, Reply::Data(_)));
-            survey.heard(request, &reply);
+            survey.heard(request, &reply, "");
         }
         (survey, found)
     }
@@ -154,13 +178,13 @@ mod tests {
             let request = request("714", &format!("2210{code:02X}"));
             assert_eq!(survey.knock(&request), None);
             if !survey.skips(&request) {
-                survey.heard(&request, &Reply::Silent);
+                survey.heard(&request, &Reply::Silent, "NO DATA\r\r");
                 sent += 1;
             }
         }
         assert_eq!(sent, 3);
         assert_eq!(survey.computers(), Computers { silent: 1, ..Default::default() });
-        assert_eq!(survey.asked()[0], "714 221000 silent");
+        assert_eq!(survey.asked()[0], "714 221000 silent: NO DATA");
     }
 
     #[test]
@@ -173,7 +197,7 @@ mod tests {
             assert_eq!(survey.knock(&first), None);
             for _ in 0..chances {
                 assert!(!survey.skips(&first));
-                survey.heard(&first, &Reply::Silent);
+                survey.heard(&first, &Reply::Silent, "");
             }
             assert!(survey.skips(&first));
         }

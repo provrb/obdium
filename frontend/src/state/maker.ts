@@ -43,6 +43,9 @@ export interface MakerValue {
 
 export interface CarReadings extends WhichCar {
   readings: MakerReading[];
+  /** The readings every car shares ("car.gear") that this make can fill, and
+   *  from which of `readings`, best first (backend/src/common.rs). */
+  common?: Record<string, number[]>;
 }
 
 /** How many of the car's computers did what when it was checked. */
@@ -51,6 +54,20 @@ export interface Computers {
   /** Replied, but only that they don't have it. */
   refused: number;
   silent: number;
+}
+
+/** How the adapter reached the engine computer. Some adapters can only ask
+ *  all computers at once, and then some never answer. */
+export type Reached = "alone" | "everyone" | "no";
+
+export interface Check {
+  done: number;
+  total: number;
+  /** How many of them come first: those for the readings every car shares. */
+  first: number;
+  /** Readings found so far. */
+  found: number;
+  started: number;
 }
 
 export const maker = createStore({
@@ -65,13 +82,30 @@ export const maker = createStore({
   /** Ids the car answered when it was checked. `null` until then. */
   answered: null as Set<string> | null,
   computers: null as Computers | null,
+  /** Null: not tested. */
+  reached: null as Reached | null,
   /** Ids on Live data. */
   live: [] as string[],
   /** The last value of each, while the app is open. */
   values: new Map<string, MakerValue | null>(),
-  check: null as { done: number; total: number } | null,
+  check: null as Check | null,
+  /** The last check that got to the end, for showing that it did. */
+  ended: null as { at: number; check: Check } | null,
+  /** What this car was asked so far, answered or not. The next check leaves
+   *  out what got no answer. */
+  tried: [] as string[],
+  /** The only check so far was stopped before the end. */
+  partial: false,
   problem: null as string | null,
 });
+
+/** What a reading every car shares is read from: the best one the car
+ *  answered, or before a check the first to try. Null: it has none. */
+export function commonFrom(id: string): MakerReading | null {
+  const { car, answered } = maker.get();
+  const found = (car?.common?.[id] ?? []).map((index) => car!.readings[index]).filter(Boolean);
+  return (answered?.size ? found.find((reading) => answered.has(reading.id)) : found[0]) ?? null;
+}
 
 // ------------------------------------------------------------------ saved
 
@@ -85,6 +119,9 @@ interface Saved {
   picked: boolean;
   answered: string[] | null;
   computers?: Computers | null;
+  reached?: Reached | null;
+  tried?: string[];
+  partial?: boolean;
   live: string[];
 }
 
@@ -107,12 +144,12 @@ const NO_VIN = "unknown";
 let key = NO_VIN;
 
 function save() {
-  const { car, picked, answered, computers, live } = maker.get();
+  const { car, picked, answered, computers, reached, tried, partial, live } = maker.get();
   if (!car) return;
   const store = load();
   // Last used goes last, so the oldest is the one to drop.
   delete store.cars[key];
-  const entry: Saved = { car: { make: car.make, model: car.model, year: car.year }, picked, answered: answered && [...answered], computers, live };
+  const entry: Saved = { car: { make: car.make, model: car.model, year: car.year }, picked, answered: answered && [...answered], computers, reached, tried, partial, live };
   const cars = Object.entries(store.cars).slice(1 - KEPT);
   try {
     localStorage.setItem(KEY, JSON.stringify({ last: key, cars: Object.fromEntries([...cars, [key, entry]]) }));
@@ -198,6 +235,10 @@ listen<CarReadings | null>("update-maker-readings", (car) => {
     none: car === null && (maker.get().picked || fromVin() !== null),
     answered: saved?.answered ? new Set(still(saved.answered)) : null,
     computers: saved?.computers ?? null,
+    reached: saved?.reached ?? null,
+    tried: saved?.tried ?? [],
+    partial: saved?.partial ?? false,
+    ended: null,
     live: still(saved?.live ?? []),
     values: new Map(),
     check: null,
@@ -212,42 +253,64 @@ listen<CarReadings | null>("update-maker-readings", (car) => {
 interface Progress {
   done: number;
   total: number;
+  first?: number;
   answers: { id: string; value: MakerValue | null }[];
   finished: boolean;
   stopped: boolean;
   problem: string | null;
   computers?: Computers | null;
+  reached?: Reached | null;
+  common?: { id: string; value: MakerValue | null }[];
+  tried?: string[];
 }
 
 let found = new Set<string>();
+let everything = false;
 
-export function checkCar() {
-  if (maker.get().check || !maker.get().car) return;
+/** Asks the car for its readings. After the first time only for those it
+ *  answered and those it wasn't asked for yet, unless `all`. */
+export function checkCar(all = false) {
+  const { check, car, tried, reached } = maker.get();
+  if (check || !car) return;
   found = new Set();
-  maker.set({ check: { done: 0, total: 0 }, problem: null });
-  emit("check-maker-readings");
+  everything = all;
+  maker.set({ check: { done: 0, total: 0, first: 0, found: 0, started: Date.now() }, ended: null, problem: null });
+  emit("check-maker-readings", { tried: all ? [] : tried, reached });
 }
 
 export function stopCheck() {
   if (maker.get().check) emit("stop-maker-check");
 }
 
-listen<Progress>("maker-check", ({ done, total, answers, finished, stopped, problem, computers }) => {
-  if (!maker.get().check) return;
+listen<Progress>("maker-check", ({ done, total, first = 0, answers, finished, stopped, problem, computers, reached, common, tried = [] }) => {
+  const was = maker.get();
+  if (!was.check) return;
   const values = new Map(maker.get().values);
   for (const { id, value } of answers) {
     found.add(id);
     values.set(id, value);
   }
+  for (const { id, value } of common ?? []) values.set(id, value);
+  const check = { ...was.check, done, total, first, found: found.size };
   if (!finished) {
-    maker.set({ check: { done, total }, values });
+    maker.set({ check, values });
     return;
   }
-  // A check that ended early only adds to what was known before.
-  const before = stopped ? [...(maker.get().answered ?? [])] : [];
+  // Only a check of everything that got to the end replaces what was known.
+  const before = stopped || !everything ? [...(was.answered ?? [])] : [];
   const answered = new Set([...before, ...found]);
   const nothing = stopped && answered.size === 0;
-  maker.set({ check: null, values, problem, answered: nothing ? maker.get().answered : answered, computers: stopped ? null : (computers ?? null) });
+  maker.set({
+    check: null,
+    ended: stopped ? null : { at: Date.now(), check },
+    values,
+    problem,
+    answered: nothing ? was.answered : answered,
+    computers: stopped ? null : (computers ?? null),
+    reached: reached ?? null,
+    tried: [...new Set([...(stopped || !everything ? was.tried : []), ...tried])],
+    partial: stopped && (was.partial || was.answered === null) && was.tried.length + tried.length > 0,
+  });
   save();
   // It can take minutes, so say so to someone who went elsewhere meanwhile.
   if (!stopped && ui.get().screen !== "maker-readings") {
@@ -266,7 +329,8 @@ vehicle.subscribe(() => {
 });
 
 listen<{ source?: string; value: number; unit: string; text?: string }>("update-card", ({ source, value, unit, text }) => {
-  if (!source?.startsWith("mfr.") || !maker.get().values.has(source)) return;
+  const common = source !== undefined && maker.get().car?.common?.[source] !== undefined;
+  if (!source || !(common || (source.startsWith("mfr.") && maker.get().values.has(source)))) return;
   const values = new Map(maker.get().values);
   values.set(source, unit.toUpperCase() === "NO DATA" ? null : { value, unit, text: text ?? null });
   maker.set({ values });

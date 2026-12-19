@@ -9,6 +9,7 @@ use std::sync::{Arc, LazyLock};
 
 use serde::Deserialize;
 
+use crate::common;
 use crate::maker::CarReadings;
 use crate::polling::SupportedPids;
 
@@ -79,6 +80,14 @@ impl Car {
         if !self.connected {
             return Support::Unknown;
         }
+        if common::find(id).is_some_and(|one| one.pid().is_none_or(|pid| self.pid(pid) == Support::No)) {
+            let Some(car) = &self.maker else { return Support::Unknown };
+            return match common::candidates(car, &self.answered, id).is_empty() {
+                true => Support::No,
+                false if self.answered.is_empty() => Support::Unknown,
+                false => Support::Yes,
+            };
+        }
         if id.starts_with("mfr.") {
             return match &self.maker {
                 _ if self.answered.contains(id) => Support::Yes,
@@ -135,6 +144,7 @@ mod tests {
             let worked_out = ["adapter.connection", "vehicle.engine_running"];
             assert!(
                 crate::sources::source(&reading.id).is_some()
+                    || common::find(&reading.id).is_some()
                     || worked_out.contains(&reading.id.as_str()),
                 "{}",
                 reading.id

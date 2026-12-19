@@ -72,6 +72,43 @@ const FUEL_SYSTEM = {
   16: "Closed loop (sensor fault)",
 };
 
+/** A reading many cars have and each maker sends its own way. The backend
+ *  finds the maker's request for it, and turns every maker's units and words
+ *  into these (backend/src/common.rs). */
+const car = (
+  id: string,
+  name: string,
+  unit: string,
+  decimals: number,
+  range: [number, number],
+  category: SourceInfo["category"],
+  extra: Partial<SourceInfo> = {},
+): SourceInfo => ({
+  id: `car.${id}`,
+  name,
+  technical: "Maker",
+  kind: "number",
+  unit,
+  decimals,
+  range,
+  requires: "vehicle",
+  provenance: "measured",
+  interval: 1000,
+  legacy: name,
+  category,
+  ...extra,
+});
+
+const LEVER = { 20: "Park", 21: "Reverse", 22: "Neutral", 23: "Drive", 24: "Low", 25: "Manual" };
+const GEAR = {
+  0: "No gear", 1: "1st", 2: "2nd", 3: "3rd", 4: "4th", 5: "5th", 6: "6th", 7: "7th", 8: "8th", 9: "9th", 10: "10th",
+  // GM sends the same for both.
+  11: "1st, or not driving",
+  ...LEVER,
+};
+
+const AT_EACH_WHEEL = [["fl", "Front left"], ["fr", "Front right"], ["rl", "Rear left"], ["rr", "Rear right"]];
+
 export const SOURCES: SourceInfo[] = [
   {
     id: "adapter.voltage",
@@ -177,6 +214,23 @@ export const SOURCES: SourceInfo[] = [
   obd("5B", "Hybrid battery charge", "%", 1, [0, 100], "Electrical", "Hybrid Battery Charge", SLOW),
   obd("B2", "Hybrid battery health", "%", 1, [0, 100], "Electrical", "Hybrid Battery Health", RARE),
   obd("70", "Boost pressure", "kPa", 0, [0, 300], "Fuel and air", "Boost Pressure"),
+  car("transmission_temperature", "Transmission temperature", "°C", 0, [-40, 150], "Temperatures", SLOW),
+  car("oil_pressure", "Oil pressure", "kPa", 0, [0, 700], "Engine"),
+  car("gear_lever", "Gear lever", "", 0, [20, 25], "Transmission", { states: LEVER }),
+  car("gear", "Gear", "", 0, [0, 25], "Transmission", { states: GEAR }),
+  car("input_speed", "Transmission input speed", "RPM", 0, [0, 7000], "Transmission"),
+  car("output_speed", "Transmission output speed", "RPM", 0, [0, 7000], "Transmission"),
+  car("brake_pedal", "Brake pedal", "", 0, [0, 1], "Vehicle", { states: { 0: "Released", 1: "Pressed" } }),
+  car("parking_brake", "Parking brake", "", 0, [0, 1], "Vehicle", { states: { 0: "Off", 1: "On" } }),
+  car("steering_angle", "Steering wheel angle", "°", 0, [-540, 540], "Vehicle"),
+  car("knock_retard", "Knock retard", "°", 1, [0, 20], "Engine"),
+  car("cabin_temperature", "Cabin temperature", "°C", 0, [-40, 80], "Temperatures", SLOW),
+  ...AT_EACH_WHEEL.map(([id, wheel]) => car(`tire_pressure_${id}`, `${wheel} tire pressure`, "kPa", 0, [0, 400], "Tires", RARE)),
+  ...AT_EACH_WHEEL.map(([id, wheel]) => car(`tire_temperature_${id}`, `${wheel} tire temperature`, "°C", 0, [-40, 120], "Tires", RARE)),
+  ...AT_EACH_WHEEL.map(([id, wheel]) => car(`wheel_speed_${id}`, `${wheel} wheel speed`, "km/h", 0, [0, 240], "Vehicle")),
+  car("hybrid_battery_voltage", "Hybrid battery voltage", "V", 1, [0, 800], "Electrical"),
+  car("hybrid_battery_current", "Hybrid battery current", "A", 1, [-400, 400], "Electrical"),
+  car("hybrid_battery_temperature", "Hybrid battery temperature", "°C", 0, [-40, 80], "Temperatures", SLOW),
   {
     id: "adapter.connection",
     name: "Connection",
@@ -206,7 +260,11 @@ export const SOURCES: SourceInfo[] = [
 ];
 
 const byId = new Map(SOURCES.map((source) => [source.id, source]));
-const byLegacy = new Map(SOURCES.filter((s) => s.legacy).map((source) => [source.legacy!.toLowerCase(), source]));
+// By plain name too: that is what one filled by a maker reading goes by.
+const byLegacy = new Map([
+  ...SOURCES.map((source) => [source.name.toLowerCase(), source] as const),
+  ...SOURCES.filter((s) => s.legacy).map((source) => [source.legacy!.toLowerCase(), source] as const),
+]);
 
 // This car's maker readings (makerSources.ts).
 let makerById = new Map<string, SourceInfo>();
@@ -216,12 +274,23 @@ export const makerSources = createStore({
   offered: [] as SourceInfo[],
   /** Everything listed for this car, answered or not. */
   all: [] as SourceInfo[],
+  /** The readings every car shares that this car's make can fill, and
+   *  whether it can still be so after a check. Null: which car isn't known. */
+  common: null as Map<string, boolean> | null,
 });
 
-export function setMakerSources(all: SourceInfo[], offered: Set<string>) {
+/** Why a reading can't come from the car's make, or null when it may. */
+export function notFromMaker(id: string): string | null {
+  const { common } = makerSources.get();
+  if (!common) return "OBDium doesn't know which car this is. Choose it on the Maker readings page";
+  if (!common.has(id)) return "OBDium knows no way to read it on this car";
+  return common.get(id) ? null : "The car didn't answer it when it was checked";
+}
+
+export function setMakerSources(all: SourceInfo[], offered: Set<string>, common: Map<string, boolean> | null = null) {
   makerById = new Map(all.map((source) => [source.id, source]));
   makerByName = new Map(all.map((source) => [source.name.toLowerCase(), source]));
-  makerSources.set({ all, offered: all.filter((source) => offered.has(source.id)) });
+  makerSources.set({ all, common, offered: all.filter((source) => offered.has(source.id)) });
 }
 
 // Readings in the open recording that this car doesn't have.

@@ -20,6 +20,7 @@ use serde_json::{json, Value};
 use super::tools::{pretty, scalar_json, ObdMcp};
 use crate::{
     computers::Reply,
+    common,
     maker::CarReadings,
     sources,
     space::{
@@ -230,6 +231,9 @@ fn saved(doc: &SpaceDocument, car: &Car, dry_run: bool) -> String {
     pretty(answer)
 }
 
+/// How many of a maker's requests are tried for one reading.
+const MAX_TRIED: usize = 4;
+
 /// The value of one reading right now. `available` is false when the car gave
 /// none, so it is never mistaken for zero.
 fn read_one(obd: &mut OBD, car: &Car, id: &str) -> Value {
@@ -245,6 +249,29 @@ fn read_one(obd: &mut OBD, car: &Car, id: &str) -> Value {
             let rpm = scalar_json(&name, obd.rpm());
             match rpm["value"].as_f64() {
                 Some(rpm) => json!({ "name": name, "available": true, "value": rpm > 0.0 }),
+                None => missing,
+            }
+        }
+        // Also one with a standard request, on a car without it.
+        _ if common::find(id).is_some_and(|one| one.pid().is_none_or(|pid| car.pids.reported(pid) == Some(false))) => {
+            let preferences = obd.unit_preferences();
+            let found = common::find(id).zip(car.maker.as_ref()).and_then(|(one, maker)| {
+                common::candidates(maker, &car.answered, id).into_iter().take(MAX_TRIED).find_map(|candidate| {
+                    let reading = &maker.readings[candidate.reading];
+                    match obd.ask_computer(&maker.requests[reading.request]) {
+                        Reply::Data(data) => one.value(reading, candidate, &data, false, preferences),
+                        _ => None,
+                    }
+                })
+            });
+            match found {
+                Some(value) => json!({
+                    "name": name,
+                    "available": true,
+                    "value": value.value,
+                    "unit": value.unit,
+                    "text": value.text,
+                }),
                 None => missing,
             }
         }

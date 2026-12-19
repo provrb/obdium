@@ -13,7 +13,7 @@ import { reportMatches, useSearchQuery } from "../../src/state/ui";
 import { alertName, alerts, limitText, MAX_ALERTS, removeAlert, saveAlert, shownUnit, type Alert } from "../space/alerts";
 import { Reading } from "../space/Picker";
 import { formatValue, makerSources, sourceInfo, SOURCES, type SourceInfo } from "../space/sources";
-import { latest, stateOf, unitOf, unsupported, useTelemetry } from "../space/telemetry";
+import { lacking, latest, stateOf, unitOf, unsupported, useTelemetry } from "../space/telemetry";
 import { shownRange, tidy, toShown, toStandard } from "../space/units";
 import { cars, carTitle } from "./cars";
 import { useModal } from "./useModal";
@@ -43,14 +43,14 @@ function Editor({ alert, close }: { alert: Alert | null; close: () => void }) {
   useEffect(() => showList(), []);
 
   const missing = useStore(unsupported, (s) => s.ids);
-  const offered = useStore(makerSources, (s) => s.offered);
+  const { offered, common } = useStore(makerSources, (s) => s);
   const q = query.trim().toLowerCase();
   const readings = useMemo(
     () =>
       [...SOURCES, ...offered]
         .filter((one) => canAlert(one) && (!q || `${one.name} ${one.technical} ${one.category}`.toLowerCase().includes(q)))
-        .sort((a, b) => Number(missing.has(a.id)) - Number(missing.has(b.id))),
-    [q, offered, missing],
+        .sort((a, b) => Number(lacking(a.id) !== null) - Number(lacking(b.id) !== null)),
+    [q, offered, common, missing],
   );
   useTelemetry(useMemo(() => readings.map((one) => one.id), [readings]));
 

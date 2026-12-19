@@ -51,7 +51,7 @@ pub fn default_recording() -> PathBuf {
 }
 
 /// The last maker readings check: what was asked and whether it was answered,
-/// for finding out why one came back empty. No replies, and no VIN.
+/// for finding out why one came back empty. No values, and no VIN.
 fn maker_check_log() -> Option<PathBuf> {
     APP_DATA_DIR.get().map(|dir| dir.join("maker-check.json"))
 }

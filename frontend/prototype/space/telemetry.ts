@@ -12,7 +12,7 @@ import { useSyncExternalStore } from "react";
 import { createStore } from "../../src/lib/store";
 import { connection } from "../../src/state/connection";
 import { listen } from "../../src/tauri";
-import { setRecordedSources, sourceForLegacy, sourceInfo, type SourceInfo } from "./sources";
+import { makerSources, notFromMaker, setRecordedSources, sourceForLegacy, sourceInfo, type SourceInfo } from "./sources";
 import { written } from "./units";
 
 export interface Sample {
@@ -86,6 +86,19 @@ listen<{ mode: string; pid: string; supported: boolean }[] | null>("update-pids"
   if (!rows?.some(r => r.supported) || !connection.get().connected) return;
   const ids = new Set(rows.filter(r => r.mode === "01" && !r.supported).map(r => "obd.01." + r.pid.toUpperCase()));
   unsupported.set({ ids });
+  clock++;
+  notifySoon();
+});
+
+/** Why this car can't give a reading, as far as is known. Null: it may. A
+ *  standard one the car lacks can still come from its maker's. */
+export function lacking(id: string): string | null {
+  if (id.startsWith("car.")) return connection.get().demo ? "The demo recording has no maker readings" : notFromMaker(id);
+  return unsupported.get().ids.has(id) && (connection.get().demo || notFromMaker(id) !== null) ? "This vehicle doesn't report it" : null;
+}
+
+// Another car's list, or what a check found, can change what a widget shows.
+makerSources.subscribe(() => {
   clock++;
   notifySoon();
 });
@@ -304,7 +317,8 @@ export function stateOf(id: string): SourceState {
   const link = connection.get();
   if (source && view.get().at !== null) return pastStateOf(id, source);
   if (!source) return { kind: "unsupported", why: id.startsWith("mfr.") ? "This car has no such maker reading" : "Unknown reading" };
-  if (link.connected && unsupported.get().ids.has(id)) return { kind: "unsupported", why: "This vehicle doesn't report it" };
+  const why = link.connected && !(link.vehicleQuiet && id.startsWith("car.")) ? lacking(id) : null;
+  if (why) return { kind: "unsupported", why };
   if (!link.connected) return { kind: "disconnected" };
   if (link.demo && source.requires === "adapter" && source.kind === "number")
     return { kind: "unsupported", why: "The demo recording has no adapter readings" };

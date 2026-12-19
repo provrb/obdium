@@ -87,7 +87,7 @@ export function SpaceView() {
   const leaving = useStore(nav, s => s.leaving);
   const dirty = !!history && history.present !== history.base;
   useStore(unsupported, s => s.ids);
-  useStore(makerSources, s => s.offered);
+  useStore(makerSources, s => s);
   const demand = space ? JSON.stringify(demandOf(widgets)) : "";
   useEffect(() => {
     onScreen.set({ space: demand ? JSON.parse(demand) : [] });

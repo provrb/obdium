@@ -16,6 +16,8 @@ CAN, raw bytes, and anything that identifies the car (VIN, serial numbers).
 - signal: one reading in a reply, and how to work it out
 - car, car_signal: which cars have it, how sure that is, and for which model
   years it is confirmed (bit 0 is 1996)
+- common: which readings are the plain ones every car shares, like the
+  transmission temperature
 """
 
 import json
@@ -164,6 +166,264 @@ def decoding(fmt):
     )
 
 
+def words(states):
+    """Words for a reading's values, as SQL that sets them."""
+    text = json.dumps({str(raw): word for raw, word in states.items()}, separators=(",", ":"))
+    return "unit = '', decimals = 0, states = '" + text.replace("'", "''") + "'"
+
+
+ORDINALS = ["1st", "2nd", "3rd", *(f"{n}th" for n in range(4, 11))]
+FORWARD = dict(enumerate(ORDINALS, 1))
+
+# Where the replies recorded in OBDb's own test cases show that a definition
+# is wrong, or what its values mean. Each is (which signals, what to set, why).
+CORRECTIONS = [
+    (
+        "code IN ('221941', '2219D4') AND to_id = '7E2' AND unit = 'RPM' AND div = 4",
+        "div = 8, low = -4096, high = 4095.875",
+        "Idling, a 2024 Terrain sends 188A to 189A: 786 rpm, not 1571. A 2018 Encore does the same.",
+    ),
+    (
+        "code = '221942' AND to_id = '7E2' AND unit = 'RPM' AND length = 8",
+        "length = 16, div = 8, high = 8191.875",
+        "The reply has two bytes. At a quarter of an rpm a 2015 Silverado 2500 would do 250 km/h.",
+    ),
+    (
+        "code = '221942' AND to_id = '14DA18F1' AND unit = 'RPM' AND div = 4",
+        "div = 8, low = -4096, high = 4095.875",
+        "As above: a 2026 Silverado 2500 would do 200 km/h.",
+    ),
+    (
+        "code = '2219A1' AND to_id = '7E2' AND name = 'Gear ratio' AND div = 1",
+        "div = 64, decimals = 2, high = 3.984375, null_low = 0, null_high = 3.984375",
+        "40 is 1.00, and the rest are the ratios of each car's gears. First gear can be too high to fit.",
+    ),
+    (
+        "code = '221145' AND unit = 'mV' AND mul = 1 AND div = 1",
+        "mul = 1132, div = 255, high = 1132",
+        "Warm sensors stop at 200 to 220 of 255. They make about 0.9 V, and GM gives 0 to 1132 mV.",
+    ),
+    (
+        "code = '22115C' AND unit = 'PSI' AND plus = -21.6",
+        "null_low = -14.7",
+        "Less than a vacuum. Cars without the sensor, like the 1.4 Encore, always send 00.",
+    ),
+    (
+        "code = '222344' AND unit = 'kPa'",
+        "null_low = 0",
+        "Absolute, so with the engine off it is the air's 90 or so. Cars without the sensor send 00.",
+    ),
+    (
+        "code = '22232C' AND unit = '°C' AND plus = -40",
+        "null_low = -39, null_high = 85",
+        "A 2018 Encore sends 00, 01 and 98 here: -40, -39 and 112 °C outside.",
+    ),
+    (
+        "code = '22199A' AND length = 8 AND states IS NULL AND name LIKE 'Current gear%'",
+        words({**FORWARD, 1: "1st, or not driving"}),
+        "The forward gear it has picked, wherever the lever is. A 2024 Terrain standing in park sends 01.",
+    ),
+    (
+        "code = '223201' AND length = 8 AND states IS NULL AND name LIKE 'Current gear%'",
+        words({0: "No forward gear", **FORWARD}),
+        "The same Terrain sends 00 here.",
+    ),
+    (
+        "code = '221B30' AND length = 8 AND states IS NULL AND name = 'Current gear'",
+        "plus = 0, low = 0, high = 255, " + words({1: "Neutral", 2: "Park", 3: "Reverse", **{n + 3: f"Drive, {gear} gear" for n, gear in FORWARD.items()}}),
+        "OBDb has the words for the CT4 and others. The rest send the same 01 to 0D, and that Terrain 02.",
+    ),
+    (
+        "code = '221124' AND length = 8 AND name = 'Brake pedal position circuit signal'",
+        "first = 4, length = 1, high = 1, name = 'Brake pedal', " + words({0: "Released", 1: "Pressed"}),
+        "Transmissions send 00 or 08, and engines 51 or DD and FD. At a steady speed it is 00 and 51.",
+    ),
+    (
+        "code = '22207E' AND name = 'Ignition power mode'",
+        words({0: "Off", 1: "Accessory", 2: "On", 3: "Starting"}),
+        "GM's power modes. Every car that was driving sends 02.",
+    ),
+    (
+        "code = '222020' AND length = 8 AND name = 'MIL status'",
+        words({0: "Off", **{raw: f"Not off (code {raw})" for raw in (64, 128, 160, 192)}}),
+        "Only 00 is sure.",
+    ),
+    ("code = '22199A' AND name = 'Current gear, variant 2'", "name = 'Current gear, transmission'", "Says which is which."),
+    ("code = '223201' AND name = 'Current gear, variant 3'", "name = 'Current gear, engine computer'", "As above."),
+    ("code = '222862' AND unit = '' AND name = 'Transmission pressure'", "name = 'Transmission pressure (unit unknown)'", ""),
+]
+
+# Numbers whose meaning nobody has written down, and that the recorded replies
+# don't explain. They stay, but their names say so.
+UNEXPLAINED = [
+    ("code = '22135F' AND name = 'MIL cause'", ""),
+    ("code = '2220D0' AND name LIKE 'Ignition input%'", ""),
+    ("code = '22905C' AND name = 'Hood position'", ""),
+    ("code = '222067' AND name = 'Cruise control status'", ""),
+    # Was the first bit of a code like 15, 31 or 97 as off or on.
+    ("code = '223318' AND name LIKE 'Engine oil pressure control solenoid%'",
+     ", first = 0, length = 8, low = 0, high = 255, mul = 1, div = 1, plus = 0, unit = '', decimals = 0, states = NULL"),
+]
+
+
+def correct(db):
+    """Applies CORRECTIONS and UNEXPLAINED. Running it again changes nothing more."""
+    for where, change, _ in CORRECTIONS:
+        db.execute(f"""UPDATE signal SET {change} WHERE id IN (
+            SELECT signal.id FROM signal JOIN request ON request.id = signal.request WHERE {where})""")
+    for where, change in UNEXPLAINED:
+        db.execute(f"""UPDATE signal SET name = name || ' (code, meaning unknown)'{change} WHERE id IN (
+            SELECT signal.id FROM signal JOIN request ON request.id = signal.request WHERE {where}
+            AND name NOT LIKE '%meaning unknown)')""")
+
+
+# ------------------------------------------------------------ plain readings
+
+# What people look for on any car, whatever its maker calls it. The names,
+# units and limits are in backend/src/common.rs. A reading is only matched
+# when its name leaves no doubt about what it is: a wrong one is worse than
+# none. After each pattern is its rank, 0 being the first choice.
+TEMPERATURE, PRESSURE, SPEED = {"°C", "°F"}, {"kPa", "PSI", "bar"}, {"km/h", "mph"}
+HYBRID = r"(hv|high voltage|hybrid|traction|drive|ev) battery( pack)?"
+GEARBOX = r"(automatic |dual-clutch |continuously variable )?(transmission|gearbox|transaxle|atf|cvt|dct|dsg|at)"
+COMMON = [
+    ("obd.01.5C", TEMPERATURE, [
+        r"(engine )?oil temp(erature)?( sensor)?",
+        r"(engine )?oil temp(erature)?( sensor)? (1|2|calculated|estimated|alternate|measured value)"
+        r"|(calculated|estimated) (engine )?oil temp(erature)?|sump oil temperature( measured)?",
+    ]),
+    ("obd.01.A6", {"km", "mi"}, [r"(vehicle |total )?(odometer|mileage)( reading)?", r"odometer (instrument panel|metric|imperial|high resolution|engine computer)"]),
+    ("obd.01.2F", {"%"}, [r"fuel (tank )?level( input)?( %)?", r"fuel (remaining|level displayed|level average)"]),
+    ("obd.01.46", TEMPERATURE, [r"(ambient|outside|outdoor|exterior)( air)? temp(erature)?", r"(ambient|outside)( air)? temp(erature)? 2"]),
+    ("obd.01.5B", {"%"}, [HYBRID + r" (state of charge|soc|charge)( displayed)?"]),
+    ("obd.01.B2", {"%"}, [HYBRID + r" (state of health|soh|health)"]),
+    ("car.transmission_temperature", TEMPERATURE, [
+        GEARBOX + r"( (fluid|oil))? temp(erature)?",
+        GEARBOX + r" ((fluid|oil)( temperature)? pan|(fluid |oil )?sump|pan) temp(erature)?"
+        "|" + GEARBOX + r"( (fluid|oil))? temperature (1|2|pan|calculated|filtered)",
+    ]),
+    ("car.oil_pressure", PRESSURE, [
+        r"(engine )?oil pressure( sensor| actual( value)?)?",
+        r"(engine )?oil pressure (1|2)|calculated (engine )?oil pressure",
+    ]),
+    ("car.cabin_temperature", TEMPERATURE, [r"(cabin|interior|in-car|inside|in-cabin)( air)? temp(erature)?"]),
+    ("car.input_speed", {"RPM"}, [GEARBOX + r" (input|turbine)( shaft)? speed|(input shaft|turbine) speed", GEARBOX + r" input( shaft)? speed 1"]),
+    ("car.output_speed", {"RPM"}, [GEARBOX + r" output( shaft)? speed|output shaft speed"]),
+    ("car.knock_retard", {"°"}, [r"total knock retard|knock retard( total)?"]),
+    ("car.steering_angle", {"°"}, [r"steering( wheel)? angle( sensor)?", r"steering( wheel)? (angle )?position"]),
+    ("car.hybrid_battery_voltage", {"V"}, [HYBRID + r" voltage"]),
+    ("car.hybrid_battery_current", {"A"}, [HYBRID + r" current"]),
+    ("car.hybrid_battery_temperature", TEMPERATURE, [HYBRID + r" temp(erature)?", HYBRID + r" (average temperature|temperature average)"]),
+]
+WHEELS = {("front", "left"): "fl", ("front", "right"): "fr", ("rear", "left"): "rl", ("rear", "right"): "rr"}
+# Left over after taking the wheel out of the name.
+AT_WHEEL = [
+    ("car.tire_pressure_", PRESSURE, [r"(tire|tyre)( current)? pressure", r"outer (tire|tyre) pressure|(tire|tyre) pressure (outer|altitude compensated)"]),
+    ("car.tire_temperature_", TEMPERATURE, [r"(tire|tyre) temp(erature)?"]),
+    ("car.wheel_speed_", SPEED, [r"wheel speed( sensor)?", r"wheel speed high resolution"]),
+]
+
+PRESSED, RELEASED = {"on", "yes", "pressed", "applied"}, {"off", "no", "released"}
+SWITCHES = [
+    ("car.brake_pedal", r"(foot brake|brake (pedal|switch|on/off switch|light switch))( pressed| applied)?( main switch)?", ("Released", "Pressed")),
+    ("car.parking_brake", r"(parking brake|handbrake)( state| applied| engaged)?", ("Off", "On")),
+]
+PLACES = {
+    "p": "Park", "park": "Park", "r": "Reverse", "reverse": "Reverse", "rear": "Reverse",
+    "n": "Neutral", "neutral": "Neutral", "d": "Drive", "drive": "Drive", "eco": "Drive",
+    "l": "Low", "low": "Low", "manual": "Manual", "no forward gear": "No gear",
+}
+NUMBERED = {word: i + 1 for i, word in enumerate(
+    ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"])}
+
+
+def ordinal(number):
+    return f"{number}{ {1: 'st', 2: 'nd', 3: 'rd'}.get(number, 'th') }"
+
+
+def gears(states):
+    """What each code says about the lever and about the gear, or None when
+    a word isn't about either."""
+    lever, gear = {}, {}
+    for code, word in states.items():
+        word = word.lower()
+        if word in ("unknown", "fault"):
+            continue
+        if word == "1st, or not driving":
+            lever, gear[code] = None, "1st, or not driving"
+            continue
+        if word in PLACES:
+            gear[code] = PLACES[word]
+            if lever is not None:
+                lever[code] = PLACES[word]
+            continue
+        found = re.fullmatch(r"(?:drive,? )?(?:gear )?(?:(\d+)(?:st|nd|rd|th)?|([a-z]+))(?: gear)?", word)
+        number = found and (int(found[1]) if found[1] else NUMBERED.get(found[2], 0))
+        if not number or number > 10:
+            return None
+        gear[code] = ordinal(number)
+        if lever is not None:
+            lever[code] = "Drive"
+    return lever, gear
+
+
+def simple(name):
+    """The name without what tells two of the same name apart."""
+    name = re.sub(r" #\d+$", "", name.lower()).replace("?", "")
+    return " ".join(re.sub(r"[(),:]", " ", name).split())
+
+
+def common(name, unit, states):
+    """The plain readings this is: (id, rank, words or None)."""
+    name = simple(name)
+    if re.search(r"gear|shift|selector|transmission range", name) and not re.search(
+            r"command|target|next|request|ratio|desired|indicat|button|paddle|lock|variant|var\.", name):
+        if states:
+            found = gears(states)
+            if not found:
+                return
+            lever, gear = found
+            numbered = sum(word[0].isdigit() for word in gear.values())
+            if lever and len({"Park", "Reverse", "Neutral", "Drive"} & set(lever.values())) >= 3:
+                yield "car.gear_lever", int(numbered > 0), lever
+            if numbered >= 3:
+                yield "car.gear", int(len(gear) == numbered), gear
+        elif unit == "" and re.fullmatch(r"(current |selected |transmission )?gear( engaged| position)?", name):
+            # Numbers nobody named: only worth something as a last resort.
+            yield "car.gear", 2, {"0": "No gear"} | {str(n): ordinal(n) for n in range(1, 11)}
+        return
+    if states:
+        for key, pattern, (off, on) in SWITCHES:
+            said = {code: word.lower() for code, word in states.items()}
+            if re.fullmatch(pattern, name) and len(said) == 2 and set(said.values()) <= PRESSED | RELEASED:
+                yield key, 0, {code: on if word in PRESSED else off for code, word in said.items()}
+        return
+    for key, units, patterns in COMMON:
+        for rank, pattern in enumerate(patterns):
+            if unit in units and re.fullmatch(pattern, name):
+                yield key, rank, None
+    parts = name.split()
+    where = WHEELS.get((next((p for p in parts if p in ("front", "rear")), ""), next((p for p in parts if p in ("left", "right")), "")))
+    if where:
+        rest = " ".join(p for p in parts if p not in ("front", "rear", "left", "right"))
+        for key, units, patterns in AT_WHEEL:
+            for rank, pattern in enumerate(patterns):
+                if unit in units and re.fullmatch(pattern, rest):
+                    yield key + where, rank, None
+
+
+def match(db):
+    """Says which readings are the plain ones. Can be run again."""
+    db.execute("DROP TABLE IF EXISTS common")
+    db.execute("""CREATE TABLE common (signal INTEGER NOT NULL, id TEXT NOT NULL, rank INTEGER NOT NULL,
+                  states TEXT, PRIMARY KEY (signal, id)) WITHOUT ROWID""")
+    rows = db.execute("SELECT id, name, unit, states FROM signal").fetchall()
+    for signal, name, unit, states in rows:
+        for key, rank, said in common(name, unit, states and json.loads(states)):
+            db.execute("INSERT OR IGNORE INTO common VALUES (?, ?, ?, ?)",
+                       (signal, key, rank, said and json.dumps(said, ensure_ascii=False, separators=(",", ":"))))
+
+
 def main(folder, target):
     found, skipped, confirmed = [], defaultdict(int), defaultdict(set)
     for path in sorted(Path(folder).glob("*.json")):
@@ -243,6 +503,8 @@ def main(folder, target):
         [(i, r, name, system, *how) for (r, (name, system, how)), i in signals.items()],
     )
     db.executemany("INSERT INTO car VALUES (?, ?, ?)", [(i, *c) for c, i in cars.items()])
+    correct(db)
+    match(db)
     db.commit()
     db.execute("VACUUM")
     db.close()

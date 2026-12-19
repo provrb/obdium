@@ -1,6 +1,6 @@
 // Hands this car's maker readings to Spaces, as readings like any other.
 
-import { maker, type MakerReading } from "../../src/state/maker";
+import { commonFrom, maker, type MakerReading } from "../../src/state/maker";
 import { setMakerSources, type SourceInfo } from "./sources";
 
 const SLOW = ["°C", "°F", "%"];
@@ -29,7 +29,8 @@ const toSource = (reading: MakerReading): SourceInfo => ({
 function update() {
   const { car, answered, live } = maker.get();
   const offered = new Set([...(answered ?? []), ...live]);
-  setMakerSources((car?.readings ?? []).map(toSource), offered);
+  const common = car && new Map(Object.keys(car.common ?? {}).map((id) => [id, commonFrom(id) !== null]));
+  setMakerSources((car?.readings ?? []).map(toSource), offered, common);
 }
 
 let last = maker.get();

@@ -18,6 +18,9 @@ pub enum Reply {
     /// The computer is there, but doesn't have this
     Refused,
     Silent,
+    /// This adapter can only ask everyone, and this computer doesn't listen
+    /// to that
+    OutOfReach,
     /// The car doesn't talk CAN, or the adapter can't aim at one computer
     Impossible,
 }
@@ -31,6 +34,8 @@ enum Setting {
     Extended,
     Header,
     Receive,
+    Filter,
+    Mask,
     FlowHeader,
     FlowData,
     FlowMode,
@@ -42,6 +47,21 @@ pub(crate) struct Aim {
     /// with an A in front if the adapter chose it. None until asked.
     protocol: Option<String>,
     set: BTreeMap<Setting, String>,
+    /// Some cheap adapters say OK to a header and still send everything to
+    /// everyone, then show only the first reply. Which computer that is can
+    /// be chosen with a filter. None until it was found out.
+    to_everyone: Option<bool>,
+}
+
+/// Whether one computer can be talked to, and what that was concluded from.
+#[derive(Clone, Debug, Default, serde::Serialize)]
+pub struct AimTest {
+    /// The engine computer answered a standard request meant for it.
+    pub works: bool,
+    /// The adapter sends every request to all computers.
+    pub to_everyone: bool,
+    /// What was sent and what came back.
+    pub steps: Vec<String>,
 }
 
 /// 11 bit and 29 bit ids at the same speed are separate adapter protocols.
@@ -139,6 +159,9 @@ impl OBD {
         let wide = protocol.ends_with(['7', '9']);
         for (setting, undo) in [
             (FlowMode, "ATFCSM0".to_string()),
+            // ATAR alone doesn't undo these on every adapter.
+            (Filter, "ATCF7E8".into()),
+            (Mask, "ATCM7F8".into()),
             (Extended, "ATCEA".into()),
             (Tester, "ATTAF1".into()),
             (Receive, "ATAR".into()),
@@ -169,10 +192,16 @@ impl OBD {
     }
 
     fn aim_at(&mut self, request: &Request) -> bool {
-        let Some(wanted) = self.can_protocol().and_then(|protocol| settings(request, protocol))
+        let Some(mut wanted) = self.can_protocol().and_then(|protocol| settings(request, protocol))
         else {
             return false;
         };
+        if self.sends_to_everyone() {
+            wanted = BTreeMap::from([
+                (Setting::Filter, format!("ATCF{}", request.from)),
+                (Setting::Mask, "ATCM7FF".into()),
+            ]);
+        }
         // Anything set that this one doesn't set would still apply to it.
         if self.aim.set.keys().any(|setting| !wanted.contains_key(setting))
             || (self.is_aimed()
@@ -200,12 +229,32 @@ impl OBD {
 
     /// Asks one computer for one maker reading.
     pub fn ask_computer(&mut self, request: &Request) -> Reply {
-        if self.replay_requests || !self.is_connected() || !self.aim_at(request) {
-            return Reply::Impossible;
+        self.ask_computer_raw(request).0
+    }
+
+    /// Also what the adapter sent, as it came.
+    pub fn ask_computer_raw(&mut self, request: &Request) -> (Reply, String) {
+        self.ask_computer_line(request, &request.code)
+    }
+
+    /// Sends `line` where `request` would go, and reads the reply as one to
+    /// `request`.
+    pub(crate) fn ask_computer_line(&mut self, request: &Request, line: &str) -> (Reply, String) {
+        if self.replay_requests || !self.is_connected() {
+            return (Reply::Impossible, String::new());
+        }
+        let hears_everyone = ("7E0"..="7E7").contains(&request.to.as_str())
+            && request.to.len() == 3
+            && request.extended.is_empty();
+        if self.sends_to_everyone() && !hears_everyone {
+            return (Reply::OutOfReach, String::new());
+        }
+        if !self.aim_at(request) {
+            return (Reply::Impossible, String::new());
         }
         for attempt in 0..2 {
-            if self.write_line(request.code.as_bytes()).is_err() {
-                return Reply::Silent;
+            if self.write_line(line.as_bytes()).is_err() {
+                return (Reply::Silent, String::new());
             }
             let raw = self.read_until(b'>').unwrap_or_default();
             let reply = read_reply(&raw, request);
@@ -215,10 +264,84 @@ impl OBD {
                 std::thread::sleep(Duration::from_millis(300));
                 continue;
             }
-            return reply;
+            return (reply, raw);
         }
-        Reply::Silent
+        (Reply::Silent, String::new())
     }
+
+    /// Sends a line as it is and returns what came back.
+    fn exchange(&mut self, line: &str) -> String {
+        match self.write_line(line.as_bytes()) {
+            Ok(()) => self.read_until(b'>').unwrap_or_default(),
+            Err(_) => String::new(),
+        }
+    }
+
+    /// Whether the adapter only pretends to take a header. Tried once for each
+    /// connection: a request for 7E7 can only be answered by 7EF, so an answer
+    /// from any other computer means that it went to all of them.
+    fn sends_to_everyone(&mut self) -> bool {
+        if let Some(known) = self.aim.to_everyone {
+            return known;
+        }
+        // The other protocols haven't been seen to need it.
+        if !matches!(self.can_protocol(), Some('6' | '8')) {
+            return false;
+        }
+        self.aim_at_everyone();
+        if !self.adapter_command("ATSH7E7") {
+            return false;
+        }
+        let others = |raw: &str| {
+            raw.split(['\r', '\n']).any(|line| {
+                let mut words = line.split_whitespace();
+                words.next().is_some_and(|from| from.len() == 3 && from.starts_with("7E") && from != "7EF")
+                    && words.nth(1) == Some("41")
+            })
+        };
+        let to_one = self.exchange("0100");
+        if !self.adapter_command("ATSH7DF") {
+            println!("the adapter did not take ATSH7DF");
+        }
+        if others(&to_one) {
+            self.aim.to_everyone = Some(true);
+        } else if others(&self.exchange("0100")) {
+            self.aim.to_everyone = Some(false);
+        }
+        // Otherwise the car is quiet, and this shows nothing. Try again later.
+        self.aim.to_everyone.unwrap_or(false)
+    }
+
+    /// Finds out how well this adapter can ask one computer, with a standard
+    /// request that the engine computer is known to answer. Without this,
+    /// silence could be the car or the adapter.
+    pub fn test_aim(&mut self) -> AimTest {
+        self.aim_at_everyone();
+        self.aim.to_everyone = None;
+        let mut steps: Vec<String> = ["ATI", "ATDPN", "0100"]
+            .into_iter()
+            .map(|line| format!("{line}: {}", tidy(&self.exchange(line))))
+            .collect();
+        let to_everyone = self.sends_to_everyone();
+        steps.push(format!("sends to everyone: {:?}", self.aim.to_everyone));
+        let standard = Request {
+            to: "7E0".into(),
+            from: "7E8".into(),
+            extended: String::new(),
+            tester: String::new(),
+            code: "0100".into(),
+        };
+        let (reply, raw) = self.ask_computer_raw(&standard);
+        steps.push(format!("7E0 0100: {}", tidy(&raw)));
+        AimTest { works: matches!(reply, Reply::Data(_)), to_everyone, steps }
+    }
+}
+
+/// An adapter's reply on one line.
+pub fn tidy(raw: &str) -> String {
+    let lines: Vec<&str> = raw.split(['\r', '\n', '>']).map(str::trim).filter(|l| !l.is_empty()).collect();
+    let text: String = lines.join(" | ").chars().take(120).collect();
+    if text.is_empty() { "(nothing)".into() } else { text }
 }
 
 #[cfg(test)]
@@ -258,6 +381,7 @@ mod tests {
         let mut script = TAKES.to_vec();
         script.push(("221940", "7E8 04 62 19 40 5A \r\r"));
         let (mut obd, log) = fake_obd(&script);
+        obd.aim.to_everyone = Some(false);
         let oil = request("7E0", "7E8", "", "", "221940");
         assert_eq!(obd.ask_computer(&oil), Reply::Data(vec![0x5A]));
         // The same computer again costs one request and nothing else.
@@ -275,6 +399,7 @@ mod tests {
         let mut script = TAKES.to_vec();
         script.push(("0100", "7E8 06 41 00 BE 3F A8 13 \r\r"));
         let (mut obd, _) = fake_obd(&script);
+        obd.aim.to_everyone = Some(false);
         let knock = request("7E0", "7E8", "", "", "0100");
         assert_eq!(obd.ask_computer(&knock), Reply::Data(vec![0xBE, 0x3F, 0xA8, 0x13]));
     }
@@ -287,6 +412,7 @@ mod tests {
             "612 F1 10 08 62 D1 12 01 02 \r612 F1 21 03 04 05 FF FF FF \r\r",
         ));
         let (mut obd, log) = fake_obd(&script);
+        obd.aim.to_everyone = Some(false);
         let reply = obd.ask_computer(&request("6F1", "612", "12", "", "22D112"));
         assert_eq!(reply, Reply::Data(vec![1, 2, 3, 4, 5]));
         obd.rpm();
@@ -343,9 +469,55 @@ mod tests {
             ("ATSH7DF", "OK\r\r"),
         ];
         let (mut obd, log) = fake_obd(&script);
+        obd.aim.to_everyone = Some(false);
         let oil = request("7E0", "7E8", "", "", "221940");
         assert_eq!(obd.ask_computer(&oil), Reply::Impossible);
         assert_eq!(log.lock().unwrap().last().unwrap(), "ATSH7DF");
         assert!(!obd.is_aimed());
+    }
+
+    /// The Bluetooth adapter sold as "ELM327 v1.5" that was tried on a 2018
+    /// Encore and a 2013 Golf. The replies are the Encore's.
+    #[test]
+    fn an_adapter_that_asks_everyone_listens_to_the_right_one() {
+        let standard = "7E8 06 41 00 BE 7F B8 13 \r\r";
+        let script = [
+            ("ATDPN", "A6\r\r"),
+            ("ATSH7E7", "OK\r\r"),
+            ("ATSH7DF", "OK\r\r"),
+            ("0100", standard),
+            ("ATCF7EA", "OK\r\r"),
+            ("ATCM7FF", "OK\r\r"),
+            ("ATCF7E8", "OK\r\r"),
+            ("ATCM7F8", "OK\r\r"),
+            ("221940", "7EA 04 62 19 40 3A \r\r"),
+            ("010C", "7E8 04 41 0C 0A EC \r\r"),
+        ];
+        let (mut obd, log) = fake_obd(&script);
+        let fluid = request("7E2", "7EA", "", "", "221940");
+        assert_eq!(obd.ask_computer(&fluid), Reply::Data(vec![0x3A]));
+        assert_eq!(obd.ask_computer(&fluid), Reply::Data(vec![0x3A]));
+        // The tire pressures are in a computer that has its own address.
+        let tire = request("241", "641", "", "", "225005");
+        assert_eq!(obd.ask_computer(&tire), Reply::OutOfReach);
+        assert_eq!(obd.rpm().value, 699.0);
+        assert_eq!(
+            *log.lock().unwrap(),
+            [
+                "ATDPN", "ATSH7E7", "0100", "ATSH7DF", "ATCF7EA", "ATCM7FF", "221940", "221940",
+                "ATCF7E8", "ATCM7F8", "010C"
+            ]
+        );
+        let test = obd.test_aim();
+        assert!(test.works && test.to_everyone, "{test:?}");
+    }
+
+    /// Answers 0100 only when it is asked of everyone.
+    #[test]
+    fn a_quiet_car_does_not_settle_it() {
+        let script = [("ATDPN", "A6\r\r"), ("ATSH7E7", "OK\r\r"), ("ATSH7DF", "OK\r\r"), ("0100", "NO DATA\r\r")];
+        let (mut obd, _) = fake_obd(&script);
+        assert!(!obd.sends_to_everyone());
+        assert_eq!(obd.aim.to_everyone, None);
     }
 }

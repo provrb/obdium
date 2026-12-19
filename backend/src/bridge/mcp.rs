@@ -114,7 +114,7 @@ fn context_for(window: &Arc<WebviewWindow>) -> McpContext {
         store: Arc::clone(&spaces.store),
         allow_changes: Arc::clone(&MCP_ALLOW_SPACES),
         editing: Arc::clone(&spaces.editing),
-        maker: Arc::new(|| (maker::current().0, maker::answered())),
+        maker: Arc::new(|| (maker::current().0, (*maker::answered().0).clone())),
         changed: Arc::new(move |change| {
             let _ = space_window.emit("space-changed", change);
         }),

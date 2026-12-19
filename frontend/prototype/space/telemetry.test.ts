@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { connection } from "../../src/state/connection";
 import { latest, samplesOf, stateOf, resolve } from "./telemetry";
-import { sourceForLegacy } from "./sources";
+import { setMakerSources, sourceForLegacy } from "./sources";
 
 const handlers = vi.hoisted(() => new Map<string, (data: unknown) => void>());
 vi.mock("../../src/tauri", () => ({
@@ -16,6 +16,35 @@ const rpm = "obd.01.0C";
 function card(name: string, value: number, unit: string) {
   handlers.get("update-card")!({ name, value, unit });
 }
+
+describe("readings every car shares", () => {
+  const supports = (...pids: string[]) =>
+    handlers.get("update-pids")!(["0C", "5C"].map((pid) => ({ mode: "01", pid, supported: pids.includes(pid) })));
+  beforeEach(() => {
+    vi.stubGlobal("requestAnimationFrame", () => 1);
+    connection.set({ connected: false, vehicleQuiet: false, demo: false });
+    connection.set({ connected: true });
+  });
+
+  it("says why a car has none", () => {
+    setMakerSources([], new Set(), null);
+    expect(stateOf("car.gear")).toMatchObject({ kind: "unsupported", why: expect.stringContaining("which car") });
+    setMakerSources([], new Set(), new Map([["car.gear", true], ["car.oil_pressure", false]]));
+    expect(stateOf("car.gear").kind).toBe("waiting");
+    expect(stateOf("car.oil_pressure")).toMatchObject({ why: expect.stringContaining("didn't answer") });
+    expect(stateOf("car.brake_pedal")).toMatchObject({ why: expect.stringContaining("no way") });
+  });
+
+  it("takes a standard reading from the maker when the car lacks it", () => {
+    setMakerSources([], new Set(), new Map());
+    supports("0C");
+    expect(stateOf("obd.01.5C").kind).toBe("unsupported");
+    setMakerSources([], new Set(), new Map([["obd.01.5C", true]]));
+    expect(stateOf("obd.01.5C").kind).toBe("waiting");
+    card("Engine oil temperature", 94, "°C");
+    expect(latest("obd.01.5C")).toBe(94);
+  });
+});
 
 describe("shared telemetry", () => {
   beforeAll(() => {

@@ -1905,6 +1905,92 @@ body {
 .maker-list .agent-heading {
   margin-bottom: 8px;
 }
+/* Checking the car: the bar of the readiness tests, in two parts */
+.check-progress {
+  flex: 0 0 auto;
+  margin: 4px 0 14px;
+}
+.check-progress.over {
+  animation: check-over 0.4s ease 1s forwards;
+}
+.check-progress-bars {
+  display: flex;
+  gap: 6px;
+}
+.check-progress-part {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.check-progress-name {
+  margin-bottom: 6px;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color 0.3s ease;
+}
+.check-progress-part.full .check-progress-name {
+  color: var(--text);
+}
+.check-progress .readiness-progress {
+  margin-bottom: 8px;
+}
+.check-progress .readiness-progress-fill {
+  position: relative;
+  overflow: hidden;
+  transition: width 0.4s linear;
+}
+/* A light runs along it, so it is alive while a reply takes its time. */
+.check-progress:not(.over) .check-progress-part:not(.full) .readiness-progress-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 45%), transparent);
+  animation: check-light 1.6s ease-in-out infinite;
+}
+.check-progress-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--dim);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.check-progress-line b {
+  color: var(--text);
+}
+/* A count that rolls up like the wheels of a combination lock */
+.rolling {
+  display: inline-flex;
+  vertical-align: bottom;
+  font-variant-numeric: tabular-nums;
+}
+.rolling-wheel {
+  display: inline-grid;
+  overflow: hidden;
+}
+.rolling-wheel > span {
+  grid-area: 1 / 1;
+  text-align: center;
+}
+@keyframes check-light {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+@keyframes check-over {
+  to { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .check-progress .readiness-progress-fill { transition: none; }
+  .check-progress.over,
+  .check-progress .readiness-progress-fill::after { animation: none !important; }
+}
+.maker-hint {
+  margin-bottom: 10px;
+  font: 13px var(--ui);
+  color: var(--faint);
+}
 .maker-rows {
   border: 1px solid var(--line);
   border-radius: var(--r);

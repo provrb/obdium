@@ -3,14 +3,18 @@
 
 import { Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { SOURCES } from "../../prototype/space/sources";
+import { unsupported } from "../../prototype/space/telemetry";
 import { AddReading } from "../../prototype/space/AddReading";
 import { Dialog } from "../../prototype/shell/Dialog";
+import { CheckProgress } from "../components/CheckProgress";
 import { NotConnected } from "../components/NotConnected";
 import { scrollFade } from "../lib/scrollFade";
 import { useStore } from "../lib/store";
 import { connection, vehicle } from "../state/connection";
 import {
   checkCar,
+  commonFrom,
   loadCars,
   maker,
   pickCar,
@@ -19,6 +23,7 @@ import {
   type Computers,
   type Confidence,
   type MakerReading,
+  type Reached,
   type MakerValue,
   type WhichCar,
 } from "../state/maker";
@@ -45,12 +50,20 @@ const DOUBT: Record<Confidence, string> = {
 
 export const carName = ({ make, model, year }: WhichCar) => [year, make, model].filter(Boolean).join(" ");
 
+const ASKS_EVERYONE = "Your adapter can only ask all of the car's computers at once, not one of them.";
+
 /** Why a check found nothing, as far as it can tell. */
-export function whyNone(computers: Computers | null, car: WhichCar) {
+export function whyNone(computers: Computers | null, reached: Reached | null, car: WhichCar) {
   const text = ["Your car answered none of them."];
   if (computers?.refused) {
     const { refused } = computers;
     text.push(`${refused} of its computers replied, but only to say ${refused === 1 ? "it doesn't" : "they don't"} have these.`);
+  } else if (reached === "alone") {
+    text.push("Your adapter works for this: the engine computer answered a standard request sent only to it. It just didn't reply to these.");
+  } else if (reached === "everyone") {
+    text.push(`${ASKS_EVERYONE} Many cars only answer these when asked directly, so another adapter may find some.`);
+  } else if (reached === "no") {
+    text.push("Your adapter couldn't reach the engine computer, so this doesn't show what your car has.");
   } else if (computers) text.push("None of its computers replied. Make sure the ignition is on and check again.");
   if (!car.model) text.push("This is the list for any of the make's cars. If yours is listed, choose its model instead.");
   return text.join(" ");
@@ -64,7 +77,7 @@ function valueText(value: MakerValue | null | undefined) {
 }
 
 export function MakerReadings() {
-  const { car, none, answered, computers, live, values, check, problem } = useStore(maker, (s) => s);
+  const { car, none, answered, computers, reached, live, values, check, problem, tried, partial } = useStore(maker, (s) => s);
   const connected = useStore(connection, (s) => s.connected);
   const demo = useStore(connection, (s) => s.demo);
   const quiet = useStore(connection, (s) => s.vehicleQuiet);
@@ -82,13 +95,22 @@ export function MakerReadings() {
   const shown = all.filter(
     (reading) => passes[filter](reading) && `${reading.name} ${reading.system} ${reading.technical}`.toUpperCase().includes(query),
   );
-  useEffect(() => reportMatches(SCREEN, shown.length), [shown.length, query]);
+  // The ones every car shares go first. They are on Live data by themselves.
+  const lacks = useStore(unsupported, (s) => s.ids);
+  const common = SOURCES.flatMap((source) => {
+    // The car's own standard answer comes before its maker's.
+    const standard = source.id.startsWith("obd.") && !lacks.has(source.id);
+    const from = !standard && answered?.size !== 0 && car?.common?.[source.id] ? commonFrom(source.id) : null;
+    return from && `${source.name} ${source.category} ${from.technical}`.toUpperCase().includes(query) ? [{ source, from }] : [];
+  });
+  const matches = shown.length + common.length;
+  useEffect(() => reportMatches(SCREEN, matches), [matches, query]);
 
   const systems = new Map<string, MakerReading[]>();
   for (const reading of shown) systems.set(reading.system, [...(systems.get(reading.system) ?? []), reading]);
 
   let summary = "Readings only your maker's cars have";
-  if (check) summary = check.total > 0 ? `Checking: ${check.done} of ${check.total} requests` : "Checking";
+  if (check) summary = car ? `Checking your ${carName(car)}` : "Checking";
   else if (car) {
     const name = carName(car) + (car.model ? "" : ", model not listed");
     summary = `${name}. ${answered ? `Answered ${answered.size} of ${all.length}` : `${all.length} to try`}`;
@@ -97,10 +119,13 @@ export function MakerReadings() {
   let empty = "";
   if (!car) empty = none ? "There are no readings for this make." : "No car yet. Connect to read its VIN, or choose it yourself.";
   else if (shown.length === 0) {
-    if (query) empty = "No matches.";
-    else if (filter === "live") empty = "None on Live data yet.";
-    else if (filter === "answered") empty = answered ? whyNone(computers, car) : "Check your car to find out which it answers.";
+    if (query) empty = common.length ? "" : "No matches.";
+    else if (filter === "live") empty = common.length && answered ? "" : "None on Live data yet.";
+    else if (filter === "answered") empty = answered ? whyNone(computers, reached, car) : "Check your car to find out which it answers.";
   }
+
+  const cannot = !car || !connected || quiet || demo;
+  const again = tried.length > 0;
 
   return (
     <Screen id={SCREEN}>
@@ -115,8 +140,13 @@ export function MakerReadings() {
             Stop
           </button>
         ) : (
-          <button className="btn primary" disabled={!car || !connected || quiet || demo} onClick={checkCar}>
-            Check my car
+          <button className="btn primary" disabled={cannot} onClick={() => checkCar()}>
+            {partial ? "Continue check" : again ? "Check again" : "Check my car"}
+          </button>
+        )}
+        {!check && again && (
+          <button className="btn" disabled={cannot} title="Also asks for what your car didn't answer before" onClick={() => checkCar(true)}>
+            Check everything
           </button>
         )}
         <button className="btn" disabled={check !== null} onClick={() => setPicking(true)}>
@@ -134,18 +164,46 @@ export function MakerReadings() {
         )}
       </div>
 
+      <CheckProgress />
+      {reached === "everyone" && !check && !!answered?.size && (
+        <div className="monitor-empty">{ASKS_EVERYONE} Some readings need that, so another adapter may find more.</div>
+      )}
       {problem && !check && <div className="monitor-empty">{problem}</div>}
       {car && !check && !answered && !problem && (
         <div className="monitor-empty">
           {demo
             ? "The demo recording has no maker readings. Connect to a real car to check it."
-            : "Checking asks for each one once. It only reads, and can take a few minutes. Other readings wait until it's done. Do it parked, with the ignition on."}
+            : "Checking asks for each one once. It only reads. The main readings come first, and the rest can take a few minutes. Other readings wait until it's done. Do it parked, with the ignition on."}
         </div>
       )}
       {!connected && !car && !none && <NotConnected>Connect to your car to see the readings its maker added.</NotConnected>}
       {empty && (connected || car || none) && <div className="monitor-empty">{empty}</div>}
 
       <div className="maker-list fades" ref={scrollFade}>
+        {common.length > 0 && (
+          <section>
+            <div className="agent-heading">Same on every car</div>
+            <div className="maker-hint">
+              {answered
+                ? "OBDium picks the right request for your car. These are on Live data, and a Space that uses them works on other makes too. Everything else your car answered is below."
+                : "OBDium picks the right request for your car. Check your car to find out which of these it has."}
+            </div>
+            <div className="maker-rows">
+              {common.map(({ source, from }) => (
+                <div className="maker-row" key={source.id}>
+                  <div className="maker-name">
+                    <span>{source.name}</span>
+                    {DOUBT[from.confidence] && <small>{DOUBT[from.confidence]}</small>}
+                  </div>
+                  <span className="maker-value">{valueText(values.get(source.id))}</span>
+                  <span className="pid-row-code">{from.technical}</span>
+                  <span />
+                  <AddReading name={source.name} />
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
         {[...systems].map(([system, readings]) => (
           <section key={system}>
             <div className="agent-heading">{system}</div>
