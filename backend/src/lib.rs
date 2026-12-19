@@ -1,3 +1,4 @@
+pub mod blocks;
 mod cmd;
 pub mod common;
 pub mod computers;
@@ -9,6 +10,7 @@ pub mod link;
 pub mod logs;
 pub mod speed;
 pub mod survey;
+pub mod tp20;
 pub mod maker;
 pub mod mcp;
 pub mod mid;

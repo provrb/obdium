@@ -564,6 +564,10 @@ impl ObdMcp {
                 if !fits([&r.name, &r.system, &r.id, &r.technical]) {
                     continue;
                 }
+                // Thousands a car could have, and most have few.
+                if r.in_block && !car.answered.contains(&r.id) {
+                    continue;
+                }
                 if words.is_empty() && !car.answered.contains(&r.id) {
                     unanswered += 1;
                     continue;

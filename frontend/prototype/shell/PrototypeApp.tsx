@@ -12,6 +12,7 @@ import { Dashboard } from "../../src/screens/Dashboard";
 import { Dtcs } from "../../src/screens/Dtcs";
 import { Graphs } from "../../src/screens/Graphs";
 import { Pids } from "../../src/screens/Pids";
+import { Computers } from "../../src/screens/Computers";
 import { MakerReadings } from "../../src/screens/MakerReadings";
 import { MonitorTests } from "../../src/screens/MonitorTests";
 import { Readiness } from "../../src/screens/Readiness";
@@ -64,6 +65,7 @@ export function PrototypeApp() {
         <Readiness />
         <MonitorTests />
         <MakerReadings />
+        <Computers />
         <Graphs />
         <Vin />
         <Agent />

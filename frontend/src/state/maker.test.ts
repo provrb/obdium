@@ -56,6 +56,23 @@ describe("checking a car again", () => {
   });
 });
 
+describe("values in blocks", () => {
+  const id = "mfr.200-201.2103.24-24";
+  const names = () => maker.get().car!.readings.map((one) => one.name);
+
+  it("join the list once the car has answered them", () => {
+    checkCar(true);
+    progress({ done: 4, answers: [answer("a"), { id, value: { value: 90, unit: "°C", text: null } }] });
+    progress({ done: 4, finished: true });
+    expect(names()).toEqual(["a", "b", "c", "Temperature, value 2"]);
+    expect(maker.get().car!.readings[3].unit).toBe("°C");
+    expect(maker.get().answered!.has(id)).toBe(true);
+    checkCar(true);
+    progress({ done: 4, finished: true, answers: [answer("a")] });
+    expect(names()).toEqual(["a", "b", "c"]);
+  });
+});
+
 describe("the progress bar", () => {
   it("fills one part and then the other", () => {
     const full = (done: number) => parts({ done, total: 110, first: 10 }).map((part) => part.full);

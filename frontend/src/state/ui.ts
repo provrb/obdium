@@ -11,6 +11,7 @@ export type ScreenId =
   | "readiness-tests"
   | "monitor-tests"
   | "maker-readings"
+  | "computers"
   | "edit"
   | "graphs"
   | "agent"
@@ -34,6 +35,7 @@ export const SEARCH_PLACEHOLDERS: Partial<Record<ScreenId, string>> = {
   "readiness-tests": "Search monitors",
   "monitor-tests": "Search test results",
   "maker-readings": "Search maker readings",
+  computers: "Search computers",
   edit: "Search PIDs by name or code",
   // The Spaces prototype's library.
   library: "Search Spaces",

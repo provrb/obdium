@@ -69,7 +69,7 @@ export function whyNone(computers: Computers | null, reached: Reached | null, ca
   return text.join(" ");
 }
 
-function valueText(value: MakerValue | null | undefined) {
+export function valueText(value: MakerValue | null | undefined) {
   if (value === undefined) return "";
   if (value === null) return "No data";
   if (value.text) return value.text;
@@ -226,7 +226,8 @@ export function MakerReadings() {
   );
 }
 
-function Row({ reading, value, live }: { reading: MakerReading; value: string; live: boolean }) {
+/** One reading, as Maker readings and Computers show it. */
+export function Row({ reading, value, live }: { reading: MakerReading; value: string; live: boolean }) {
   return (
     <div className="maker-row">
       <div className="maker-name">

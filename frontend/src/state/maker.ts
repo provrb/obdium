@@ -6,6 +6,7 @@
 
 import { createStore } from "../lib/store";
 import { emit, listen } from "../tauri";
+import { blockReadings, isBlock } from "./blocks";
 import { vehicle } from "./connection";
 import { onScreen } from "./demand";
 import { notify } from "./notifications";
@@ -123,6 +124,8 @@ interface Saved {
   tried?: string[];
   partial?: boolean;
   live: string[];
+  /** The units of the values in blocks it answered. */
+  units?: Record<string, string>;
 }
 
 interface Store {
@@ -147,9 +150,10 @@ function save() {
   const { car, picked, answered, computers, reached, tried, partial, live } = maker.get();
   if (!car) return;
   const store = load();
+  const units = Object.fromEntries(car.readings.filter((reading) => isBlock(reading.id)).map((reading) => [reading.id, reading.unit]));
   // Last used goes last, so the oldest is the one to drop.
   delete store.cars[key];
-  const entry: Saved = { car: { make: car.make, model: car.model, year: car.year }, picked, answered: answered && [...answered], computers, reached, tried, partial, live };
+  const entry: Saved = { car: { make: car.make, model: car.model, year: car.year }, picked, answered: answered && [...answered], computers, reached, tried, partial, live, units };
   const cars = Object.entries(store.cars).slice(1 - KEPT);
   try {
     localStorage.setItem(KEY, JSON.stringify({ last: key, cars: Object.fromEntries([...cars, [key, entry]]) }));
@@ -225,9 +229,11 @@ maker.subscribe(() => {
   emit("maker-answered", [...(answered ?? [])]);
 });
 
-listen<CarReadings | null>("update-maker-readings", (car) => {
+listen<CarReadings | null>("update-maker-readings", (listed) => {
   const saved = restoring;
   restoring = null;
+  const blocks = blockReadings(Object.keys(saved?.units ?? {}), (id) => saved!.units![id]);
+  const car = listed && { ...listed, readings: [...listed.readings, ...blocks] };
   const known = new Set(car?.readings.map((reading) => reading.id));
   const still = (ids: string[]) => ids.filter((id) => known.has(id));
   maker.set({
@@ -300,7 +306,13 @@ listen<Progress>("maker-check", ({ done, total, first = 0, answers, finished, st
   const before = stopped || !everything ? [...(was.answered ?? [])] : [];
   const answered = new Set([...before, ...found]);
   const nothing = stopped && answered.size === 0;
+  // Those in blocks are only known once they answered.
+  const was_units = new Map(was.car?.readings.map((reading) => [reading.id, reading.unit]));
+  const blocks = blockReadings(nothing ? [] : answered, (id) => values.get(id)?.unit ?? was_units.get(id) ?? "");
+  const withBlocks = was.car && { ...was.car, readings: [...was.car.readings.filter((reading) => !isBlock(reading.id)), ...blocks] };
   maker.set({
+    car: withBlocks,
+    live: was.live.filter((id) => !isBlock(id) || answered.has(id)),
     check: null,
     ended: stopped ? null : { at: Date.now(), check },
     values,

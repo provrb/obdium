@@ -11,6 +11,7 @@ use sqlite::{ConnectionThreadSafe, OpenFlags, State};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::str::FromStr;
 
+use crate::blocks::{self, Field};
 use crate::common::{self, Candidate, Filling};
 use crate::polling::{Pace, Place, Wanted};
 use crate::scalar::{Scalar, Unit, UnitPreferences};
@@ -39,6 +40,10 @@ pub struct Request {
 impl Request {
     /// What tells it from every other request: "7E0 221940".
     pub fn key(&self) -> String {
+        // All of these are sent to the same id.
+        if let Some(computer) = self.tp20() {
+            return format!("{}-{computer} {}", self.to, self.code);
+        }
         let second = if self.extended.is_empty() { "" } else { "-" };
         format!("{}{second}{} {}", self.to, self.extended, self.code)
     }
@@ -77,6 +82,10 @@ pub struct Reading {
     pub request: usize,
     #[serde(skip)]
     bits: Bits,
+    /// One of the values of a block, which say themselves what unit they are
+    /// in (`blocks.rs`).
+    #[serde(skip)]
+    pub in_block: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -104,6 +113,9 @@ pub struct CarReadings {
     /// in this model year
     #[serde(skip)]
     known: Vec<i64>,
+    /// Those in blocks come last. The window isn't told about them until the
+    /// car has answered: there are thousands, and their ids say it all.
+    #[serde(serialize_with = "listed")]
     pub readings: Vec<Reading>,
     /// Which of them can fill the readings every car shares, best first
     /// (`common.rs`). The window gets their places in `readings`.
@@ -118,6 +130,10 @@ fn places<S: serde::Serializer>(
     to.collect_map(common.iter().map(|(id, found)| {
         (id, found.iter().map(|one| one.reading).collect::<Vec<_>>())
     }))
+}
+
+fn listed<S: serde::Serializer>(readings: &[Reading], to: S) -> Result<S::Ok, S::Error> {
+    to.collect_seq(readings.iter().filter(|reading| !reading.in_block))
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -173,25 +189,32 @@ impl Reading {
 
     /// `data` is the reply without its service and identifier.
     pub fn decode(&self, data: &[u8], preferences: UnitPreferences) -> Option<Value> {
-        let value = self.number(data)?;
+        let (value, unit, decimals) = if self.in_block {
+            match blocks::value(data, self.bits.first / 24)? {
+                Field::Number(value, unit, decimals) => (value, unit, decimals),
+                Field::Text(text) => return Some(Value { value: 0.0, unit: String::new(), text: Some(text) }),
+            }
+        } else {
+            (self.number(data)?, self.unit.as_str(), self.decimals)
+        };
         if let Some(states) = &self.states {
             // A state nobody has named yet means nothing to the reader.
             let text = states.get(&(value as i64))?.clone();
             return Some(Value { value: value as f32, unit: String::new(), text: Some(text) });
         }
         // Angles share a unit type with temperatures: leave them be.
-        let known = Unit::from_str(&self.unit).ok().filter(|unit| *unit != Unit::Degrees);
-        let (value, unit) = match known {
+        let known = Unit::from_str(unit).ok().filter(|unit| *unit != Unit::Degrees);
+        let (value, shown) = match known {
             Some(unit) => {
                 let scalar = Scalar::new(value as f32, unit, Some(preferences));
                 (scalar.value as f64, scalar.unit.as_str().to_string())
             }
-            None => (value, self.unit.clone()),
+            None => (value, unit.to_string()),
         };
         // Whole units don't always stay whole when converted.
-        let decimals = if unit == self.unit { self.decimals } else { self.decimals.max(1) };
+        let decimals = if shown == unit { decimals } else { decimals.max(1) };
         let scale = 10f64.powi(decimals as i32);
-        Some(Value { value: ((value * scale).round() / scale) as f32, unit, text: None })
+        Some(Value { value: ((value * scale).round() / scale) as f32, unit: shown, text: None })
     }
 
     fn pace(&self) -> Pace {
@@ -380,7 +403,11 @@ pub fn find(make: &str, model: &str, year: Option<i32>) -> sqlite::Result<Option
             technical,
             request: index,
             bits,
+            in_block: false,
         });
+    }
+    if blocks::may_have(&found.make, year) {
+        found.add_blocks();
     }
     found.known = vec![0; found.requests.len()];
     let mut rows = db.prepare(
@@ -427,6 +454,34 @@ impl CarReadings {
     pub fn is_gm(&self) -> bool {
         const GM: [&str; 6] = ["Buick", "Cadillac", "Chevrolet", "GMC", "Holden", "Vauxhall / Opel"];
         GM.contains(&self.make.as_str())
+    }
+
+    /// Adds every value of every block its engine and transmission could have.
+    fn add_blocks(&mut self) {
+        for (computer, name) in blocks::COMPUTERS {
+            for block in 1..=blocks::LAST {
+                let request = blocks::request(computer, block);
+                for place in 0..blocks::VALUES {
+                    let bits = Bits { first: place * 24, length: 24, mul: 1.0, div: 1.0, ..Default::default() };
+                    self.readings.push(Reading {
+                        id: format!("mfr.{}-{}.{}.{}-24", request.to, request.from, request.code, bits.first),
+                        name: format!("{name} block {block}, value {}", place + 1),
+                        system: format!("{name} blocks"),
+                        unit: String::new(),
+                        decimals: 0,
+                        low: None,
+                        high: None,
+                        states: None,
+                        confidence: Confidence::Confirmed,
+                        technical: format!("{computer} 21 {block:02X}"),
+                        request: self.requests.len(),
+                        bits,
+                        in_block: true,
+                    });
+                }
+                self.requests.push(request);
+            }
+        }
     }
 
     /// Adds the request to names that another reading also has.
@@ -520,7 +575,8 @@ impl CarReadings {
                 let r = &self.requests[i];
                 let round = if self.known[i] > 0 { Confidence::Confirmed } else { surest[i] };
                 let computer = (r.to.len(), &r.to, &r.extended);
-                (!main[i], round, computer, surest[i], -self.known[i], &r.code)
+                // Blocks are many, and few people need them.
+                (!main[i], r.tp20().is_some(), round, computer, &r.from, surest[i], -self.known[i], &r.code)
             };
             key(a).cmp(&key(b))
         });

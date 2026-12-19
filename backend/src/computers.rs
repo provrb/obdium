@@ -148,12 +148,13 @@ impl OBD {
     }
 
     pub(crate) fn is_aimed(&self) -> bool {
-        !self.aim.set.is_empty()
+        !self.aim.set.is_empty() || self.channel.is_some()
     }
 
     /// Puts the adapter back to how ordinary requests expect it.
     pub(crate) fn aim_at_everyone(&mut self) {
         use Setting::*;
+        self.close_channel();
         let set = std::mem::take(&mut self.aim.set);
         let protocol = self.aim.protocol.clone().unwrap_or_default();
         let wide = protocol.ends_with(['7', '9']);
@@ -243,6 +244,20 @@ impl OBD {
         if self.replay_requests || !self.is_connected() {
             return (Reply::Impossible, String::new());
         }
+        if let Some(computer) = request.tp20() {
+            // Ids of 11 bits at 500 kbit/s, like the car these are for.
+            if self.can_protocol() != Some('6') {
+                return (Reply::Impossible, String::new());
+            }
+            if self.channel.is_none() {
+                if self.sends_to_everyone() {
+                    return (Reply::OutOfReach, String::new());
+                }
+                self.aim_at_everyone();
+            }
+            return self.ask_block(request, computer);
+        }
+        self.close_channel();
         let hears_everyone = ("7E0"..="7E7").contains(&request.to.as_str())
             && request.to.len() == 3
             && request.extended.is_empty();

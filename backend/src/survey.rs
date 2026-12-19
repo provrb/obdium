@@ -42,9 +42,15 @@ pub struct Survey {
     asked: Vec<String>,
 }
 
+/// What tells a computer from the others.
+fn address(request: &Request) -> (String, String) {
+    let second = request.tp20().map_or(request.extended.clone(), String::from);
+    (request.to.clone(), second)
+}
+
 impl Survey {
     fn computer(&mut self, request: &Request) -> &mut Computer {
-        let address = (request.to.clone(), request.extended.clone());
+        let address = address(request);
         // Every car that answers at all has an engine computer.
         self.computers.entry(address).or_insert_with(|| Computer {
             there: request.to == "7E0",
@@ -64,7 +70,7 @@ impl Survey {
     /// in the car. None if there's no telling, or it's known already.
     pub fn knock(&self, request: &Request) -> Option<Request> {
         let standard = ("7E1"..="7E7").contains(&request.to.as_str()) && request.extended.is_empty();
-        let new = !self.computers.contains_key(&(request.to.clone(), request.extended.clone()));
+        let new = !self.computers.contains_key(&address(request));
         (standard && new).then(|| Request { code: "0100".into(), ..request.clone() })
     }
 
@@ -82,8 +88,7 @@ impl Survey {
 
     /// Whether the adapter can get a request to this computer at all.
     pub fn reaches(&self, request: &Request) -> bool {
-        let address = (request.to.clone(), request.extended.clone());
-        self.computers.get(&address).is_none_or(|computer| !computer.impossible)
+        self.computers.get(&address(request)).is_none_or(|computer| !computer.impossible)
     }
 
     pub fn heard(&mut self, request: &Request, reply: &Reply, raw: &str) {
