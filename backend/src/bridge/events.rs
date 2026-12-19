@@ -406,42 +406,30 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
                     }
                 }
             });
-
-
         }
     });
 }
 
 pub fn listen_disconnect_elm(window: &Arc<WebviewWindow>) {
-    let window_arc_for_listen = Arc::clone(window);
-    for_connection(window_arc_for_listen.listen("disconnect-elm", {
-        let window_arc_for_listen = Arc::clone(&window_arc_for_listen);
-        move |_| {
-            PAUSE_OBD_COUNT.fetch_add(1, Ordering::Relaxed);
-            std::thread::sleep(Duration::from_millis(50));
-
-            let maybe_obd = {
-                let mut active = ACTIVE_OBD.lock().unwrap_or_else(|p| p.into_inner());
-                active.take()
-            };
-
-            if let Some(obd_arc) = maybe_obd {
-                let mut obd = obd_arc.lock().unwrap_or_else(|p| p.into_inner());
-                do_send_connection_status(
-                    &window_arc_for_listen,
-                    &obd,
-                    "Connection dropped".to_string(),
-                    false,
-                );
-                obd.disconnect();
-                drop(obd);
-                obdium::explain::forget();
-
-                unlisten_events(&window_arc_for_listen);
-            }
-
-            PAUSE_OBD_COUNT.fetch_sub(1, Ordering::Relaxed);
-        }
+    let window_arc = Arc::clone(window);
+    for_connection(window.listen("disconnect-elm", move |_| {
+        // Taking it away first means a second DISCONNECT finds nothing to do.
+        let Some(connection) = ACTIVE_OBD.lock().unwrap_or_else(|p| p.into_inner()).take() else {
+            return;
+        };
+        // Pause before waiting for the adapter, so polling can't queue more work.
+        let pause = PausePolling::new();
+        let window = Arc::clone(&window_arc);
+        // The adapter can be busy for seconds, so never wait for it here.
+        std::thread::spawn(move || {
+            let _pause = pause;
+            let mut obd = connection.lock().unwrap_or_else(|p| p.into_inner());
+            obd.disconnect();
+            obdium::explain::forget();
+            unlisten_events(&window);
+            // Said last: CONNECT works again from here, so the port has to be free.
+            do_send_connection_status(&window, &obd, "Disconnected".to_string(), false);
+        });
     }));
 }
 
