@@ -219,6 +219,8 @@
   margin-top: 4px;
 }
 .wd-gauge svg {
+  /* The label at the end of a scale can be wider than the dial. */
+  overflow: visible;
   position: absolute;
   inset: 0;
   width: 100%;

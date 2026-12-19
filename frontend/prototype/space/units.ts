@@ -2,6 +2,8 @@
 // The backend sends values in the units chosen in Preferences, so a dial's
 // ends have to follow. The factors are the backend's (scalar.rs).
 
+import type { UnitPreferences } from "../../src/state/settings";
+
 /** Units as they are written. Live data's cards get them in capitals, so
  *  that is how the backend sends them: "KM/H", "KPA". */
 const WRITTEN = new Map(
@@ -9,6 +11,37 @@ const WRITTEN = new Map(
 );
 /** Maker readings come as their makers write them; an unknown unit stays. */
 export const written = (unit: string) => WRITTEN.get(unit.trim().toUpperCase()) ?? unit.trim();
+
+const PREFERRED: Record<string, string> = {
+  KilometersPerHour: "km/h",
+  MilesPerHour: "mph",
+  Meters: "m",
+  Kilometers: "km",
+  Miles: "mi",
+  Feet: "ft",
+  Celsius: "°C",
+  Fahrenheit: "°F",
+  NewtonMeters: "Nm",
+  FootPounds: "ft-lb",
+  Pascal: "Pa",
+  KiloPascal: "kPa",
+  PSI: "psi",
+  LitresPerHour: "L/h",
+  GallonsPerHour: "gal/h",
+};
+
+/** The unit chosen in Preferences for a reading in this standard unit. */
+export function preferredUnit(standard: string, chosen: UnitPreferences): string {
+  const by: Record<string, string> = {
+    "km/h": chosen.speed,
+    km: chosen.distance,
+    "°C": chosen.temperature,
+    Nm: chosen.torque,
+    kPa: chosen.pressure,
+    "L/h": chosen.flowRate,
+  };
+  return PREFERRED[by[standard]] ?? standard;
+}
 
 const FROM_STANDARD: Record<string, [factor: number, offset: number]> = {
   "km/h>mph": [1 / 1.609, 0],

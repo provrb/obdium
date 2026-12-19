@@ -1,21 +1,20 @@
-![AppImage](/docs/banner2.jpg)
-
+![OBDium Alterra. The next generation of vehicle diagnostics.](docs/obdium-alterra-banner.webp)
 
 <div align="center">
-  <h1>OBDium</h1>
-  <b>The leading modern open-source app for car diagnostics, now with a built-in MCP server.</b>
-  <p><em>A Rust-based vehicle diagnostics tool designed to connect with ELM327 adapters, offering live OBD-II data, fault code analysis, offline VIN decoding, and a built-in MCP server that lets AI agents work with your vehicle.</p></em>
-  
-  <img src="https://img.shields.io/badge/version-1.6.0-blue" alt="Version">
+  <h1>OBDium Alterra</h1>
+  <b>A whole new app consisting of the most desired community-requested features from OBDium.</b>
+  <p><em>Works with USB, Bluetooth and Wi-Fi ELM327 adapters. Manufacturer-specific PIDs for 59 makes, Mode 06 test results with misfires per cylinder, custom dashboards you can share, drive recording and playback, alerts, offline explanations for trouble codes, VIN decoding, and a built-in MCP server for AI agents.</em></p>
+
+  <img src="https://img.shields.io/badge/version-2.0.0-blue" alt="Version 2.0.0">
+  <img src="https://img.shields.io/badge/status-experimental-orange" alt="Status: experimental">
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-blue" alt="Platform">
   <img src="https://img.shields.io/badge/license-GPL--3.0-purple" alt="License">
-  <img src="https://img.shields.io/github/downloads/provrb/obdium/total?color=brightgreen" alt="Total Downloads">
 
-   <a href="#about">About</a>
+   <a href="https://github.com/provrb/obdium/releases"><b>Download</b></a>
    ·
-   <a href="https://github.com/provrb/obdium/releases">Download</a>
+   <a href="#why-switch">Why Switch</a>
    ·
-   <a href="#quick-start">Quick Start</a>
+   <a href="#alterra-and-legacy-obdium">Compared with 1.x</a>
    ·
    <a href="https://provrb.github.io/obdium/">User Manual</a>
    ·
@@ -23,221 +22,205 @@
 
 </div>
 
-<details>
-   <summary><b>Click to view app screenshots!</b></summary>
+![A Space with dials, graphs, tire pressures and trouble codes](examples/alterra/space.png)
 
-   ![connect-screen](/examples/connect-screen.png)
-   <p align="center"><em>Connection Screen - Choosing a Serial Port</em></p>
+| 59 makes | 12,000+ codes | 10 minutes | 0 accounts |
+| :---: | :---: | :---: | :---: |
+| with their own PIDs built in | described, without the internet | of readings you can rewind | Free, open source and offline |
 
-   ![connected-screen](/examples/connected-screen.png)
-   <p align="center"><em>Connection Screen - Connected</em></p>
+## Why Switch
 
-   ![obd-overview](/examples/obd-overview-screen.png)
-   <p align="center"><em>OBD Overview Screen</em></p>
+### Build your own dashboard
+1.x gave everyone the same wall of cards. In Alterra you make **Spaces**: one for the battery, one for a misfire, one for your daily drive. Place dials, graphs, codes, tire pressures and notes where you want them, then share the Space as a file. Your VIN and readings are never in it.
 
-   ![trouble-codes](/examples/trouble-codes-screen.png)
-   <p align="center"><em>Trouble Codes - The Freeze Frame Saved With a Code, and an Explanation for This Car</em></p>
+![The Spaces page](examples/alterra/spaces.png)
 
-   ![explain-popup](/examples/explain-popup-screen.png)
-   <p align="center"><em>Trouble Codes - Choosing an AI to Explain a Code</em></p>
+### Read what generic scanners can't
+Standard OBD-II leaves out most of what your car knows. Alterra has over 19,000 **manufacturer-specific PIDs** across 59 makes, such as transmission temperature, gear, oil pressure and the pressure in each tire. Press one button and it finds out which ones your car answers.
 
-   ![graphs](/examples/graphs-screen.png)
-   <p align="center"><em>Live Graphs - Four Readings at Once</em></p>
+![Maker readings a car answered](examples/alterra/maker-readings.png)
 
-   ![agent](/examples/agent-screen.png)
-   <p align="center"><em>Agent Access (MCP) - An AI Agent Reading Live Data</em></p>
+### See a fault before the light comes on
+Your car tests its own parts and keeps the results. Alterra reads them with **Mode 06**: misfires counted per cylinder, and every result beside the limit its maker set.
 
-   ![readiness-tests](/examples/readiness-tests-screen.png)
-   <p align="center"><em>I/M Readiness Test Status</em></p>
+![Misfires per cylinder, and test results beside their limits](examples/alterra/test-results.png)
 
-   ![supported-pids](/examples/supported-pids-screen.png)
-   <p align="center"><em>PID List - Every Known PID and Whether This Vehicle Supports It</em></p>
+### Rewind
+Did something just happen? Drag back through the **last ten minutes**. Nothing had to be recording. To keep a drive, press **Record** and play it back later, in the same Spaces, as if you were still in the car.
 
-   ![vin-decoding](/examples/vin-decoding-screen.png)
-   <p align="center"><em>OBDium VIN Decoder</em></p>
+![Four live graphs, with the last ten minutes along the bottom](examples/alterra/graphs.png)
 
-   ![settings](/examples/settings-screen.png)
-   <p align="center"><em>Preferences Screen</em></p>
-  
-</details>
+### Know what a code means, offline
+Open a code for its **likely causes, symptoms and how the car decides**, beside what the sensors read when it was set. It works in a garage with no signal, and you can look up any code without a car.
 
-## Table of Contents
+![A trouble code with its freeze frame and likely causes](examples/alterra/trouble-codes.png)
 
-- [About](#about)
-- [Features](#features)
-- [Download](#download)
-- [Quick Start](#quick-start) 
-- [Build from Source](#build-from-source)
-- [Implementation & Logic](#implementation-and-logic)
-- [Contributing](#contributing)
-- [License](#license)
+### Lose the cable
+Connect over **Bluetooth** or **Wi-Fi** as well as USB.
 
-## About
+### And more
+- **Alerts** when a reading passes a limit you set.
+- **My cars** remembers each car, its name, its alerts and the Space it opens.
+- **<kbd>Ctrl K</kbd>** finds any page, reading, code or action.
+- **AI agents** can read your car and build Spaces for you. They can't change anything unless you allow it.
 
-**OBDium** is a fast, modern and extensible Rust-based diagnostic tool for interfacing with OBD-II systems via ELM327 serial adapters fully offline. It provides live access to vehicle sensor data, in-depth diagnostics, and accurate VIN decoding without relying on external crates for critical parsing logic.
+## Alterra and Legacy OBDium
 
-OBDium also ships with a built-in **MCP (Model Context Protocol) server**, so AI agents like Claude Code, Claude Desktop, Cursor, and others can read your vehicle's trouble codes and live data directly through the app while you watch every request they make.
+| | OBDium 1.x (legacy) | OBDium Alterra |
+| --- | --- | --- |
+| **Status** | Stable | Experimental |
+| **Adapters** | Serial port | Serial port, Bluetooth LE, Wi-Fi |
+| **Your own pages** | No | Spaces, with templates and sharing |
+| **Earlier readings** | Only a file of raw adapter replies to replay | Last ten minutes, markers and recordings |
+| **Alerts** | No | A limit on any reading |
+| **Readings** | Standard, and PIDs you add | The same, and maker readings |
+| **The car's own tests** | Ready or not ready | Also the results, limits and misfires per cylinder |
+| **Code explanations** | Basics built in, the rest with AI | Likely causes and symptoms built in, or with AI |
+| **Cars** | Starts over each time | Remembers each car, its name, alerts and Space |
+| **Agents** | Read the car | Also read Spaces, and edit them if you allow it |
 
-The goal with OBDium is to fill a gap in the ecosystem, providing the best free, open-source, and easy-to-use vehicle diagnostics tool.
+## Download
 
-## Features
+**[Get OBDium Alterra from the releases page](https://github.com/provrb/obdium/releases)**, then pick the file for your computer:
+
+| System | File |
+| --- | --- |
+| Windows 10 and 11 | `x64-setup.exe` |
+| macOS, Apple silicon | `aarch64.dmg` |
+| macOS, Intel | `x64.dmg` |
+| Debian and Ubuntu | `amd64.deb` |
+| Fedora | `x86_64.rpm` |
+| Other Linux | `amd64.AppImage` |
+
+- **It replaces OBDium 1.x.** To go back, uninstall Alterra and install 1.x from the same page.
+- **Windows or macOS may warn you** that the developer is unknown, because the installers aren't signed with a paid certificate. On Windows, click **More info**, then **Run anyway**. On macOS, try to open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
+- **No car nearby?** Click **Start demo** on the **Connection** page.
+
+> [!WARNING]
+> **Alterra is an experimental test. Expect bugs.**
+> It has been tested on two cars, a 2018 Buick Encore and a 2013 Volkswagen Golf, with a Bluetooth ELM327 v1.5 adapter. Wi-Fi adapters and cars built before 2008 have only been tried with a simulated adapter. Some manufacturer PIDs were worked out on a different car from yours, and the app says so when there is a reason to doubt one.
+
+**Your car is the test.** Tell us what worked and what didn't by [opening an issue](https://github.com/provrb/obdium/issues), with your car, your adapter, and the build from **Preferences → About**.
+
+## All Features
 
 | Feature | Description |
 | --- | --- |
-| **Trouble Codes** | Read stored, pending and permanent codes from every module (Powertrain, Chassis, Body and Network), with a description, what each status means, and which codes are manufacturer-specific. Copy a code in one click, and clear codes when you're done. |
-| **Freeze Frame** | See what the car's sensors read at the moment it set a code (engine speed, load, temperatures, fuel trims and more), shown under that code. |
-| **Shareable Reports** | Export codes as a readable text report to hand to a mechanic or post on a forum, or as JSON for other tools. |
-| **Code Explanations** | Optional. What a code means on your car, whether it's safe to drive, the likely causes and what to check first, written as you watch by the AI you choose. One switch hides every AI feature. |
-| **Live Data** | Read and decode standard OBD-II PIDs (engine, fuel, air, exhaust, diagnostics and more) on the OBD Overview. |
-| **Live Graphs** | Graph up to four readings at once, drag a reading onto a graph to swap it, and see the latest, lowest and highest value of each. |
-| **I/M Readiness** | Check whether the emissions monitors have finished their tests, for spark and compression ignition engines. |
-| **PID List and Custom PIDs** | Browse every known PID and whether your vehicle supports it, and add your own PIDs to track. |
-| **VIN Decoding** | Decode a VIN offline with a custom parser and SQLite lookups built from the NHTSA's vPIC database. |
-| **Built-in MCP Server** | Let AI agents work with your vehicle. Connect Claude Code, Claude Desktop, Cursor, VS Code, Codex CLI or Gemini CLI with one switch, watch every request live, and keep clearing codes and raw commands locked until you allow them. |
-| **Demo Mode** | Replay recorded vehicle responses, including trouble codes and a freeze frame, to try every screen without a car. |
-| **Fully Offline** | Everything the app needs ships with it, so it works with no internet connection. Only the optional code explanations go online. |
-| **Cross-platform** | A modern interface built with Tauri, available on macOS, Windows 10 and 11, and Linux. |
-
-## Download
-[You can download the latest release here.](https://github.com/provrb/obdium/releases)
-
-## Quick Start
-For a full user manual, view the docs [here.](https://provrb.github.io/obdium/)
-
-### Connecting to a vehicle
-
-1. Run the application
-2. Connect your ELM327 adapter to your vehicles OBD-II port and device
-3. Turn on your ignition or start your vehicle
-4. Navigate to the **Connection** panel:
-   - Select your serial port. Ports that answered as an adapter are marked `ELM327` and listed first. You can click the refresh button to reload and rediscover serial ports
-   - If your adapter's port is marked `NO REPLY`, you can still select it and choose its `Baud Rate` yourself. If the port is not listed at all, choose `Other Port` at the bottom of the list and type its name
-   - Optionally change or leave the `OBD-II Protocol` and `Baud Rate` settings as is
-5. Click **Connect** and wait for the notification telling you the connection was established
-
-### Understanding each feature
-
-- OBD data will be recorded in the **OBD Dashboard**
-- Scan for, read, clear and export trouble codes in the **Trouble Codes** panel.
-  - Click a code to open it. Stored codes show the freeze frame the car saved with them.
-  - **Export** saves a text report (or JSON, picked in the save dialog).
-- View graphs for live data in the **Graphs** panel.
-  - Click a reading in the list to graph it, and click it again to close its graph. Up to four graphs can be open at once.
-  - Drag a reading onto a graph to replace what it shows.
-- Let an AI agent use your vehicle connection in the **Agent** panel.
-- Decode a VIN to receive model-specific information in the **VIN Decoding** panel.
-- To stop tracking a metric, click on the card it's being displayed in, in the **OBD Dashboard**
-  - Resume tracking by clicking on it again at the very bottom of the dashboard.
-- Modify preferences like units, privacy, or startup settings in the **Settings** panel.
-- View an index of all PIDs in the **PID List** panel.
-- Add a custom PID to track in the **PID List** panel.
-
-### Using OBDium with an AI agent
-OBDium runs an MCP server inside the app, so an AI agent can use the same vehicle connection you have open.
-
-1. Connect to a vehicle (or use **Demo mode**)
-2. Navigate to the **Agent** panel
-3. Flip the switch beside your agent. OBDium starts the server and sets the agent up for you
-   - Supported out of the box: Claude Code, Claude Desktop, Cursor, VS Code, Codex CLI, and Gemini CLI
-   - For any other agent, click **Copy URL** and add it as an MCP server over HTTP
-4. Restart your agent so it picks up OBDium
-5. Ask your agent about your vehicle. Every request it makes shows up under **Activity**
-
-Agents can read the connection status, vehicle info, trouble codes, readiness tests, supported PIDs, and live sensor values. Clearing trouble codes and sending raw commands stay disabled until you turn on **Let agents change the vehicle**.
-
-The server only accepts connections from your own computer.
-
-### Reading trouble codes
-1. Connect to a vehicle (or use **Demo mode**) and open the **Trouble Codes** panel
-2. Click **Scan**. OBDium reads stored, pending and permanent codes from every module that answers
-3. Click a code to open it:
-   - What its status means, which system it belongs to, and whether it's a manufacturer-specific code (their meaning depends on the make)
-   - For a stored code, **When this code was set**: the freeze frame the car saved at that moment, such as engine speed, vehicle speed, coolant temperature, fuel trims and battery voltage. Useful for repeating the conditions on a test drive
-4. Click the copy icon beside a code to copy it, the filters on the right to show only one status, and **Export** to save a report
-5. Hold **Clear** to clear the codes. Permanent codes stay until the car re-tests and passes
-
-### Explaining trouble codes
-Explanations are optional. Turn on **Settings → Hide AI features** to remove them, their settings and the Agent panel entirely.
-
-Press **Explain** on an open code for what it means on *your* car, whether it's safe to drive, the most likely causes and what to check first. The explanation appears as it's written. Pick the AI under **Settings → Code Explanations**, or in the popup that opens the first time:
-
-- **An API with your own key:** Claude, OpenAI or Gemini. The key is stored in your system keychain, and each explanation costs a few cents on that account.
-- **An agent app you already have:** Claude Code or Codex. OBDium runs it in the background with your existing sign-in, in an empty temporary folder: Claude Code with all of its tools switched off, Codex in its read-only sandbox. If Claude Code isn't signed in, **Sign in and explain** opens its sign-in page in your browser and explains the code once you're done.
-
-OBDium sends the codes and your car's year, make, model, engine and transmission, never the VIN. Explanations are saved per vehicle, so opening a code again doesn't ask again, and they're included in exported reports.
-
-Agents connected over MCP can explain codes too: the `explain_code` prompt (`/mcp__obdium__explain_code P0300` in Claude Code) gives the agent the same context, and its answer appears on the Trouble Codes panel through the `show_code_explanation` tool.
-
-### Demo mode
-Demo mode is a unique feature that replays requests and simulates receiving a vehicle's live OBD-II data completely locally by reading an OBDium `requests.json` file. 
-
-You can record your own requests when connected to an actual vehicle by navigating to the **Settings** panel and toggling the **Record OBD Responses** option. By default, the file containing your recorded responses will be in a subfolder called `data` in the directory the app is ran in. You can change this by clicking the **Choose a File** button below.
-
-To replay already recorded requests simply:
-1. Download an existing recorded requests file. You can use another OBDium users requests file or use the one [here](https://github.com/provrb/obdium/blob/main/backend/data/requests.json)
-   - You can also share your vehicles recorded requests for people from the community to use!
-2. Drag and drop the file into your data directory
-   - This allows you to use your own recorded requests from your vehicle at a later time without having to be hooked up
-3. Navigate to the **Connection** panel
-4. Select "DEMO MODE" under the serial port dropdown
-5. Click 'Connect'
-
-Data will start popping up and simulate a real vehicle. The included file also has trouble codes and a freeze frame, so you can try the **Trouble Codes** panel without a car. Clearing codes has no effect in demo mode, since the recordings don't change.
-
-## Build from Source
-Instructions on how to download the source code and build the application manually. 
+| **Spaces** | Pages you build from eleven kinds of widget: value, graph, gauge, bar, readings list, status, trouble codes, readiness, vehicle, tire pressure and notes. Deleted Spaces can be restored for 30 days. |
+| **Live Data** | Every reading your car reports. Readings you have open are asked for more often. |
+| **Live Graphs** | Up to four readings at once, over 1, 5 or 10 minutes. |
+| **Looking Back** | Drag through the last ten minutes on Live data, Graphs and Spaces. |
+| **Markers** | Mark a moment and say what happened. |
+| **Recordings** | Save a drive and play it back at up to 8× speed. |
+| **Alerts** | A notice when a reading passes a limit you set, with how long it lasted and how far it went. |
+| **Trouble Codes** | Stored, pending and permanent codes from every module that answers, with what they mean and how to look into them. |
+| **Freeze Frame** | What the sensors read at the moment the car set a code. |
+| **Reports** | Export codes as a text report for a mechanic, or as JSON. |
+| **AI Explanations** | Optional. What a code means on your car, from the AI you choose. One switch hides every AI feature. |
+| **Readiness** | Which emissions self-tests have finished. |
+| **Test Results (Mode 06)** | What each self-test measured, what is allowed, and misfires per cylinder. |
+| **Maker Readings** | Manufacturer-specific PIDs: readings only your car's maker defines, with how sure OBDium is about each one. |
+| **My Cars** | Give each car a name, and choose the Space it opens when it connects. |
+| **VIN Decoding** | Decode a VIN offline, using the NHTSA's vPIC database. |
+| **PIDs** | See what your car supports, and add your own. |
+| **Terminal** | Send raw commands to the adapter. |
+| **Agent Access (MCP)** | One switch each for Claude Code, Claude Desktop, Cursor, VS Code, Codex CLI and Gemini CLI. |
+| **Search** | <kbd>Ctrl K</kbd> finds any page, Space, reading, trouble code or action. |
+| **Units** | Metric or imperial, chosen separately for speed, distance, temperature, torque, pressure and fuel flow. |
+| **Demo Mode** | Look around with recorded data, without a car or an adapter. |
+| **Offline** | Everything the app needs comes with it. Only AI features go online, and only if you use them. |
 
 <details>
-   <summary><b>Command-Line Installation</b></summary>
+   <summary><b>More screenshots</b></summary>
 
+   ![Editing a Space](examples/alterra/space-editing.png)
+   <p align="center"><em>Editing a Space</em></p>
 
-   1. **Install Rust**  
-      Download and install from [rust-lang.org](https://www.rust-lang.org/tools/install).
+   ![Live data](examples/alterra/live-data.png)
+   <p align="center"><em>Live data</em></p>
 
-   2. **Install Node.js**  
-      Version 20.19 or newer, from [nodejs.org](https://nodejs.org). The interface is built with Vite, React and TypeScript.
+   ![Alerts](examples/alterra/alerts.png)
+   <p align="center"><em>Alerts</em></p>
 
-   3. **Install Tauri**
+   ![Agent access](examples/alterra/agent-access.png)
+   <p align="center"><em>Agent access (MCP)</em></p>
 
-      ```sh
-      cargo install tauri-cli --version "^2.0.0"
-      ```
+</details>
 
-   4. **Clone the repository**
+<p><em>Screenshots show example data, not a real car.</em></p>
 
-      ```sh
-      git clone https://github.com/provrb/obdium.git
-      cd obdium/backend
-      ```
+## Quick Start
 
-   Tauri installs the interface's packages and builds it for you, so there is no separate `npm` step.
+<details>
+   <summary><b>Connecting, codes, Spaces, maker readings and agents</b></summary>
 
-   With this you can:
+   ### Connect to your car
 
-   1. **Build the project**
+   1. Plug the adapter into your car's OBD-II port, and turn the ignition on.
+   2. Link it to your computer:
+      - **USB:** plug in the cable.
+      - **Bluetooth LE:** nothing to do. It shows up in the list.
+      - **Other Bluetooth:** pair it in your computer's settings. It then appears as a serial port.
+      - **Wi-Fi:** join the adapter's own network.
+   3. Open **Connection**. An adapter that answers is picked for you. If it isn't, choose it from the list, or pick **Other port or IP address** and type it.
+   4. Click **Connect**. Leave the protocol on **Automatic** unless that fails.
 
-      ```sh
-      cargo tauri build
-      ```
+   ### Read trouble codes
 
-   2. **Find the application**:
+   1. Open **Trouble codes** and click **Scan**.
+   2. Click a code to see what it means, what the sensors read when it was set, and the likely causes.
+   3. Click **Export** to save a report.
 
-      - The application binary will be located in: `backend/target/release`
-      - Windows' MSI and NSIS installers will be located in: `backend/target/release/bundle`
-      - Linux bundles will be located in:
-         - `backend/target/release/bundle/deb`
-         - `backend/target/release/bundle/rpm`
-         - `backend/target/release/bundle/appimage`
+   **Clear codes** erases them, along with the freeze frame and readiness tests. It fixes nothing, so export first. OBDium never clears codes by itself.
 
-   OR
+   ### Make a Space
 
-   1. **Run the project in developer mode**
+   1. Open **Spaces** and click **New Space**, or pick a template.
+   2. Click **Add widget**, then choose what to show.
+   3. Drag widgets to move them, and drag a corner to resize them. Click **Done** to save.
 
-      ```sh
-      cargo tauri dev --no-watch
-      ```
+   ### Find your car's maker readings
 
-      This also starts the interface's dev server, so changes under `frontend/src` show up straight away. Run `npm install` in `frontend` once first.
+   Park with the ignition on, open **Maker readings** and click **Check my car**. It only reads. The result is remembered for that car.
+
+   ### Use an AI agent
+
+   1. Open **Agent access** and turn on the switch beside your agent. For any other agent, click **Start server**, then **Copy URL**, and add it as an MCP server over HTTP.
+   2. Restart the agent, then ask it about your car. Every request shows up under **Activity**.
+
+   The server only accepts connections from your own computer. What an agent reads, which can include your VIN, goes to the AI service it uses.
+
+   ### Explain a code with AI
+
+   Open a code and click **Explain with AI**. Use your own key for Claude, OpenAI or Gemini, or the Claude Code or Codex app you already have. OBDium sends the codes and your car's year, make, model, engine and transmission, never the VIN.
+
+   To remove every AI feature, turn on **Hide AI features** in **Preferences**.
+
+</details>
+
+## Build from Source
+
+<details>
+   <summary><b>Command-line installation</b></summary>
+
+   You need [Rust](https://www.rust-lang.org/tools/install), [Node.js](https://nodejs.org) 20.19 or newer, and Tauri's [system dependencies](https://v2.tauri.app/start/prerequisites/). On Debian and Ubuntu, also install:
+
+   ```sh
+   sudo apt-get install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libudev-dev libdbus-1-dev liblzma-dev pkg-config
+   ```
+
+   Then:
+
+   ```sh
+   cargo install tauri-cli --version "^2.0.0"
+   git clone --branch generation/alterra https://github.com/provrb/obdium.git
+   cd obdium/backend
+   cargo tauri build
+   ```
+
+   The app is put in `backend/target/release`, and the installers in `backend/target/release/bundle`.
+
+   To run it in developer mode, run `npm install` in `frontend` once, then `cargo tauri dev --no-watch` in `backend`.
 
 </details>
 
@@ -249,20 +232,29 @@ This project required extensive research into concepts like ELM327, the OBD-II p
 <details>
    <summary><b>Implementation Logic</b></summary>
 
-   1. **All real-time vehicle communication** is done through the [OBD](backend/src/obd.rs) struct. To initiate communication, OBDium establishes a serial port connection to the ELM327 adapter. Vehicle data is requested using PIDs (Parameter IDs) and service numbers. An example request to get the Engine Coolant Temperature would look as such: `0105`. A full list of standard OBD-II PIDs can be found [here](https://en.wikipedia.org/wiki/OBD-II_PIDs).
+   1. **All real-time vehicle communication** is done through the [OBD](backend/src/obd.rs) struct. To initiate communication, OBDium connects to the ELM327 adapter over a serial port, Bluetooth LE or Wi-Fi (see ['src/link'](backend/src/link)). Vehicle data is requested using PIDs (Parameter IDs) and service numbers. An example request to get the Engine Coolant Temperature would look as such: `0105`. A full list of standard OBD-II PIDs can be found [here](https://en.wikipedia.org/wiki/OBD-II_PIDs).
 
    2. **Responses** from the vehicle are returned as hexadecimal-encoded strings. In general, responses contain particular bytes: 'A' refers to the byte at index 0, which spans to 'E' at byte index 4. Finally, a specific equation is used alongside these special bytes (A, B, C, D, E) to calculate the expected result. See the implementation of the response logic at ['src/response.rs'](backend/src/response.rs). For Engine Coolant Temperature it would be `A - 40`.
 
    3. For the **VIN parsing implementation**, I spent several hours reverse engineering the [National Highway Traffic Safety Administration’s Product Information Catalog Vehicle Listing (vPIC) MSSQL implementation](https://vpic.nhtsa.dot.gov/api/) to work with SQLite and Rust. Now, from just a simple VIN, the exact, make, model and year of that vehicle can be decoded, providing specific details like airbag locations, the number of engine cylinders, or if the vehicle comes equipped with traction control.
 
-   4. The **MCP server** lives in ['src/mcp'](backend/src/mcp) and is served over HTTP on your own computer only. Its tools use the same [OBD](backend/src/obd.rs) connection as the dashboard, pausing the dashboard's background polling while an agent's request runs. Each tool call is forwarded to the **Agent** panel so you can see what the agent asked for and what it received.
+   4. The **MCP server** lives in ['src/mcp'](backend/src/mcp) and is served over HTTP on your own computer only. Its tools use the same [OBD](backend/src/obd.rs) connection as the rest of the app, pausing live data while an agent's request runs. Each tool call is forwarded to the **Agent access** page so you can see what the agent asked for and what it received.
+
+   5. **Live readings** are scheduled in ['src/polling.rs'](backend/src/polling.rs). An adapter answers one request at a time, so readings that change quickly, and the ones you have open, are asked for more often. A reading used in several places is asked for once.
+
+   6. **Spaces** are saved as `.obdspace` files, a JSON format checked in ['src/space'](backend/src/space). An imported file is treated as untrusted: it can only lay out widgets OBDium already has, and can't run anything.
+
+   7. **Maker readings** live in ['src/maker.rs'](backend/src/maker.rs), and their definitions in a SQLite database built by [this script](backend/data/import_maker_readings.py).
 
    For any questions about the implementation or logic behind OBDium, feel free to create a Discussion or open an Issue!
 </details>
 
-
 ## Contributing
-Please view the [CONTRIBUTING](CONTRIBUTING.md) file for more information.
+Testing Alterra on your car is the most useful thing you can do right now. [Open an issue](https://github.com/provrb/obdium/issues) and say what worked and what didn't.
+
+To work on the code, read [CONTRIBUTING](CONTRIBUTING.md).
 
 ## License
 This project is licensed under GPL-3.0. See [`LICENSE`](LICENSE) for details.
+
+Maker reading definitions come from [OBDb](https://github.com/OBDb), under CC BY-SA 4.0.

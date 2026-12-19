@@ -5,9 +5,10 @@ import { useEffect } from "react";
 import { NotConnected } from "../components/NotConnected";
 import { scrollFade } from "../lib/scrollFade";
 import { useStore } from "../lib/store";
-import { OUTCOME_TEXT, limitsText, misfires, resultText, sortTests, testTitle, type MonitorTest } from "../lib/testResults";
+import { OUTCOME_TEXT, inChosenUnits, limitsText, misfires, resultText, sortTests, testTitle, type MonitorTest } from "../lib/testResults";
 import { connection } from "../state/connection";
 import { monitorTests, refreshMonitorTests, saveMonitorTests } from "../state/monitorTests";
+import { settings } from "../state/settings";
 import { reportMatches, ui, useSearchQuery } from "../state/ui";
 import { Screen } from "./Screen";
 
@@ -38,7 +39,8 @@ export function MonitorTests() {
     if (open && connected && !quiet && !tests && !loading) refreshMonitorTests();
   }, [open, connected, quiet, tests, loading]);
 
-  const all = tests ?? [];
+  const units = useStore(settings, (s) => s.values.unitPreferences);
+  const all = (tests ?? []).map((t) => inChosenUnits(t, units));
   const several = new Set(all.map((t) => t.ecu)).size > 1;
   const cylinders = misfires(all);
   const rows = sortTests(all.filter((t) => t.cylinder === null));
@@ -58,7 +60,7 @@ export function MonitorTests() {
         <button className="btn primary" disabled={!connected || quiet || loading} onClick={refreshMonitorTests}>
           Refresh
         </button>
-        <button className="btn" disabled={all.length === 0} onClick={() => saveMonitorTests(all)}>
+        <button className="btn" disabled={all.length === 0} onClick={() => saveMonitorTests(tests ?? [])}>
           Export
         </button>
       </div>

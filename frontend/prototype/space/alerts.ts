@@ -11,7 +11,7 @@ import { settings } from "../../src/state/settings";
 import { listen } from "../../src/tauri";
 import { duration, mark, momentText } from "./markers";
 import { formatValue, sourceForLegacy, sourceInfo, type SourceInfo } from "./sources";
-import { tidy, toShown, toStandard, written } from "./units";
+import { preferredUnit, tidy, toShown, toStandard, written } from "./units";
 import { samplesOf, unitOf } from "./telemetry";
 
 export interface Alert {
@@ -57,30 +57,10 @@ let car: string | null = null;
 
 // ------------------------------------------------------------------ units
 
-const PREFERRED: Record<string, string> = {
-  KilometersPerHour: "km/h",
-  MilesPerHour: "mph",
-  Meters: "m",
-  Kilometers: "km",
-  Miles: "mi",
-  Feet: "ft",
-  Celsius: "°C",
-  Fahrenheit: "°F",
-  NewtonMeters: "Nm",
-  FootPounds: "ft-lb",
-  Pascal: "Pa",
-  KiloPascal: "kPa",
-  PSI: "psi",
-  LitresPerHour: "L/h",
-  GallonsPerHour: "gal/h",
-};
-
 /** The unit a reading is shown in: as it last came, or as Preferences says. */
 export function shownUnit(source: Pick<SourceInfo, "id" | "unit">): string {
   if (samplesOf(source.id).length) return unitOf(source.id);
-  const { speed, distance, temperature, torque, pressure, flowRate } = settings.get().values.unitPreferences;
-  const by: Record<string, string> = { "km/h": speed, km: distance, "°C": temperature, Nm: torque, kPa: pressure, "L/h": flowRate };
-  return PREFERRED[by[source.unit]] ?? source.unit;
+  return preferredUnit(source.unit, settings.get().values.unitPreferences);
 }
 
 export const alertSource = (alert: Alert) => sourceInfo(alert.source);

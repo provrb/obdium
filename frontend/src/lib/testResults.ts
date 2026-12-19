@@ -1,6 +1,9 @@
 // How the results of the car's own tests (service 06) are worded and sorted.
 // The numbers come from backend/src/mid.rs.
 
+import { preferredUnit, toShown } from "../../prototype/space/units";
+import type { UnitPreferences } from "../state/settings";
+
 export type Outcome = "passed" | "failed" | "not-run";
 
 export interface MonitorTest {
@@ -26,6 +29,27 @@ export const OUTCOME_TEXT: Record<Outcome, string> = {
   failed: "Failed",
   "not-run": "Not run yet",
 };
+
+/** A result and its limits in the units chosen in Preferences. Whether it
+ *  passed was decided on the numbers the car sent, so that stays. */
+export function inChosenUnits(t: MonitorTest, chosen: UnitPreferences): MonitorTest {
+  // Vapour tests are sent in Pa. That stays, unless pressures are in psi.
+  const small = t.unit === "Pa" && preferredUnit("kPa", chosen) === "psi";
+  const standard = small ? "kPa" : t.unit;
+  const unit = preferredUnit(standard, chosen);
+  if (unit === t.unit) return t;
+  const convert = (value: number) => toShown(small ? value / 1000 : value, standard, unit);
+  // A smaller number needs more decimals to tell it from its limit.
+  const factor = convert(1) - convert(0);
+  return {
+    ...t,
+    unit,
+    value: convert(t.value),
+    min: t.min === null ? null : convert(t.min),
+    max: t.max === null ? null : convert(t.max),
+    decimals: Math.min(6, Math.max(0, t.decimals - Math.floor(Math.log10(factor)))),
+  };
+}
 
 const hex = (id: number) => id.toString(16).toUpperCase().padStart(2, "0");
 
