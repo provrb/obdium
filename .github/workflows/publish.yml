@@ -1,6 +1,7 @@
 # Builds OBDium for Windows, macOS and Linux and puts the installers on a
-# draft GitHub release. Runs on every push to the `release` branch. Nothing is
-# public until someone publishes the draft.
+# draft GitHub release. Runs on every push to the `release` and
+# `generation/alterra` branches. Nothing is public until someone publishes the
+# draft, and a published release is never changed: raise the version first.
 #
 # The version comes from backend/tauri.conf.json. The interface is built by
 # Tauri itself (beforeBuildCommand, same file).
@@ -11,6 +12,12 @@ on:
   push:
     branches:
       - release
+      - generation/alterra
+    # Words and pictures don't change the app.
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "examples/**"
 
 concurrency:
   group: publish-${{ github.ref }}
@@ -21,8 +28,23 @@ jobs:
   check:
     uses: ./.github/workflows/ci.yml
 
+  # Uploading to a release that is already out would swap its installers.
+  unpublished:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that this version is not out yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(jq -r .version backend/tauri.conf.json)"
+          if [ "$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null)" = "false" ]; then
+            echo "::error::$tag is already published. Raise the version in backend/tauri.conf.json and backend/Cargo.toml."
+            exit 1
+          fi
+
   build:
-    needs: check
+    needs: [check, unpublished]
     permissions:
       contents: write
     strategy:
@@ -71,5 +93,6 @@ jobs:
           releaseName: OBDium Alterra __VERSION__
           releaseBody: Release notes are added before this draft is published.
           releaseDraft: true
-          prerelease: false
+          # Keeps 1.x as the latest release while Alterra is experimental.
+          prerelease: true
           args: ${{ matrix.args }}
