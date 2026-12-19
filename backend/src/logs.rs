@@ -2,7 +2,7 @@
 //! closes ("Delete logs on exit" in Preferences).
 //!
 //! Only files OBDium made are ever deleted: the default recording, the
-//! trouble code log, and a recording you gave a path to if OBDium created
+//! trouble code log, the last maker readings check, and a recording you gave a path to if OBDium created
 //! that file. A file that already had something in it is left alone, and so
 //! is the recording Demo mode plays.
 
@@ -50,6 +50,21 @@ pub fn default_recording() -> PathBuf {
     }
 }
 
+/// The last maker readings check: what was asked and whether it was answered,
+/// for finding out why one came back empty. No replies, and no VIN.
+fn maker_check_log() -> Option<PathBuf> {
+    APP_DATA_DIR.get().map(|dir| dir.join("maker-check.json"))
+}
+
+pub fn save_maker_check(check: &serde_json::Value) {
+    let Some(path) = maker_check_log() else { return };
+    while_open(|| {
+        if let Err(error) = fs::write(&path, format!("{check:#}")) {
+            println!("Couldn't save {}: {error}", path.display());
+        }
+    });
+}
+
 pub fn set_delete_on_exit(on: bool) {
     DELETE_ON_EXIT.store(on, Ordering::SeqCst);
 }
@@ -82,6 +97,7 @@ pub fn on_exit() {
     let mut files = std::mem::take(&mut recordings.created);
     files.push(default_recording());
     files.push(PathBuf::from(TROUBLE_CODE_LOG));
+    files.extend(maker_check_log());
     delete(&files, Path::new(DEMO_RECORDING));
 }
 

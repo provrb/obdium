@@ -123,7 +123,7 @@ export function RecordingsPage() {
               Record
             </button>
           )}
-          <span className="sp-link">{!connected ? "Connect to your car to record." : active ? "Open the Spaces and graphs you want in it." : ""}</span>
+          <span className="sp-link">{!connected ? "Connect to your car to record." : active ? "It keeps every reading. Those on Spaces and graphs you open are read most often." : ""}</span>
         </div>
         <div className="sp-body fades" ref={scrollFade}>
           {problem ? (

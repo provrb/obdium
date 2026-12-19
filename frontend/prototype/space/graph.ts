@@ -20,11 +20,10 @@ export const WINDOW_OPTIONS = (current: number) =>
   }));
 
 /** A history as one value a second for the seconds up to `end` (in seconds),
- *  from its first value on. A gap stays a gap. */
-export function perSecond(samples: readonly { t: number; v: number | null }[], end: number, window: number, interval = 1000) {
+ *  from its first value on. Longer than `longest` without one is a gap. */
+export function perSecond(samples: readonly { t: number; v: number | null }[], end: number, window: number, longest = 3000) {
   const points: { t: number; v: number | null }[] = [];
   if (!samples.length) return points;
-  const longest = Math.max(3000, interval * 2.5);
   let i = -1;
   for (let second = Math.max(end - window, Math.floor(samples[0].t / 1000)); second <= end; second++) {
     // Up to the end of that second, or the first one would be empty.

@@ -11,7 +11,7 @@ import { resetReadings, showReading } from "../../src/state/readings";
 import { goToScreen } from "../../src/state/ui";
 import { invoke, listen } from "../../src/tauri";
 import { markers, type Marker } from "./markers";
-import { closeRecorded, isRecorded, lookAt, openRecorded, seriesKey, view, type RecordedSeries, type Sample } from "./telemetry";
+import { closeRecorded, isRecorded, lookAt, openRecorded, seriesKey, tooOld, view, type RecordedSeries, type Sample } from "./telemetry";
 import { written } from "./units";
 
 export interface Recording {
@@ -115,7 +115,7 @@ export async function startRecording() {
 
 function saved(recording: Recording | null, text = "Recording saved.", why?: string) {
   recorder.set({ active: null });
-  onScreen.set({ recording: [] });
+  onScreen.set({ recording: null });
   void loadRecordings();
   if (!recording) {
     notify({ key: "recording", kind: "problem", text: "Recording stopped.", why: "What was recorded so far may still be in your recordings." });
@@ -149,13 +149,13 @@ listen<{ recording: Recording | null; why: "disconnected" | "full" | "failed" }>
   else saved(recording, "Recording stopped.", "Couldn't write to the disk. Check that it isn't full.");
 });
 
-// A recording keeps the readings of every Space and graph opened since it
-// started, not only of the one on screen now.
+// A recording keeps every reading. Those of the Spaces and graphs opened since
+// it started are read as often as on screen, the others as there is time.
 function keepReading() {
   if (!recorder.get().active) return;
   const { space, graphs, recording } = onScreen.get();
-  const all = [...new Set([...recording, ...space, ...graphs])];
-  if (all.length !== recording.length) onScreen.set({ recording: all });
+  const all = [...new Set([...(recording ?? []), ...space, ...graphs])];
+  if (all.length !== recording?.length) onScreen.set({ recording: all });
 }
 onScreen.subscribe(keepReading);
 
@@ -187,6 +187,8 @@ interface Track {
   samples: Sample[];
   /** The last sample given to Live data. */
   shown: number;
+  /** It was too old by then, so Live data has no value. */
+  gone: boolean;
 }
 
 let tracks: Track[] = [];
@@ -202,12 +204,13 @@ export function readTracks(series: Loaded["series"]): { tracks: Track[]; recorde
       return mixed ? { t, v: one.v[i], u: units[at]?.[1] } : { t, v: one.v[i] };
     });
     const states = Object.keys(one.words).length ? one.words : undefined;
-    return { key, series: one, samples, shown: -1, recorded: { id: key, name: one.name, samples, unit: units[units.length - 1]?.[1] ?? "", mixed, states } };
+    return { key, series: one, samples, shown: -1, gone: false, recorded: { id: key, name: one.name, samples, unit: units[units.length - 1]?.[1] ?? "", mixed, states } };
   });
   return { tracks: found, recorded: found.map((one) => one.recorded) };
 }
 
-/** Live data and Graphs show the last value before this moment. */
+/** Live data and Graphs show the last value before this moment, unless it is
+ *  from long before. */
 function feed() {
   const { at } = view.get();
   if (!player.get().open || at === null) return;
@@ -223,10 +226,12 @@ function feed() {
     for (const track of tracks) track.shown = -1;
   }
   tracks.forEach((track, n) => {
-    if (next[n] === track.shown) return;
+    const gone = next[n] >= 0 && at - track.samples[next[n]].t > tooOld(track.key);
+    if (next[n] === track.shown && gone === track.gone) return;
     track.shown = next[n];
+    track.gone = gone;
     const { source, name, units, v, words } = track.series;
-    const value = v[track.shown];
+    const value = gone ? null : v[track.shown];
     const unit = units.findLast(([from]) => from <= track.shown)?.[1] ?? "";
     showReading(value === null ? { source, name, value: 0, unit: "NO DATA" } : { source, name, value, unit, text: words[String(value)] });
   });
@@ -333,6 +338,6 @@ connection.subscribe(() => {
   // The backend has ended it, and says so next (recording-ended).
   if (!connected && recorder.get().active) {
     recorder.set({ active: null });
-    onScreen.set({ recording: [] });
+    onScreen.set({ recording: null });
   }
 });

@@ -37,6 +37,8 @@ interface Series {
   version: number;
   /** A recording whose unit changed partway: samples carry their own. */
   mixed?: boolean;
+  /** See intervalOf. */
+  spacing?: { version: number; ms: number };
 }
 
 const series = new Map<string, Series>();
@@ -230,6 +232,36 @@ export function samplesOf(id: string): readonly Sample[] {
   return samples;
 }
 
+/** Longer than this between two samples is a break, not a slow reading. */
+const BREAK_MS = 40_000;
+
+/** How often a reading comes in: as its source says or, when it was read less
+ *  often than that (a slow adapter, or only for a recording), as its history
+ *  shows. One gap in ten may be longer, so a page that was closed for a while
+ *  doesn't count. */
+export function intervalOf(id: string): number {
+  const named = sourceInfo(id)?.interval ?? 1000;
+  const entry = series.get(id);
+  if (!entry) return named;
+  if (entry.spacing?.version !== entry.version) {
+    const gaps: number[] = [];
+    for (let i = 1; i < entry.samples.length; i++) {
+      const gap = entry.samples[i].t - entry.samples[i - 1].t;
+      if (gap <= BREAK_MS) gaps.push(gap);
+    }
+    gaps.sort((a, b) => a - b);
+    const ms = gaps.length > 1 ? gaps[Math.floor((gaps.length - 1) * 0.9)] : 0;
+    entry.spacing = { version: entry.version, ms };
+  }
+  return Math.max(named, entry.spacing.ms);
+}
+
+/** The longest time between two samples that a line is drawn across. */
+export const longestGap = (id: string) => Math.max(3000, intervalOf(id) * 2.5);
+
+/** Looking back, a value older than this says nothing about that moment. */
+export const tooOld = (id: string) => Math.max(15_000, intervalOf(id) * 4);
+
 export function unitOf(id: string): string {
   const entry = series.get(id);
   return (entry?.mixed && samplesOf(id).findLast((s) => s.v !== null)?.u) || entry?.unit || sourceInfo(id)?.unit || "";
@@ -262,9 +294,9 @@ function pastStateOf(id: string, source: SourceInfo): SourceState {
   const last = samples[samples.length - 1];
   if (!last) return { kind: "not-read" };
   const age = now() - last.t;
-  if (age > Math.max(15_000, source.interval * 4)) return { kind: "not-read" };
+  if (age > tooOld(id)) return { kind: "not-read" };
   if (last.v === null) return { kind: "no-data" };
-  return age > Math.max(3000, source.interval * 2.5) ? { kind: "stale", age } : { kind: "live" };
+  return age > longestGap(id) ? { kind: "stale", age } : { kind: "live" };
 }
 
 export function stateOf(id: string): SourceState {
@@ -294,6 +326,13 @@ export function stateOf(id: string): SourceState {
 export function latest(id: string): number | null {
   const samples = samplesOf(id);
   return samples[samples.length - 1]?.v ?? null;
+}
+
+/** The value at the moment being looked back at, or null when nobody asked the
+ *  car for it around then. */
+export function valueThen(id: string): number | null {
+  const last = samplesOf(id).at(-1);
+  return last && now() - last.t <= tooOld(id) ? last.v : null;
 }
 
 /** The first candidate this vehicle can give: bindings are ordered, so a

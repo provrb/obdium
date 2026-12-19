@@ -16,6 +16,7 @@ import {
   pickCar,
   stopCheck,
   toggleLive,
+  type Computers,
   type Confidence,
   type MakerReading,
   type MakerValue,
@@ -44,6 +45,17 @@ const DOUBT: Record<Confidence, string> = {
 
 export const carName = ({ make, model, year }: WhichCar) => [year, make, model].filter(Boolean).join(" ");
 
+/** Why a check found nothing, as far as it can tell. */
+export function whyNone(computers: Computers | null, car: WhichCar) {
+  const text = ["Your car answered none of them."];
+  if (computers?.refused) {
+    const { refused } = computers;
+    text.push(`${refused} of its computers replied, but only to say ${refused === 1 ? "it doesn't" : "they don't"} have these.`);
+  } else if (computers) text.push("None of its computers replied. Make sure the ignition is on and check again.");
+  if (!car.model) text.push("This is the list for any of the make's cars. If yours is listed, choose its model instead.");
+  return text.join(" ");
+}
+
 function valueText(value: MakerValue | null | undefined) {
   if (value === undefined) return "";
   if (value === null) return "No data";
@@ -52,7 +64,7 @@ function valueText(value: MakerValue | null | undefined) {
 }
 
 export function MakerReadings() {
-  const { car, none, answered, live, values, check, problem } = useStore(maker, (s) => s);
+  const { car, none, answered, computers, live, values, check, problem } = useStore(maker, (s) => s);
   const connected = useStore(connection, (s) => s.connected);
   const demo = useStore(connection, (s) => s.demo);
   const quiet = useStore(connection, (s) => s.vehicleQuiet);
@@ -87,7 +99,7 @@ export function MakerReadings() {
   else if (shown.length === 0) {
     if (query) empty = "No matches.";
     else if (filter === "live") empty = "None on Live data yet.";
-    else if (filter === "answered") empty = answered ? "Your car answered none of them." : "Check your car to find out which it answers.";
+    else if (filter === "answered") empty = answered ? whyNone(computers, car) : "Check your car to find out which it answers.";
   }
 
   return (
@@ -127,7 +139,7 @@ export function MakerReadings() {
         <div className="monitor-empty">
           {demo
             ? "The demo recording has no maker readings. Connect to a real car to check it."
-            : "Checking asks for each one once. It only reads, and can take a few minutes. Do it parked, with the ignition on."}
+            : "Checking asks for each one once. It only reads, and can take a few minutes. Other readings wait until it's done. Do it parked, with the ignition on."}
         </div>
       )}
       {!connected && !car && !none && <NotConnected>Connect to your car to see the readings its maker added.</NotConnected>}

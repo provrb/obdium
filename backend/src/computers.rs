@@ -269,6 +269,16 @@ mod tests {
         );
     }
 
+    /// How a check finds out that a computer is there (`survey.rs`).
+    #[test]
+    fn a_standard_request_can_go_to_one_computer() {
+        let mut script = TAKES.to_vec();
+        script.push(("0100", "7E8 06 41 00 BE 3F A8 13 \r\r"));
+        let (mut obd, _) = fake_obd(&script);
+        let knock = request("7E0", "7E8", "", "", "0100");
+        assert_eq!(obd.ask_computer(&knock), Reply::Data(vec![0xBE, 0x3F, 0xA8, 0x13]));
+    }
+
     #[test]
     fn a_second_address_and_a_long_reply() {
         let mut script = TAKES.to_vec();

@@ -8,10 +8,10 @@
 
 use serde::Serialize;
 use sqlite::{ConnectionThreadSafe, OpenFlags, State};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::str::FromStr;
 
-use crate::polling::{Pace, Wanted};
+use crate::polling::{Pace, Place, Wanted};
 use crate::scalar::{Scalar, Unit, UnitPreferences};
 use crate::sources::{Demand, BOOST_CARD, SOURCES};
 
@@ -90,6 +90,10 @@ pub struct CarReadings {
     pub year: Option<i32>,
     #[serde(skip)]
     pub requests: Vec<Request>,
+    /// For each request, how many of the make's models are known to answer it
+    /// in this model year
+    #[serde(skip)]
+    known: Vec<i64>,
     pub readings: Vec<Reading>,
 }
 
@@ -270,15 +274,22 @@ pub fn find(make: &str, model: &str, year: Option<i32>) -> sqlite::Result<Option
         .map(|y| 1i64 << (y - FIRST_YEAR));
     let mut found = CarReadings { make, model, year, ..Default::default() };
     let mut requests: HashMap<i64, usize> = HashMap::new();
+    let mut ids = HashSet::new();
+    // For a model that isn't listed, also what the make's other models are
+    // known to have in that year. The make's own list leaves some of it out.
     let mut rows = db.prepare(
         "SELECT r.id AS rid, r.to_id, r.from_id, r.extended, r.tester, r.code,
                 s.name, s.system, s.first, s.length, s.little, s.signed, s.mul, s.div, s.plus,
                 s.low, s.high, s.null_low, s.null_high, s.unit, s.decimals, s.states,
-                c.status, c.years
+                CASE c.car WHEN ?1 THEN c.status ELSE 1 END AS status, c.years
          FROM car_signal c JOIN signal s ON s.id = c.signal JOIN request r ON r.id = s.request
-         WHERE c.car = ? ORDER BY s.system COLLATE NOCASE, s.name COLLATE NOCASE, s.id",
+         WHERE c.car = ?1 OR (c.status = 0 AND c.years & ?2 <> 0
+                              AND c.car IN (SELECT id FROM car WHERE make = ?3))
+         ORDER BY s.system COLLATE NOCASE, s.name COLLATE NOCASE, s.id, status",
     )?;
     rows.bind((1, car))?;
+    rows.bind((2, year_bit.filter(|_| found.model.is_empty()).unwrap_or(0)))?;
+    rows.bind((3, found.make.as_str()))?;
     while let State::Row = rows.next()? {
         let request = Request {
             to: rows.read("to_id")?,
@@ -321,6 +332,9 @@ pub fn find(make: &str, model: &str, year: Option<i32>) -> sqlite::Result<Option
             known.push(request);
             known.len() - 1
         });
+        if !ids.insert(id.clone()) {
+            continue;
+        }
         found.readings.push(Reading {
             id,
             name: rows.read("name")?,
@@ -337,6 +351,20 @@ pub fn find(make: &str, model: &str, year: Option<i32>) -> sqlite::Result<Option
             request: index,
             bits,
         });
+    }
+    found.known = vec![0; found.requests.len()];
+    let mut rows = db.prepare(
+        "SELECT s.request AS rid, COUNT(DISTINCT c.car) AS cars
+         FROM car_signal c JOIN signal s ON s.id = c.signal JOIN car ON car.id = c.car
+         WHERE car.make = ? AND car.model <> '' AND c.status = 0 AND c.years & ? <> 0
+         GROUP BY s.request",
+    )?;
+    rows.bind((1, found.make.as_str()))?;
+    rows.bind((2, year_bit.unwrap_or(0)))?;
+    while let State::Row = rows.next()? {
+        if let Some(&index) = requests.get(&rows.read("rid")?) {
+            found.known[index] = rows.read("cars")?;
+        }
     }
     found.name_apart();
     Ok(Some(found))
@@ -376,28 +404,25 @@ impl CarReadings {
     /// The requests that fill what is on screen. One reply can fill several
     /// readings, so it is the request that is asked for, once.
     pub fn plan(&self, demand: &Demand) -> Vec<Wanted> {
-        let mut wanted: BTreeMap<usize, (Pace, bool)> = BTreeMap::new();
+        let mut wanted: BTreeMap<usize, (Pace, Place)> = BTreeMap::new();
         for reading in &self.readings {
-            let focused = demand.sources.contains(&reading.id);
-            let listed = demand.all
-                && demand.maker.contains(&reading.id)
-                && !demand.skip.contains(&reading.id);
-            if !focused && !listed {
+            let listed = demand.maker.contains(&reading.id);
+            let Some(place) = demand.place(&reading.id, listed) else {
                 continue;
-            }
+            };
             let pace = reading.pace();
-            let entry = wanted.entry(reading.request).or_insert((pace, focused));
-            entry.1 |= focused;
+            let entry = wanted.entry(reading.request).or_insert((pace, place));
+            entry.1 = place.max(entry.1);
             if pace == Pace::Normal {
                 entry.0 = pace;
             }
         }
         wanted
             .into_iter()
-            .map(|(request, (pace, focused))| Wanted {
+            .map(|(request, (pace, place))| Wanted {
                 id: format!("{REQUEST}{request}"),
                 pace,
-                focused,
+                place,
             })
             .collect()
     }
@@ -413,7 +438,9 @@ impl CarReadings {
     }
 
     /// Requests in the order to try them: the surest first, and one computer
-    /// at a time, since changing computer costs several commands.
+    /// at a time, since changing computer costs several commands. What another
+    /// model of the same year answers counts as sure, because a computer that
+    /// stays silent is given up on (`survey.rs`).
     pub fn to_try(&self) -> Vec<usize> {
         let mut surest = vec![Confidence::Unconfirmed; self.requests.len()];
         for reading in &self.readings {
@@ -423,7 +450,9 @@ impl CarReadings {
         order.sort_by(|&a, &b| {
             let key = |i: usize| {
                 let r = &self.requests[i];
-                (surest[i], r.to.len(), &r.to, &r.extended, &r.code)
+                let round = if self.known[i] > 0 { Confidence::Confirmed } else { surest[i] };
+                let computer = (r.to.len(), &r.to, &r.extended);
+                (round, computer, surest[i], -self.known[i], &r.code)
             };
             key(a).cmp(&key(b))
         });
@@ -435,7 +464,6 @@ impl CarReadings {
 mod tests {
     use super::*;
     use crate::space::source_id::SourceId;
-    use std::collections::HashSet;
 
     fn bits(first: usize, length: usize) -> Bits {
         Bits { first, length, mul: 1.0, div: 1.0, ..Default::default() }
@@ -497,9 +525,13 @@ mod tests {
     #[test]
     fn every_id_is_one_a_space_may_name_and_every_request_only_reads() {
         let mut checked = 0;
-        for make in cars().unwrap() {
+        let makes = cars().unwrap();
+        let lists = makes.iter().flat_map(|make| {
             let model = make.models.first().map_or("", |model| model);
-            let car = find(&make.make, model, None).unwrap().unwrap();
+            [(&make.make, model, None), (&make.make, "Not A Car", Some(2013))]
+        });
+        // A make can have no list for a model that isn't listed.
+        for car in lists.filter_map(|(make, model, year)| find(make, model, year).unwrap()) {
             let mut ids = HashSet::new();
             let mut names = HashSet::new();
             for reading in &car.readings {

@@ -6,6 +6,7 @@ pub mod equation;
 pub mod explain;
 pub mod link;
 pub mod logs;
+pub mod survey;
 pub mod maker;
 pub mod mcp;
 pub mod mid;

@@ -140,7 +140,7 @@ const handlers: Record<string, (payload: unknown) => void> = {
         if (!checking) return;
         const answers = value === null ? [] : [{ id: reading.id, value: { value, unit: reading.unit, text: reading.states?.[value] ?? null } }];
         send("maker-check", { done: i + 1, total, answers, finished: false, stopped: false, problem: null }, 0);
-        if (i + 1 === total) send("maker-check", { done: total, total, answers: [], finished: true, stopped: false, problem: null }, 50);
+        if (i + 1 === total) send("maker-check", { done: total, total, answers: [], finished: true, stopped: false, problem: null, computers: { answered: 2, refused: 1, silent: 3 } }, 50);
       }, 400 * (i + 1)),
     );
   },

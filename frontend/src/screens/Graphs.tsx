@@ -17,8 +17,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { useDragBack } from "../../prototype/space/dragBack";
 import { perSecond, WINDOW_OPTIONS } from "../../prototype/space/graph";
 import { markers, momentText } from "../../prototype/space/markers";
-import { sourceInfo } from "../../prototype/space/sources";
-import { isRecorded, latest, now, samplesOf, seriesKey, unitOf, useTelemetry, view } from "../../prototype/space/telemetry";
+import { isRecorded, latest, longestGap, now, samplesOf, seriesKey, unitOf, useTelemetry, valueThen, view } from "../../prototype/space/telemetry";
 import { Select } from "../components/Select";
 import { scrollFade } from "../lib/scrollFade";
 import { useStore } from "../lib/store";
@@ -54,7 +53,7 @@ function formatValue(value: number | null | undefined) {
 }
 
 /** Its value at the moment being looked at. A recording moves them itself. */
-const valueNow = (reading: Reading) => (view.get().at === null || isRecorded() ? reading.value : latest(seriesKey(reading.name)));
+const valueNow = (reading: Reading) => (view.get().at === null || isRecorded() ? reading.value : valueThen(seriesKey(reading.name)));
 
 function hexToRgba(hex: string, alpha: number) {
   const value = Number.parseInt(hex.slice(1), 16);
@@ -470,7 +469,7 @@ function GraphCard({
   useEffect(() => {
     const current = chart.current;
     if (!current) return;
-    const points = perSecond(samplesOf(key), end, graph.window, sourceInfo(key)?.interval);
+    const points = perSecond(samplesOf(key), end, graph.window, longestGap(key));
     current.data.labels = points.map((point) => momentText(point.t));
     current.data.datasets[0].data = points.map((point) => point.v);
     marks.current = new Map();

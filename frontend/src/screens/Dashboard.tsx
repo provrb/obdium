@@ -1,6 +1,6 @@
 import { AddReading } from "../../prototype/space/AddReading";
 import { sourceInfo } from "../../prototype/space/sources";
-import { isRecorded, latest, seriesKey, unitOf, view } from "../../prototype/space/telemetry";
+import { isRecorded, seriesKey, unitOf, valueThen, view } from "../../prototype/space/telemetry";
 import { memo, useEffect, useState, type CSSProperties } from "react";
 import { scrollFade } from "../lib/scrollFade";
 import { NotConnected } from "../components/NotConnected";
@@ -15,7 +15,7 @@ const quietButton = { backgroundColor: "#1f1f1f", width: 105, marginTop: -5 };
 /** A card as it was at the moment being looked at. */
 function pastCard(card: Card): Card {
   const key = seriesKey(card.name);
-  const value = latest(key);
+  const value = valueThen(key);
   if (value === null) return { ...card, value: 0, unit: "NO DATA", text: undefined };
   return { ...card, value, unit: card.unit.toLowerCase() === "no data" ? unitOf(key) : card.unit, text: sourceInfo(key)?.states?.[value] };
 }

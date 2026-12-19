@@ -45,6 +45,14 @@ export interface CarReadings extends WhichCar {
   readings: MakerReading[];
 }
 
+/** How many of the car's computers did what when it was checked. */
+export interface Computers {
+  answered: number;
+  /** Replied, but only that they don't have it. */
+  refused: number;
+  silent: number;
+}
+
 export const maker = createStore({
   /** Every make and model there is a list for. `null` until asked for. */
   cars: null as { make: string; models: string[] }[] | null,
@@ -56,6 +64,7 @@ export const maker = createStore({
   picked: false,
   /** Ids the car answered when it was checked. `null` until then. */
   answered: null as Set<string> | null,
+  computers: null as Computers | null,
   /** Ids on Live data. */
   live: [] as string[],
   /** The last value of each, while the app is open. */
@@ -75,6 +84,7 @@ interface Saved {
   car: WhichCar;
   picked: boolean;
   answered: string[] | null;
+  computers?: Computers | null;
   live: string[];
 }
 
@@ -97,12 +107,12 @@ const NO_VIN = "unknown";
 let key = NO_VIN;
 
 function save() {
-  const { car, picked, answered, live } = maker.get();
+  const { car, picked, answered, computers, live } = maker.get();
   if (!car) return;
   const store = load();
   // Last used goes last, so the oldest is the one to drop.
   delete store.cars[key];
-  const entry: Saved = { car: { make: car.make, model: car.model, year: car.year }, picked, answered: answered && [...answered], live };
+  const entry: Saved = { car: { make: car.make, model: car.model, year: car.year }, picked, answered: answered && [...answered], computers, live };
   const cars = Object.entries(store.cars).slice(1 - KEPT);
   try {
     localStorage.setItem(KEY, JSON.stringify({ last: key, cars: Object.fromEntries([...cars, [key, entry]]) }));
@@ -187,6 +197,7 @@ listen<CarReadings | null>("update-maker-readings", (car) => {
     car,
     none: car === null && (maker.get().picked || fromVin() !== null),
     answered: saved?.answered ? new Set(still(saved.answered)) : null,
+    computers: saved?.computers ?? null,
     live: still(saved?.live ?? []),
     values: new Map(),
     check: null,
@@ -205,6 +216,7 @@ interface Progress {
   finished: boolean;
   stopped: boolean;
   problem: string | null;
+  computers?: Computers | null;
 }
 
 let found = new Set<string>();
@@ -220,7 +232,7 @@ export function stopCheck() {
   if (maker.get().check) emit("stop-maker-check");
 }
 
-listen<Progress>("maker-check", ({ done, total, answers, finished, stopped, problem }) => {
+listen<Progress>("maker-check", ({ done, total, answers, finished, stopped, problem, computers }) => {
   if (!maker.get().check) return;
   const values = new Map(maker.get().values);
   for (const { id, value } of answers) {
@@ -235,7 +247,7 @@ listen<Progress>("maker-check", ({ done, total, answers, finished, stopped, prob
   const before = stopped ? [...(maker.get().answered ?? [])] : [];
   const answered = new Set([...before, ...found]);
   const nothing = stopped && answered.size === 0;
-  maker.set({ check: null, values, problem, answered: nothing ? maker.get().answered : answered });
+  maker.set({ check: null, values, problem, answered: nothing ? maker.get().answered : answered, computers: stopped ? null : (computers ?? null) });
   save();
   // It can take minutes, so say so to someone who went elsewhere meanwhile.
   if (!stopped && ui.get().screen !== "maker-readings") {

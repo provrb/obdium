@@ -3,7 +3,7 @@
 //!
 //! The window only ever names readings by id. The requests stay in here.
 
-use crate::polling::{Pace, SupportedPids, Wanted};
+use crate::polling::{Pace, Place, SupportedPids, Wanted};
 use crate::scalar::{Scalar, Unit};
 use crate::{BankNumber, SensorNumber, Service, OBD};
 use serde::Deserialize;
@@ -169,6 +169,24 @@ pub struct Demand {
     pub skip: Vec<String>,
     /// Maker readings the user put on Live data
     pub maker: Vec<String>,
+    /// A recording is being made, which keeps all there is
+    pub record: bool,
+}
+
+impl Demand {
+    /// Where the reading `id` is wanted, if anywhere. `listed`: it is one
+    /// that Live data shows.
+    pub fn place(&self, id: &str, listed: bool) -> Option<Place> {
+        let is = |one: &String| one == id;
+        if self.sources.iter().any(is) {
+            Some(Place::Focus)
+        } else if listed && self.all && !self.skip.iter().any(is) {
+            Some(Place::List)
+        } else {
+            // Also what is stopped on Live data: that is about the screen.
+            (listed && self.record).then_some(Place::Recording)
+        }
+    }
 }
 
 impl Default for Demand {
@@ -178,6 +196,7 @@ impl Default for Demand {
             sources: Vec::new(),
             skip: Vec::new(),
             maker: Vec::new(),
+            record: false,
         }
     }
 }
@@ -192,16 +211,15 @@ pub fn plan(
     let mut wanted = Vec::new();
     let mut missing = Vec::new();
     for source in SOURCES {
-        let focused = demand.sources.iter().any(|id| id == source.id);
         let from_adapter = source.id == ADAPTER_VOLTAGE;
-        // Live data shows the adapter's voltage only while the car is quiet
-        // and there is nothing else to show.
-        let listed = demand.all
-            && !demand.skip.iter().any(|id| id == source.id)
-            && (!from_adapter || !responding);
-        if !(focused || listed) || !(responding || from_adapter) {
+        if !(responding || from_adapter) {
             continue;
         }
+        // Live data shows the adapter's voltage only while the car is quiet
+        // and there is nothing else to show.
+        let Some(place) = demand.place(source.id, !from_adapter || !responding) else {
+            continue;
+        };
         if source.pid().is_some_and(|pid| !pids.worth_asking(pid)) {
             missing.push(source);
             continue;
@@ -209,19 +227,14 @@ pub fn plan(
         wanted.push(Wanted {
             id: source.id.into(),
             pace: source.pace,
-            focused,
+            place,
         });
     }
     if responding {
         for name in custom {
             let id = format!("{CUSTOM}{name}");
-            let focused = demand.sources.contains(&id);
-            if focused || (demand.all && !demand.skip.contains(&id)) {
-                wanted.push(Wanted {
-                    id,
-                    pace: Pace::Normal,
-                    focused,
-                });
+            if let Some(place) = demand.place(&id, true) {
+                wanted.push(Wanted { id, pace: Pace::Normal, place });
             }
         }
     }
@@ -331,7 +344,25 @@ mod tests {
                 .unwrap();
         let (wanted, missing) = plan(&demand, &["Mine".into()], true, &SupportedPids::default());
         assert_eq!(ids(&wanted), ["obd.01.0C"]);
-        assert!(wanted[0].focused && missing.is_empty());
+        assert!(wanted[0].place == Place::Focus && missing.is_empty());
+    }
+
+    #[test]
+    fn a_recording_keeps_everything_behind_what_is_on_screen() {
+        let demand: Demand = serde_json::from_str(
+            r#"{"all":false,"sources":["obd.01.0B"],"skip":["obd.01.0C"],"record":true}"#,
+        )
+        .unwrap();
+        let place = |wanted: &[Wanted], id: &str| wanted.iter().find(|w| w.id == id).map(|w| w.place);
+        let (wanted, _) = plan(&demand, &["Mine".into()], true, &SupportedPids::default());
+        assert_eq!(place(&wanted, "obd.01.0B"), Some(Place::Focus));
+        for id in ["obd.01.0C", "obd.01.0D", "custom.Mine"] {
+            assert_eq!(place(&wanted, id), Some(Place::Recording), "{id}");
+        }
+        assert_eq!(place(&wanted, ADAPTER_VOLTAGE), None);
+        // Live data being open comes first.
+        let (wanted, _) = plan(&Demand { record: true, ..Default::default() }, &[], true, &SupportedPids::default());
+        assert_eq!(place(&wanted, "obd.01.0D"), Some(Place::List));
     }
 
     #[test]

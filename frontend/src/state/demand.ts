@@ -14,8 +14,9 @@ export const onScreen = createStore({
   graphs: [] as string[],
   /** Readings with an alert, asked for whatever is open. */
   alerts: [] as string[],
-  /** Readings the recording being made is keeping. */
-  recording: [] as string[],
+  /** The readings opened since the recording being made started. It keeps the
+   *  others too, read less often. Null: not recording. */
+  recording: null as string[] | null,
   /** Maker readings the user put on Live data (maker.ts). */
   maker: [] as string[],
   /** Lists over a screen that show every reading's value (Add widget). */
@@ -27,6 +28,8 @@ export interface Demand {
   sources: string[];
   skip: string[];
   maker: string[];
+  /** Read everything, as often as there is time for. */
+  record: boolean;
 }
 
 export function demandFor(
@@ -38,7 +41,7 @@ export function demandFor(
   // The Connection page counts as Live data, so the first readings are there
   // by the time you open it.
   const listed = !paused && ["dashboard", "graphs", "connect-settings"].includes(screen);
-  const sources = new Set([...(screen === "space" ? space : []), ...(paused ? [] : graphs), ...alerts, ...recording]);
+  const sources = new Set([...(screen === "space" ? space : []), ...(paused ? [] : graphs), ...alerts, ...(recording ?? [])]);
 
   // One request can fill several cards. It is only skipped when all of them
   // are stopped, and only where the cards are what is on screen.
@@ -47,7 +50,7 @@ export function demandFor(
     for (const card of cards) if (card.source && card.dimmed) skip.add(card.source);
     for (const card of cards) if (card.source && !card.dimmed) skip.delete(card.source);
   }
-  return { all: listed || lists > 0, sources: [...sources].sort(), skip: [...skip].sort(), maker };
+  return { all: listed || lists > 0, sources: [...sources].sort(), skip: [...skip].sort(), maker, record: recording !== null };
 }
 
 let sent = "";

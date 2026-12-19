@@ -27,6 +27,7 @@ import {
   explainState,
   isRecorded,
   latest,
+  longestGap,
   now,
   resolve,
   samplesOf,
@@ -381,8 +382,7 @@ function GraphWidget({ widget, onWindow, still }: { widget: Widget; onWindow?: (
 
   const lines = ids.map((id, i) => {
     const [low, high] = pad(shared ? sharedRange : ranges[i]);
-    const info = sourceInfo(id);
-    const gapAfter = Math.max(3000, (info?.interval ?? 1000) * 2.5);
+    const gapAfter = longestGap(id);
     const paths: string[] = [];
     let current = "";
     let previous: number | null = null;

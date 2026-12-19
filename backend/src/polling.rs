@@ -43,19 +43,31 @@ pub enum Pace {
     Rare,
 }
 
+/// Where a reading is wanted, the least pressing first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Place {
+    /// Only in the recording being made
+    Recording,
+    /// A card in the long Live data list
+    List,
+    /// On an open Space or graph
+    Focus,
+}
+
 impl Pace {
-    /// `focused` readings are on an open Space or graph. The others are cards
-    /// in the long Live data list.
-    fn period(self, focused: bool) -> Duration {
-        Duration::from_millis(match (self, focused) {
-            (Pace::Fast, true) => 250,
-            (Pace::Fast, false) => 500,
-            (Pace::Normal, true) => 1000,
-            (Pace::Normal, false) => 3000,
-            (Pace::Slow, true) => 2000,
-            (Pace::Slow, false) => 5000,
-            (Pace::Rare, true) => 5000,
-            (Pace::Rare, false) => 30_000,
+    fn period(self, place: Place) -> Duration {
+        use Place::*;
+        Duration::from_millis(match (self, place) {
+            (Pace::Fast, Focus) => 250,
+            (Pace::Fast, List) => 500,
+            (Pace::Fast, Recording) => 2000,
+            (Pace::Normal, Focus) => 1000,
+            (Pace::Normal, List) => 3000,
+            (Pace::Normal, Recording) => 5000,
+            (Pace::Slow, Focus) => 2000,
+            (Pace::Slow, List | Recording) => 5000,
+            (Pace::Rare, Focus) => 5000,
+            (Pace::Rare, List | Recording) => 30_000,
         })
     }
 
@@ -73,11 +85,11 @@ impl Pace {
 pub struct Wanted {
     pub id: String,
     pub pace: Pace,
-    pub focused: bool,
+    pub place: Place,
 }
 
 struct Task {
-    wanted: Option<(Pace, bool)>,
+    wanted: Option<(Pace, Place)>,
     since: Instant,
     last: Option<Instant>,
     order: usize,
@@ -88,10 +100,10 @@ struct Task {
 
 impl Task {
     fn period(&self) -> Option<Duration> {
-        let (pace, focused) = self.wanted?;
+        let (pace, place) = self.wanted?;
         // One missed answer is normal. After that, ask less and less often.
         let longest = Duration::from_secs(if self.ever_answered { 10 } else { 60 });
-        let period = pace.period(focused);
+        let period = pace.period(place);
         let backed_off = period * 2u32.pow(self.misses.saturating_sub(1).min(8));
         Some(backed_off.min(longest.max(period)))
     }
@@ -139,9 +151,9 @@ impl Scheduler {
                 ever_answered: false,
             });
             match &mut task.wanted {
-                Some((_, focused)) => *focused |= want.focused,
+                Some((_, place)) => *place = want.place.max(*place),
                 empty => {
-                    *empty = Some((want.pace, want.focused));
+                    *empty = Some((want.pace, want.place));
                     task.order = order;
                 }
             }
@@ -233,13 +245,14 @@ impl SupportedPids {
 
 #[cfg(test)]
 mod tests {
+    use super::Place::{Focus, List, Recording};
     use super::*;
 
-    fn want(id: &str, pace: Pace, focused: bool) -> Wanted {
+    fn want(id: &str, pace: Pace, place: Place) -> Wanted {
         Wanted {
             id: id.into(),
             pace,
-            focused,
+            place,
         }
     }
 
@@ -281,8 +294,8 @@ mod tests {
         let now = Instant::now();
         scheduler.want(
             &[
-                want("rpm", Pace::Fast, false),
-                want("rpm", Pace::Fast, true),
+                want("rpm", Pace::Fast, List),
+                want("rpm", Pace::Fast, Focus),
             ],
             now,
         );
@@ -297,9 +310,9 @@ mod tests {
         let mut scheduler = Scheduler::default();
         scheduler.want(
             &[
-                want("rpm", Pace::Fast, true),
-                want("load", Pace::Normal, true),
-                want("coolant", Pace::Slow, true),
+                want("rpm", Pace::Fast, Focus),
+                want("load", Pace::Normal, Focus),
+                want("coolant", Pace::Slow, Focus),
             ],
             Instant::now(),
         );
@@ -318,12 +331,12 @@ mod tests {
     fn a_slow_adapter_starves_nothing() {
         let mut scheduler = Scheduler::default();
         let mut wanted = vec![
-            want("rpm", Pace::Fast, true),
-            want("speed", Pace::Fast, true),
+            want("rpm", Pace::Fast, Focus),
+            want("speed", Pace::Fast, Focus),
         ];
-        wanted.extend((0..20).map(|i| want(&format!("n{i}"), Pace::Normal, false)));
-        wanted.extend((0..10).map(|i| want(&format!("s{i}"), Pace::Slow, false)));
-        wanted.push(want("odometer", Pace::Rare, false));
+        wanted.extend((0..20).map(|i| want(&format!("n{i}"), Pace::Normal, List)));
+        wanted.extend((0..10).map(|i| want(&format!("s{i}"), Pace::Slow, List)));
+        wanted.push(want("odometer", Pace::Rare, List));
         scheduler.want(&wanted, Instant::now());
         // Everything has been tried once within seconds.
         let first = run(
@@ -349,8 +362,8 @@ mod tests {
         let mut scheduler = Scheduler::default();
         scheduler.want(
             &[
-                want("dead", Pace::Normal, true),
-                want("live", Pace::Normal, true),
+                want("dead", Pace::Normal, Focus),
+                want("live", Pace::Normal, Focus),
             ],
             Instant::now(),
         );
@@ -368,7 +381,7 @@ mod tests {
     fn one_missed_answer_changes_nothing_and_recovery_is_quick() {
         let mut scheduler = Scheduler::default();
         let now = Instant::now();
-        scheduler.want(&[want("x", Pace::Normal, true)], now);
+        scheduler.want(&[want("x", Pace::Normal, Focus)], now);
         scheduler.done("x", now, true);
         scheduler.done("x", now, false);
         assert!(wait(&scheduler, now) <= 1000);
@@ -381,12 +394,30 @@ mod tests {
         assert!(wait(&scheduler, now) <= 1000);
     }
 
+    /// A 2013 Golf on a Bluetooth adapter that takes 180 ms, with four
+    /// readings on screen while everything is recorded.
+    #[test]
+    fn recording_everything_leaves_the_screen_ahead() {
+        let mut scheduler = Scheduler::default();
+        let mut wanted: Vec<_> = (0..4).map(|i| want(&format!("screen{i}"), Pace::Normal, Focus)).collect();
+        wanted.extend((0..3).map(|i| want(&format!("fast{i}"), Pace::Fast, Recording)));
+        wanted.extend((0..13).map(|i| want(&format!("n{i}"), Pace::Normal, Recording)));
+        wanted.extend((0..5).map(|i| want(&format!("s{i}"), Pace::Slow, Recording)));
+        scheduler.want(&wanted, Instant::now());
+        let minutes = Duration::from_secs(300);
+        let asked = run(&mut scheduler, Duration::from_millis(180), minutes, |_| true);
+        // Every 2.5 s or better, so a widget never says its value is old.
+        assert!(asked["screen0"] >= 120, "{asked:?}");
+        assert!(asked["fast0"] >= 120, "{asked:?}");
+        assert!(asked["n12"] >= 24 && asked["s4"] >= 24, "{asked:?}");
+    }
+
     #[test]
     fn nothing_wanted_means_nothing_asked() {
         let mut scheduler = Scheduler::default();
         let now = Instant::now();
         assert_eq!(scheduler.next(now), Next::Nothing);
-        scheduler.want(&[want("rpm", Pace::Fast, true)], now);
+        scheduler.want(&[want("rpm", Pace::Fast, Focus)], now);
         scheduler.want(&[], now);
         assert_eq!(scheduler.next(now), Next::Nothing);
     }
@@ -395,7 +426,7 @@ mod tests {
     fn a_car_that_comes_back_is_asked_again_at_once() {
         let mut scheduler = Scheduler::default();
         let now = Instant::now();
-        scheduler.want(&[want("odometer", Pace::Rare, false)], now);
+        scheduler.want(&[want("odometer", Pace::Rare, List)], now);
         for _ in 0..5 {
             scheduler.done("odometer", now, false);
         }

@@ -2,11 +2,13 @@
 //! this car answers.
 
 use obdium::computers::Reply;
+use obdium::logs;
 use obdium::maker::{self, CarReadings, Value};
 use obdium::polling::PausePolling;
+use obdium::survey::{Computers, Survey};
 use obdium::OBD;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Listener, WebviewWindow};
@@ -93,6 +95,8 @@ struct Progress<'a> {
     /// Ended before every request was tried
     stopped: bool,
     problem: Option<&'static str>,
+    /// What the car's computers did, once it has finished
+    computers: Option<Computers>,
 }
 
 /// Tries every request on the car's list once.
@@ -121,15 +125,14 @@ fn window_stop(window: &Arc<WebviewWindow>) {
     }));
 }
 
-/// A computer that has ignored this many requests and answered none is not in
-/// this car. The rest of what it would have is skipped.
-const IGNORED: u32 = 3;
+/// This many that can't be sent, and none answered: the rest can't be either.
+const IMPOSSIBLE: u32 = 3;
 
 fn check(window: &WebviewWindow, obd: &Mutex<OBD>, car: &CarReadings, this: u32) {
     let _pause = PausePolling::new();
     let order = car.to_try();
     let total = order.len();
-    let mut ignored: HashMap<(&str, &str), Option<u32>> = HashMap::new();
+    let mut survey = Survey::default();
     let mut done = 0;
     let mut problem = None;
     let mut impossible = 0;
@@ -139,37 +142,38 @@ fn check(window: &WebviewWindow, obd: &Mutex<OBD>, car: &CarReadings, this: u32)
             break;
         }
         let request = &car.requests[index];
-        let computer = ignored.entry((&request.to, &request.extended)).or_insert(Some(0));
-        if computer.is_some_and(|times| times >= IGNORED) {
-            done += 1;
-            continue;
-        }
         let (reply, preferences) = {
             let mut obd = obd.lock().unwrap_or_else(|p| p.into_inner());
             if !obd.is_connected() {
                 problem = Some("The connection was lost.");
                 break;
             }
+            if let Some(knock) = survey.knock(request) {
+                let reply = obd.ask_computer(&knock);
+                survey.knocked(request, &reply);
+            }
+            if survey.skips(request) {
+                done += 1;
+                continue;
+            }
             (obd.ask_computer(request), obd.unit_preferences())
         };
         done += 1;
+        survey.heard(request, &reply);
         let mut answers = Vec::new();
         match &reply {
             Reply::Data(data) => {
-                *computer = None;
                 answered = true;
                 answers.extend(
                     car.filled_by(index)
                         .map(|r| Answer { id: &r.id, value: r.decode(data, preferences) }),
                 );
             }
-            Reply::Refused => *computer = None,
-            Reply::Silent => *computer = computer.map(|times| times + 1),
+            Reply::Refused | Reply::Silent => {}
             // The adapter may manage some addresses and not others.
             Reply::Impossible => {
-                *computer = Some(IGNORED);
                 impossible += 1;
-                if answered || impossible < IGNORED {
+                if answered || impossible < IMPOSSIBLE {
                     continue;
                 }
                 problem = Some("This car or adapter can't do this. It needs a car that uses CAN, and an adapter that can talk to one computer at a time.");
@@ -179,6 +183,17 @@ fn check(window: &WebviewWindow, obd: &Mutex<OBD>, car: &CarReadings, this: u32)
         let _ = window.emit("maker-check", Progress { done, total, answers, ..Default::default() });
     }
     let stopped = done < total;
-    let _ = window
-        .emit("maker-check", Progress { done, total, finished: true, stopped, problem, ..Default::default() });
+    let computers = Some(survey.computers());
+    logs::save_maker_check(&serde_json::json!({
+        "car": { "make": car.make, "model": car.model, "year": car.year },
+        "done": done,
+        "total": total,
+        "problem": problem,
+        "computers": computers,
+        "asked": survey.asked(),
+    }));
+    let _ = window.emit(
+        "maker-check",
+        Progress { done, total, finished: true, stopped, problem, computers, ..Default::default() },
+    );
 }

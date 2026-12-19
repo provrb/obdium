@@ -30,12 +30,13 @@ vi.mock("../../src/tauri", () => ({
 
 import { connection, vehicle } from "../../src/state/connection";
 import { onScreen } from "../../src/state/demand";
+import { dashboard } from "../../src/state/readings";
 import { notifications } from "../../src/state/notifications";
 import { cars, carTitle, changeCar, forgetCar } from "../shell/cars";
 import { alerts, isOver, pastLimit, removeAlert, saveAlert, type Alert } from "./alerts";
 import { mark, markers } from "./markers";
 import { closePlayer, openRecording, player, readTracks } from "./recordings";
-import { HISTORY_MS, historyStart, isRecorded, latest, lookAt, now, samplesOf, stateOf, unitOf, view } from "./telemetry";
+import { HISTORY_MS, historyStart, isRecorded, latest, longestGap, lookAt, now, samplesOf, stateOf, unitOf, valueThen, view } from "./telemetry";
 
 const rpm = "obd.01.0C";
 const card = (name: string, value: number, unit: string) => backend.send("update-card", { name, value, unit });
@@ -88,6 +89,33 @@ describe("looking back", () => {
     expect(stateOf(rpm).kind).toBe("not-read");
     expect(latest(rpm)).toBeNull();
   });
+  it("has no value for a moment long after a reading was last read", () => {
+    card("Coolant Temp.", 90, "°C");
+    for (let i = 0; i < 40; i++) {
+      vi.advanceTimersByTime(1000);
+      card("Engine Speed", 800, "RPM");
+    }
+    const start = historyStart()!;
+    lookAt(start + 5000);
+    expect(valueThen("obd.01.05")).toBe(90);
+    lookAt(start + 35_000);
+    expect(valueThen("obd.01.05")).toBeNull();
+    expect(valueThen(rpm)).toBe(800);
+  });
+  it("draws a line through slow readings, but not across a time nobody read them", () => {
+    const read = (times: number, every: number) => {
+      for (let i = 0; i < times; i++) {
+        vi.advanceTimersByTime(every);
+        card("Engine Speed", 800, "RPM");
+      }
+    };
+    read(60, 250);
+    expect(longestGap(rpm)).toBe(3000);
+    read(1, 30_000);
+    expect(longestGap(rpm)).toBe(3000);
+    read(40, 5000);
+    expect(longestGap(rpm)).toBe(12_500);
+  });
   it("goes back ten minutes at most", () => {
     card("Engine Speed", 800, "RPM");
     vi.advanceTimersByTime(HISTORY_MS + 60_000);
@@ -110,6 +138,26 @@ describe("markers", () => {
 });
 
 describe("recordings", () => {
+  it("shows no value on Live data for one that was last read long before", async () => {
+    connection.set({ connected: false });
+    const t = Array.from({ length: 60 }, (_, i) => i * 1000);
+    const pressure = { source: "obd.01.0B", name: "Manifold Absolute Pressure", t, v: t.map(() => 80), units: [[0, "kPa"]] as [number, string][], words: {} };
+    backend.invoke.mockResolvedValueOnce({ recording: { ...recording, lengthMs: 60_000 }, series: [speed, pressure] });
+    await openRecording("r");
+    player.set({ playing: false });
+    const shown = (name: string) => {
+      vi.advanceTimersByTime(300);
+      const found = dashboard.get().cards.find((one) => one.name === name);
+      return found && [found.value, found.unit];
+    };
+    lookAt(4000);
+    expect(shown("Engine Speed")).toEqual([900, "RPM"]);
+    lookAt(40_000);
+    expect(shown("Engine Speed")?.[1]).toBe("NO DATA");
+    expect(shown("Manifold Absolute Pressure")).toEqual([80, "kPa"]);
+    lookAt(4000);
+    expect(shown("Engine Speed")).toEqual([900, "RPM"]);
+  });
   it("keeps gaps, and follows a unit that changed partway", () => {
     const { recorded } = readTracks([{ ...speed, name: "Vehicle Speed", source: "obd.01.0D", v: [10, 20, 12], units: [[0, "km/h"], [2, "mph"]] }]);
     expect(recorded[0].mixed).toBe(true);
