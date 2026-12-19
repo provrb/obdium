@@ -16,9 +16,33 @@ const COPIED_MS = 1500;
 const MAX_TABS = 4;
 
 // Pages in reading order. `path` is from the site root; `icon` is a key
-// of APP_ICONS. `startClosed` keeps a section folded in the page list until
-// it is opened or one of its pages is visited.
+// of APP_ICONS.
 const SECTIONS = [
+  {
+    // The next generation of the app. The sections below are for 1.x.
+    title: "OBDium Alterra",
+    icon: "alterra",
+    pages: [
+      { title: "What Alterra Is", path: "alterra/what_is.html" },
+      { title: "Installing Alterra", path: "alterra/installing.html" },
+      { title: "Finding Your Way Around", path: "alterra/getting_around.html" },
+      { title: "Connecting in Alterra", path: "alterra/connecting.html" },
+      { title: "Spaces", path: "alterra/spaces.html" },
+      { title: "Editing a Space", path: "alterra/editing_spaces.html" },
+      { title: "Sharing and Deleting Spaces", path: "alterra/sharing_spaces.html" },
+      { title: "Live Data and Graphs", path: "alterra/live_data.html" },
+      { title: "Looking Back and Markers", path: "alterra/history.html" },
+      { title: "Recordings", path: "alterra/recordings.html" },
+      { title: "Alerts", path: "alterra/alerts.html" },
+      { title: "Maker Readings", path: "alterra/maker_readings.html" },
+      { title: "Trouble Codes in Alterra", path: "alterra/trouble_codes.html" },
+      { title: "Readiness and Test Results", path: "alterra/readiness.html" },
+      { title: "My Cars and VIN Decoding", path: "alterra/cars.html" },
+      { title: "PIDs and the Terminal", path: "alterra/pids_terminal.html" },
+      { title: "Agent Access in Alterra", path: "alterra/agent.html" },
+      { title: "Alterra Preferences", path: "alterra/preferences.html" },
+    ],
+  },
   {
     title: "Before You Start",
     icon: "before",
@@ -103,32 +127,6 @@ const SECTIONS = [
       { title: "Units and Refresh Rates", path: "reference/units.html" },
       { title: "The Terminal", path: "reference/terminal.html" },
       { title: "Preferences", path: "reference/preferences.html" },
-    ],
-  },
-  {
-    // The next generation of the app. The sections above are for 1.x.
-    title: "OBDium Alterra",
-    icon: "alterra",
-    startClosed: true,
-    pages: [
-      { title: "What Alterra Is", path: "alterra/what_is.html" },
-      { title: "Installing Alterra", path: "alterra/installing.html" },
-      { title: "Finding Your Way Around", path: "alterra/getting_around.html" },
-      { title: "Connecting in Alterra", path: "alterra/connecting.html" },
-      { title: "Spaces", path: "alterra/spaces.html" },
-      { title: "Editing a Space", path: "alterra/editing_spaces.html" },
-      { title: "Sharing and Deleting Spaces", path: "alterra/sharing_spaces.html" },
-      { title: "Live Data and Graphs", path: "alterra/live_data.html" },
-      { title: "Looking Back and Markers", path: "alterra/history.html" },
-      { title: "Recordings", path: "alterra/recordings.html" },
-      { title: "Alerts", path: "alterra/alerts.html" },
-      { title: "Maker Readings", path: "alterra/maker_readings.html" },
-      { title: "Trouble Codes in Alterra", path: "alterra/trouble_codes.html" },
-      { title: "Readiness and Test Results", path: "alterra/readiness.html" },
-      { title: "My Cars and VIN Decoding", path: "alterra/cars.html" },
-      { title: "PIDs and the Terminal", path: "alterra/pids_terminal.html" },
-      { title: "Agent Access in Alterra", path: "alterra/agent.html" },
-      { title: "Alterra Preferences", path: "alterra/preferences.html" },
     ],
   },
 ];
@@ -518,12 +516,10 @@ function fitTabs() {
 /* ---------- Page list ---------- */
 
 // Open sections and scroll position are kept for the visit.
-const NAV_STATE = "obdium-nav";
+const NAV_STATE = "obdium-pages";
 
 function buildNav() {
   const state = JSON.parse(sessionStorage.getItem(NAV_STATE)) ?? {};
-
-  const closed = state.closed ?? SECTIONS.filter((section) => section.startClosed).map((section) => section.title);
 
   const sections = SECTIONS.map((section) => {
     const links = pagesIn(section)
@@ -532,7 +528,7 @@ function buildNav() {
         return `<a href="${page.url}"${current}>${escapeHtml(page.title)}</a>`;
       })
       .join("");
-    const open = !closed.includes(section.title) || currentPage?.section === section.title;
+    const open = !state.closed?.includes(section.title) || currentPage?.section === section.title;
     return `<details data-section="${escapeHtml(section.title)}"${open ? " open" : ""}>
       <summary><span class="name">${appIcon(section.icon)}${escapeHtml(section.title)}</span>${CHEVRON_ICON}</summary>
       ${links}
