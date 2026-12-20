@@ -2007,6 +2007,10 @@ body {
 .check-chatter-turn.ours .check-chatter-said {
   color: var(--text-soft);
 }
+/* OBDium's line goes out a few letters at a time. */
+.check-chatter-exchange:not(.past) .ours .check-chatter-said {
+  animation: chatter-type 0.2s steps(10, end) both;
+}
 .check-chatter-turn.theirs .check-chatter-who {
   color: var(--quiet);
 }
@@ -2014,10 +2018,15 @@ body {
   color: var(--text);
   animation: chatter-reply 0.18s ease both;
 }
-/* What it said word for word, such as a part number */
-.check-chatter-exchange.exact .theirs .check-chatter-said {
+/* What it said word for word, such as a part number, after a few words of
+   its own */
+.check-chatter-exact {
   font-family: var(--mono);
   font-size: 0.74rem;
+}
+.check-chatter-lead {
+  margin-right: 0.2em;
+  color: var(--text-soft);
 }
 .check-chatter-exchange.refused .theirs .check-chatter-said,
 .check-chatter-exchange.silent .theirs .check-chatter-said {
@@ -2029,23 +2038,35 @@ body {
 .check-chatter-exchange.waiting .theirs .check-chatter-said {
   animation: none;
 }
+/* The dots come one by one while the computer thinks it over. */
 .check-chatter-pause {
-  color: var(--faint);
-  animation: chatter-pause 0.9s ease-in-out infinite;
+  color: var(--quiet);
+  letter-spacing: 0.15em;
 }
+.check-chatter-pause i {
+  font-style: normal;
+  animation: chatter-dot 0.01s both;
+}
+.check-chatter-pause i:nth-child(2) { animation-delay: 0.13s; }
+.check-chatter-pause i:nth-child(3) { animation-delay: 0.26s; }
 @keyframes chatter-in {
   from { opacity: 0; transform: translateY(6px); }
 }
 @keyframes chatter-reply {
   from { opacity: 0; }
 }
-@keyframes chatter-pause {
-  50% { opacity: 0.3; }
+@keyframes chatter-type {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+@keyframes chatter-dot {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .check-chatter-exchange,
   .check-chatter-said,
-  .check-chatter-pause { animation: none !important; }
+  .check-chatter-pause i { animation: none !important; }
 }
 /* A count that rolls up like the wheels of a combination lock */
 .rolling {

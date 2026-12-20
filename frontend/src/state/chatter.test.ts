@@ -13,7 +13,8 @@ vi.mock("../tauri", () => ({
   invoke: async () => null,
   appWindow: () => ({ close() {} }),
 }));
-const { askedLine, heardLine, heard, wait, nextUp, chatter, KEPT, PAUSE, HOLD } = await import("./chatter");
+const { askedLine, heardLine, heard, wait, nextUp, chatter, KEPT, PAUSE, HOLD, SILENT, REFUSED, HERE, WHO, CLEAR, UH_OH } = await import("./chatter");
+const { noisy } = await import("../components/CheckChatter");
 const { checkCar, maker } = await import("./maker");
 type Said = import("./chatter").Said;
 
@@ -35,12 +36,35 @@ describe("what OBDium says", () => {
     expect(askedLine({ to: "750", ask: "reading", reading: "Front left tire pressure", outcome: "answered" })).toBe("Tires, front left tire pressure?");
   });
 
-  it("gives the car's reply, with text only where there is some", () => {
-    expect(heardLine({ to: "01", ask: "who", outcome: "answered", text: "07K 906 055 CL" })).toBe("07K 906 055 CL");
-    expect(heardLine({ to: "03", ask: "faults", outcome: "answered", text: "None stored" })).toBe("None stored");
-    expect(heardLine({ to: "7E0", ask: "reading", reading: "Oil pressure", outcome: "answered" })).toBe("Here it is");
-    expect(heardLine({ to: "7E0", ask: "reading", reading: "Oil pressure", outcome: "refused" })).toBe("Don't have that");
-    expect(heardLine({ to: "17", ask: "who", outcome: "silent" })).toBe("(no answer)");
+  it("gives the car's reply in its own words, around what it said", () => {
+    const part = heardLine({ to: "01", ask: "who", outcome: "answered", text: "07K 906 055 CL" }, 1);
+    expect(part).toEqual({ lead: WHO[1], heard: "07K 906 055 CL", exact: true });
+    expect(heardLine({ to: "01", ask: "faults", outcome: "answered", text: "2 faults: P0300, 00285" }, 2)).toEqual({ lead: UH_OH[2], heard: "2 faults: P0300, 00285", exact: true });
+    expect(CLEAR).toContain(heardLine({ to: "03", ask: "faults", outcome: "answered", text: "None stored" }, 5).heard);
+    // Words of its own say nothing it didn't.
+    for (let seed = 0; seed < 6; seed++) {
+      expect(HERE).toContain(heardLine({ to: "7E0", ask: "reading", reading: "Oil pressure", outcome: "answered" }, seed).heard);
+      expect(REFUSED).toContain(heardLine({ to: "7E0", ask: "reading", outcome: "refused" }, seed).heard);
+      expect(SILENT).toContain(heardLine({ to: "17", ask: "who", outcome: "silent" }, seed).heard);
+    }
+    // A long check doesn't say the same thing every time.
+    expect(new Set([0, 1, 2].map((seed) => heardLine({ to: "17", ask: "who", outcome: "silent" }, seed).heard)).size).toBe(3);
+  });
+
+  it("says hello again to a computer that went quiet", () => {
+    const [quietOne] = heard([], { to: "17", ask: "who", outcome: "silent" });
+    expect(askedLine({ to: "17", ask: "block", block: 1, outcome: "silent" }, quietOne)).toBe("Hello? Instruments, block 1?");
+    expect(askedLine({ to: "01", ask: "block", block: 1, outcome: "silent" }, quietOne)).toBe("Engine, block 1?");
+  });
+
+  it("comes in as line noise that settles left to right", () => {
+    const text = "07K 906 055 CL";
+    expect(noisy(text, text.length)).toBe(text);
+    const half = noisy(text, 4, () => 0);
+    expect(half.slice(0, 4)).toBe("07K ");
+    expect(half.length).toBe(text.length);
+    // Spaces stay, so the shape of it is there from the start.
+    expect([...noisy(text, 0)].map((c) => c === " ")).toEqual([...text].map((c) => c === " "));
   });
 
   it("keeps only the last few, the newest last", () => {
@@ -58,6 +82,7 @@ describe("during a check", () => {
   const progress = (payload: object) =>
     hear("maker-check", { done: 1, total: 4, first: 1, answers: [], finished: false, stopped: false, problem: null, ...payload });
   const shown = () => chatter.get().lines.map((line) => [line.speaker, line.asked, line.answered ? line.heard : "…"]);
+  const lastSaid = () => chatter.get().lines.at(-1)!;
   afterEach(() => vi.useRealTimers());
 
   it("plays one exchange at a time, with a beat before each answer", () => {
@@ -72,7 +97,8 @@ describe("during a check", () => {
     expect(shown()).toEqual([["Engine", "Engine, who are you?", "…"]]);
     vi.advanceTimersByTime(PAUSE);
     expect(shown()).toEqual([["Engine", "Engine, who are you?", "07K 906 055 CL"]]);
-    expect(chatter.get().lines[0].exact).toBe(true);
+    expect(lastSaid().exact).toBe(true);
+    expect(WHO).toContain(lastSaid().lead);
 
     // What comes meanwhile waits, and only the last of it is played.
     progress({ said: quiet(1) });
@@ -83,7 +109,8 @@ describe("during a check", () => {
       ["Instruments", "Instruments, block 2?", "…"],
     ]);
     vi.advanceTimersByTime(PAUSE);
-    expect(shown().at(-1)).toEqual(["Instruments", "Instruments, block 2?", "(no answer)"]);
+    expect(shown().at(-1)!.slice(0, 2)).toEqual(["Instruments", "Instruments, block 2?"]);
+    expect(SILENT).toContain(lastSaid().heard);
 
     progress({ done: 4, total: 4, finished: true });
     expect(maker.get().check).toBe(null);

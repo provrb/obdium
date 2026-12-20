@@ -27,16 +27,19 @@ export interface Said {
 
 export interface Exchange {
   id: number;
+  /** The computer's address */
+  to: string;
   /** Who answers: the computer's name */
   speaker: string;
   /** OBDium's line */
   asked: string;
-  /** The car's */
+  /** The car's: a few words of its own, then what it said */
+  lead: string | null;
   heard: string;
   /** The answer has come: before that, the car's line is a pause. */
   answered: boolean;
   outcome: Said["outcome"];
-  /** The car's line is what it said, word for word. */
+  /** `heard` is what it said, word for word. */
   exact: boolean;
 }
 
@@ -64,36 +67,52 @@ function nameOf(address: string): string {
   return names.byAddress.get(address) ?? `Computer ${address}`;
 }
 
-export function askedLine({ to, ask, block, reading }: Said): string {
+/** One of a few ways to say it, so a long check doesn't repeat itself. */
+export const pick = (ways: string[], seed: number) => ways[Math.abs(seed) % ways.length];
+
+/** A computer that just went quiet is asked again with a "Hello?". */
+export function askedLine({ to, ask, block, reading }: Said, before?: Exchange | null): string {
   const name = nameOf(to);
+  const hello = before?.to === to && before.outcome === "silent" ? "Hello? " : "";
   switch (ask) {
     case "who":
-      return `${name}, who are you?`;
+      return `${hello}${name}, who are you?`;
     case "faults":
-      return `${name}, any faults?`;
+      return `${hello}${name}, any faults?`;
     case "block":
-      return block != null ? `${name}, block ${block}?` : `${name}, your values?`;
+      return block != null ? `${hello}${name}, block ${block}?` : `${hello}${name}, your values?`;
     case "reading": {
-      if (!reading) return `${name}, a reading?`;
+      if (!reading) return `${hello}${name}, a reading?`;
       // "Engine, engine oil temperature?" says the engine twice.
       const own = reading.toLowerCase().startsWith(`${name.toLowerCase()} `) ? reading.slice(name.length + 1) : reading;
-      return `${name}, ${midSentence(own)}?`;
+      return `${hello}${name}, ${midSentence(own)}?`;
     }
   }
 }
 
-export function heardLine({ outcome, text }: Said): string {
-  if (outcome === "silent") return "(no answer)";
-  if (outcome === "refused") return "Don't have that";
-  return text || "Here it is";
+export const SILENT = ["(no answer)", "(silence)", "(crickets)"];
+export const REFUSED = ["Don't have that.", "Not mine, sorry.", "Nope, not here."];
+export const HERE = ["Here you go.", "Sure, here.", "Coming right up.", "Got it, here."];
+export const WHO = ["I'm", "It's", "This is"];
+export const CLEAR = ["All clear, none stored.", "None stored. All good."];
+export const UH_OH = ["Um…", "Well…", "Uh-oh…"];
+
+/** What the car says back, in its own words around what it said. */
+export function heardLine({ ask, outcome, text }: Said, seed = 0): Pick<Exchange, "lead" | "heard" | "exact"> {
+  const say = (heard: string) => ({ lead: null, heard, exact: false });
+  if (outcome === "silent") return say(pick(SILENT, seed));
+  if (outcome === "refused") return say(pick(REFUSED, seed));
+  if (!text) return say(pick(HERE, seed));
+  if (ask === "faults" && text === "None stored") return say(pick(CLEAR, seed));
+  return { lead: pick(ask === "faults" ? UH_OH : WHO, seed), heard: text, exact: true };
 }
 
 let next = 0;
 
 /** The exchanges once this one starts: the newest last, still unanswered. */
 export function heard(lines: Exchange[], said: Said): Exchange[] {
-  const exact = said.outcome === "answered" && Boolean(said.text);
-  const line = { id: ++next, speaker: nameOf(said.to), asked: askedLine(said), heard: heardLine(said), answered: false, outcome: said.outcome, exact };
+  const id = ++next;
+  const line = { id, to: said.to, speaker: nameOf(said.to), asked: askedLine(said, lines.at(-1)), ...heardLine(said, id), answered: false, outcome: said.outcome };
   return [...lines, line].slice(-KEPT);
 }
 
