@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const { heard: listeners } = vi.hoisted(() => {
   vi.stubGlobal("localStorage", { getItem: () => null, setItem() {}, removeItem() {} });
@@ -13,7 +13,7 @@ vi.mock("../tauri", () => ({
   invoke: async () => null,
   appWindow: () => ({ close() {} }),
 }));
-const { askedLine, heardLine, heard, chatter, KEPT } = await import("./chatter");
+const { askedLine, heardLine, heard, wait, nextUp, chatter, KEPT, PAUSE, HOLD } = await import("./chatter");
 const { checkCar, maker } = await import("./maker");
 type Said = import("./chatter").Said;
 
@@ -53,28 +53,50 @@ describe("what OBDium says", () => {
 });
 
 describe("during a check", () => {
-  const said: Said = { to: "01", ask: "who", outcome: "answered", text: "07K 906 055 CL" };
+  const who: Said = { to: "01", ask: "who", outcome: "answered", text: "07K 906 055 CL" };
+  const quiet = (block: number): Said => ({ to: "17", ask: "block", block, outcome: "silent" });
   const progress = (payload: object) =>
     hear("maker-check", { done: 1, total: 4, first: 1, answers: [], finished: false, stopped: false, problem: null, ...payload });
+  const shown = () => chatter.get().lines.map((line) => [line.speaker, line.asked, line.answered ? line.heard : "…"]);
+  afterEach(() => vi.useRealTimers());
 
-  it("hears each request, and starts afresh with the next check", () => {
+  it("plays one exchange at a time, with a beat before each answer", () => {
+    vi.useFakeTimers();
     hear("update-maker-readings", { make: "Volkswagen", model: "Golf", year: 2010, readings: [] });
-    progress({ said });
+    progress({ said: who });
     // Nothing is said outside a check.
     expect(chatter.get().lines).toEqual([]);
 
     checkCar();
-    progress({ said });
-    progress({ said: { to: "17", ask: "faults", outcome: "silent" } });
-    progress({});
-    expect(chatter.get().lines.map((line) => [line.asked, line.heard, line.exact])).toEqual([
-      ["Engine, who are you?", "07K 906 055 CL", true],
-      ["Instruments, any faults?", "(no answer)", false],
+    progress({ said: who });
+    expect(shown()).toEqual([["Engine", "Engine, who are you?", "…"]]);
+    vi.advanceTimersByTime(PAUSE);
+    expect(shown()).toEqual([["Engine", "Engine, who are you?", "07K 906 055 CL"]]);
+    expect(chatter.get().lines[0].exact).toBe(true);
+
+    // What comes meanwhile waits, and only the last of it is played.
+    progress({ said: quiet(1) });
+    progress({ said: quiet(2) });
+    vi.advanceTimersByTime(HOLD);
+    expect(shown()).toEqual([
+      ["Engine", "Engine, who are you?", "07K 906 055 CL"],
+      ["Instruments", "Instruments, block 2?", "…"],
     ]);
+    vi.advanceTimersByTime(PAUSE);
+    expect(shown().at(-1)).toEqual(["Instruments", "Instruments, block 2?", "(no answer)"]);
 
     progress({ done: 4, total: 4, finished: true });
     expect(maker.get().check).toBe(null);
     checkCar();
     expect(chatter.get().lines).toEqual([]);
+  });
+
+  it("plays all that computers say about themselves, in turn, and the latest of the rest", () => {
+    const faults: Said = { to: "01", ask: "faults", outcome: "answered", text: "None stored" };
+    let waiting = { telling: [] as Said[], latest: null as Said | null };
+    for (const said of [quiet(1), who, quiet(2), faults, quiet(3)]) waiting = wait(waiting, said);
+    const played: Said[] = [];
+    for (let [next, rest] = nextUp(waiting); next; [next, rest] = nextUp(rest)) played.push(next);
+    expect(played).toEqual([who, faults, quiet(3)]);
   });
 });

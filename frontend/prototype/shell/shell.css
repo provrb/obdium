@@ -1960,64 +1960,92 @@ body {
 .check-progress-line b {
   color: var(--text);
 }
-/* What OBDium is saying to the car, and what it says back, as the check
-   goes: the newest line last, the older ones fading out above it. */
+/* What OBDium is saying to the car, as a dubbed transcript: who speaks on
+   the left, the line on the right. The exchange playing now, and the last
+   one faintly above it. */
 .check-chatter {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  height: calc(3 * 19px);
-  margin: 10px 0 0;
-  padding: 0;
+  gap: 6px;
+  height: calc(4 * 19px + 6px);
+  margin-top: 12px;
   overflow: hidden;
-  list-style: none;
-  font-size: 0.75rem;
+  font-size: 0.78rem;
   line-height: 19px;
 }
-.check-chatter-line {
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  gap: 16px;
-  animation: chatter-in 0.16s ease-out both;
+.check-chatter-exchange {
+  animation: chatter-in 0.2s ease-out both;
+  transition: opacity 0.3s ease;
 }
-.check-chatter-asked,
-.check-chatter-heard {
+.check-chatter-exchange.past {
+  opacity: 0.35;
+}
+.check-chatter-turn {
+  display: flex;
+  gap: 12px;
+  min-width: 0;
+}
+.check-chatter-who {
+  flex: none;
+  width: 146px;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 0.68rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.check-chatter-said {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.check-chatter-asked {
+.check-chatter-turn.ours .check-chatter-said {
+  color: var(--text-soft);
+}
+.check-chatter-turn.theirs .check-chatter-who {
   color: var(--quiet);
 }
-.check-chatter-heard {
-  color: var(--quiet);
-  /* The car takes a moment to answer. */
-  animation: chatter-reply 0.14s ease 0.08s both;
+.check-chatter-turn.theirs .check-chatter-said {
+  color: var(--text);
+  animation: chatter-reply 0.18s ease both;
 }
 /* What it said word for word, such as a part number */
-.check-chatter-line.exact .check-chatter-heard {
-  color: var(--text);
+.check-chatter-exchange.exact .theirs .check-chatter-said {
   font-family: var(--mono);
-  font-size: 0.72rem;
+  font-size: 0.74rem;
 }
-.check-chatter-line.refused .check-chatter-heard,
-.check-chatter-line.silent .check-chatter-heard {
+.check-chatter-exchange.refused .theirs .check-chatter-said,
+.check-chatter-exchange.silent .theirs .check-chatter-said {
   color: var(--faint);
 }
-.check-chatter-line.silent .check-chatter-heard {
+.check-chatter-exchange.silent .theirs .check-chatter-said {
   font-style: italic;
 }
-.check-chatter-line[data-age="1"] { opacity: 0.6; }
-.check-chatter-line[data-age="2"] { opacity: 0.3; }
+.check-chatter-exchange.waiting .theirs .check-chatter-said {
+  animation: none;
+}
+.check-chatter-pause {
+  color: var(--faint);
+  animation: chatter-pause 0.9s ease-in-out infinite;
+}
 @keyframes chatter-in {
   from { opacity: 0; transform: translateY(6px); }
 }
 @keyframes chatter-reply {
   from { opacity: 0; }
 }
+@keyframes chatter-pause {
+  50% { opacity: 0.3; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .check-chatter-line,
-  .check-chatter-heard { animation: none; }
+  .check-chatter-exchange,
+  .check-chatter-said,
+  .check-chatter-pause { animation: none !important; }
 }
 /* A count that rolls up like the wheels of a combination lock */
 .rolling {
