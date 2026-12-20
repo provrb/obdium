@@ -1975,7 +1975,6 @@ body {
   gap: 8px;
   min-width: 0;
   white-space: nowrap;
-  animation: chatter-in 0.18s ease-out both;
 }
 .check-chatter-who {
   flex: none;
@@ -2001,7 +2000,6 @@ body {
 .check-chatter-said.theirs {
   flex: 0 1 auto;
   color: var(--text);
-  animation: chatter-reply 0.18s ease both;
 }
 /* What it said word for word, such as a part number, after a few words of
    its own */
@@ -2020,20 +2018,10 @@ body {
 .check-chatter-exchange.silent .theirs {
   font-style: italic;
 }
-.check-chatter-exchange.waiting .theirs {
-  animation: none;
-}
-/* The dots come one by one while the computer thinks it over. */
+/* The beat before the computer answers */
 .check-chatter-pause {
   color: var(--quiet);
-  letter-spacing: 0.15em;
 }
-.check-chatter-pause i {
-  font-style: normal;
-  animation: chatter-dot 0.01s both;
-}
-.check-chatter-pause i:nth-child(2) { animation-delay: 0.13s; }
-.check-chatter-pause i:nth-child(3) { animation-delay: 0.26s; }
 .check-progress-count {
   flex: none;
 }
@@ -2041,21 +2029,6 @@ body {
 .check-progress-line {
   align-items: center;
   min-height: 1.3em;
-}
-@keyframes chatter-in {
-  from { opacity: 0; transform: translateY(40%); }
-}
-@keyframes chatter-dot {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-@keyframes chatter-reply {
-  from { opacity: 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .check-chatter-exchange,
-  .check-chatter-said,
-  .check-chatter-pause i { animation: none !important; }
 }
 /* A count that rolls up like the wheels of a combination lock */
 .rolling {

@@ -14,7 +14,6 @@ vi.mock("../tauri", () => ({
   appWindow: () => ({ close() {} }),
 }));
 const { askedLine, heardLine, heard, wait, nextUp, chatter, KEPT, PAUSE, HOLD, SILENT, REFUSED, HERE, WHO, CLEAR, FOUND } = await import("./chatter");
-const { noisy } = await import("../components/CheckChatter");
 const { checkCar, maker } = await import("./maker");
 type Said = import("./chatter").Said;
 
@@ -56,16 +55,6 @@ describe("what OBDium says", () => {
     const [quietOne] = heard([], { to: "17", ask: "who", outcome: "silent" });
     expect(askedLine({ to: "17", ask: "block", block: 1, outcome: "silent" }, quietOne)).toBe("Hello? Instruments, block 1?");
     expect(askedLine({ to: "01", ask: "block", block: 1, outcome: "silent" }, quietOne)).toBe("Engine, block 1?");
-  });
-
-  it("comes in as line noise that settles left to right", () => {
-    const text = "07K 906 055 CL";
-    expect(noisy(text, text.length)).toBe(text);
-    const half = noisy(text, 4, () => 0);
-    expect(half.slice(0, 4)).toBe("07K ");
-    expect(half.length).toBe(text.length);
-    // Spaces stay, so the shape of it is there from the start.
-    expect([...noisy(text, 0)].map((c) => c === " ")).toEqual([...text].map((c) => c === " "));
   });
 
   it("keeps only the last few, the newest last", () => {
