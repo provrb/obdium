@@ -1,4 +1,5 @@
 pub mod ai;
+pub mod chatter;
 pub mod events;
 pub mod maker;
 pub mod mcp;

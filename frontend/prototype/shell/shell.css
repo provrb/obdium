@@ -1960,6 +1960,65 @@ body {
 .check-progress-line b {
   color: var(--text);
 }
+/* What OBDium is saying to the car, and what it says back, as the check
+   goes: the newest line last, the older ones fading out above it. */
+.check-chatter {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: calc(3 * 19px);
+  margin: 10px 0 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+  font-size: 0.75rem;
+  line-height: 19px;
+}
+.check-chatter-line {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 16px;
+  animation: chatter-in 0.16s ease-out both;
+}
+.check-chatter-asked,
+.check-chatter-heard {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.check-chatter-asked {
+  color: var(--quiet);
+}
+.check-chatter-heard {
+  color: var(--quiet);
+  /* The car takes a moment to answer. */
+  animation: chatter-reply 0.14s ease 0.08s both;
+}
+/* What it said word for word, such as a part number */
+.check-chatter-line.exact .check-chatter-heard {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+}
+.check-chatter-line.refused .check-chatter-heard,
+.check-chatter-line.silent .check-chatter-heard {
+  color: var(--faint);
+}
+.check-chatter-line.silent .check-chatter-heard {
+  font-style: italic;
+}
+.check-chatter-line[data-age="1"] { opacity: 0.6; }
+.check-chatter-line[data-age="2"] { opacity: 0.3; }
+@keyframes chatter-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+@keyframes chatter-reply {
+  from { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .check-chatter-line,
+  .check-chatter-heard { animation: none; }
+}
 /* A count that rolls up like the wheels of a combination lock */
 .rolling {
   display: inline-flex;

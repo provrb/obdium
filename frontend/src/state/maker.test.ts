@@ -8,7 +8,11 @@ const { heard, sent } = vi.hoisted(() => {
   return { heard: new Map<string, (payload: unknown) => void>(), sent: [] as [string, unknown][] };
 });
 vi.mock("../tauri", () => ({
-  listen: (name: string, run: (payload: unknown) => void) => heard.set(name, run),
+  // Every handler of an event hears it, as with the real bridge.
+  listen: (name: string, run: (payload: unknown) => void) => {
+    const before = heard.get(name);
+    heard.set(name, before ? (payload) => (before(payload), run(payload)) : run);
+  },
   emit: (name: string, payload: unknown) => sent.push([name, payload]),
   invoke: async () => null,
   appWindow: () => ({ close() {} }),

@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import { useStore } from "../lib/store";
 import { maker, type Check } from "../state/maker";
+import { CheckChatter } from "./CheckChatter";
 import { RollingNumber } from "./RollingNumber";
 
 /** Said only once there is enough to tell from. */
@@ -82,6 +83,7 @@ export function CheckProgress() {
         </span>
         <span>{check ? timeLeft(done, total, elapsed) : "Done"}</span>
       </div>
+      <CheckChatter />
     </div>
   );
 }
