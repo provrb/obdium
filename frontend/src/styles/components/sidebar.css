@@ -23,7 +23,7 @@
   position: absolute;
   left: 50px;
   background: var(--raised);
-  color: #eee;
+  color: var(--marker);
   font-size: 12px;
   padding: 4px 8px;
   border-radius: 4px;

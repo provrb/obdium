@@ -59,7 +59,7 @@ h1 {
 
 .text-hint {
   font-size: 0.7rem;
-  color: #575757;
+  color: var(--faint);
   font-weight: 500;
   display: flex;
   align-items: center;

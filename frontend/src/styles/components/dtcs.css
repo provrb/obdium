@@ -74,7 +74,7 @@
 /* Hovering the head lights up the whole row, open or not, so the highlight
    never stops halfway down an open code. */
 .dtc-row:has(.dtc-row-head:hover) {
-  background-color: #191919;
+  background-color: var(--raised-2);
 }
 
 .dtc-row-head {
@@ -318,7 +318,7 @@
   padding: 24px;
   /* Dim and blur what's behind. The blur carries some of the dimming, so
      the tint is lighter than it would need to be on its own. */
-  background-color: rgba(0, 0, 0, 0.5);
+  background-color: var(--backdrop);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
 }

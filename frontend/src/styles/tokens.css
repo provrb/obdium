@@ -1,13 +1,13 @@
-/* Colour tokens: every screen takes its colours from here, so a theme (a
-   light one, issue #67) is a second set of these values rather than edits
-   across every stylesheet.
-
-   These are the shipped app's colours, unchanged. The design prototype
-   (prototype/shell/shell.css) sets some of the same names to the new look's
-   values, which is how its screens preview that look. Colours used only
-   once are still written in place in their stylesheet. */
+/* Colour tokens: every screen takes its colours from here, never written in
+   place, so that the themes in Preferences reach all of it. These are the
+   default theme's; prototype/shell/shell.css changes some of them for the
+   new look. The other themes set every one of them (lib/themes.ts), so a
+   token added here needs a value there too. */
 
 :root {
+  /* For what the browser draws, such as a number field's arrows. */
+  --scheme: dark;
+
   /* Surfaces, darkest first. */
   --panel: #0f0f0f;
   --page: #121212;
@@ -17,19 +17,24 @@
   --raised-3: #1f1f1f;
   --hover-2: #2a2a2a;
   --pressed: #2b2b2b;
-  --scroll-thumb: #29272c;
+  --scroll-thumb: #2e2c31;
 
   /* Lines. */
   --line-soft: #202020;
   --line-faint: #242424;
   --line: #262626;
   --line-2: #333333;
+  --line-hover: #444444;
+  --line-focus: #4a4650;
   --rule: #494949;
 
   /* Text, brightest first. */
   --text: #f7f3ff;
   --text-body: #f0e9f9;
   --marker: #f3f3f2;
+  --marker-hover: #ffffff;
+  /* On something filled with --marker. */
+  --on-marker: #121212;
   --text-cool: #d4dadf;
   --text-soft: #c9c3d1;
   --quiet: #a8a2b0;
@@ -43,5 +48,20 @@
   --warn: #e0b15a;
   --bad: #eb6b6b;
   --blue: #3b8ed6;
+  --graph: #3b8ed6;
   --note: #c9b38a;
+  --violet: #a98ae6;
+  --teal: #4fc1c0;
+  --pink: #e68ac0;
+
+  /* A switch that is on, and its knob. */
+  --accent: #1a69ae;
+  --on-accent: #f3f3f2;
+
+  /* Laid over other things. --ink is what faint patterns are drawn in, as
+     channels so each can set its own opacity. */
+  --ink: 255 255 255;
+  --selection: rgb(90 162 230 / 0.35);
+  --shadow: rgb(0 0 0 / 0.5);
+  --backdrop: rgb(0 0 0 / 0.5);
 }

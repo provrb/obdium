@@ -6,6 +6,7 @@ import { Select } from "../components/Select";
 import { Switch } from "../components/Switch";
 import { scrollFade } from "../lib/scrollFade";
 import { createStore, useStore } from "../lib/store";
+import { findTheme, THEMES, type Theme } from "../lib/themes";
 import { connection } from "../state/connection";
 import { chooseProvider, currentProvider, dtcs } from "../state/dtcs";
 import { saveUnitPreference, settings, updateSettings, type UnitPreferences } from "../state/settings";
@@ -171,6 +172,35 @@ function UnitRow({ type, label, items }: (typeof UNIT_CHOICES)[number]) {
   );
 }
 
+/** A theme as a small picture of itself: its sidebar, page and colours. */
+function ThemeButton({ theme, chosen }: { theme: Theme; chosen: boolean }) {
+  return (
+    <button type="button" role="radio" aria-checked={chosen} className={chosen ? "set-theme on" : "set-theme"} onClick={() => updateSettings({ theme: theme.id })}>
+      <span className="set-theme-look" style={{ background: theme.page }} aria-hidden="true">
+        <span style={{ background: theme.panel }} />
+        {[theme.accent, theme.good, theme.bad].map((colour, i) => (
+          <i key={i} style={{ background: colour }} />
+        ))}
+      </span>
+      <span className="set-theme-name">{theme.name}</span>
+    </button>
+  );
+}
+
+function ThemeRow({ label, themes }: { label: string; themes: Theme[] }) {
+  const current = findTheme(useStore(settings, (s) => s.values.theme));
+  return (
+    <StackedRow words={`theme colors colours ${label} mode ${themes.map((theme) => theme.name).join(" ")}`}>
+      <span className="set-label">{label}</span>
+      <div className="set-themes" role="radiogroup" aria-label={`${label} themes`}>
+        {themes.map((theme) => (
+          <ThemeButton key={theme.id} theme={theme} chosen={theme === current} />
+        ))}
+      </div>
+    </StackedRow>
+  );
+}
+
 /** `about` is the last group, for a shell that has something to say there. */
 export function Settings({ about }: { about?: ReactNode }) {
   const values = useStore(settings, (s) => s.values);
@@ -208,6 +238,11 @@ export function Settings({ about }: { about?: ReactNode }) {
         {found === 0 && <div className="set-none">No preferences match.</div>}
         <div className={query ? "set-columns searching" : "set-columns"} ref={columns}>
           <div className="set-column">
+            <SettingsGroup title="Appearance">
+              <ThemeRow label="Dark" themes={THEMES.filter((theme) => !theme.light)} />
+              <ThemeRow label="Light" themes={THEMES.filter((theme) => theme.light)} />
+            </SettingsGroup>
+
             <SettingsGroup title="Units">
               {UNIT_CHOICES.map((choice) => (
                 <UnitRow key={choice.type} {...choice} />

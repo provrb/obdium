@@ -104,7 +104,7 @@
   margin-bottom: 10px;
   height: 22px;
   width: 90px;
-  background-color: #292929;
+  background-color: var(--hover-2);
   color: var(--text);
   font-weight: 700;
   font-size: 0.8em;

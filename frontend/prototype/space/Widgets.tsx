@@ -66,7 +66,7 @@ export function widgetTitle(widget: Widget): string {
   return widget.kind === "graph" && widget.bindings.length > 1 ? `${name} and ${widget.bindings.length - 1} more` : name;
 }
 
-export const SERIES_COLOURS = ["var(--blue)", "var(--warn)", "var(--good)", "#a98ae6"];
+export const SERIES_COLOURS = ["var(--blue)", "var(--warn)", "var(--good)", "var(--violet)"];
 
 /** How old a reading is, once it stops being current. A live reading says
  *  nothing: that's the normal case, and the number moving already shows it. */

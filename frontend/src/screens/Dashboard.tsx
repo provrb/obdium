@@ -10,7 +10,7 @@ import { clearCards, dashboard, toggleDimmed, togglePaused, type Card } from "..
 import { reportMatches, useSearchQuery } from "../state/ui";
 import { Screen } from "./Screen";
 
-const quietButton = { backgroundColor: "#1f1f1f", width: 105, marginTop: -5 };
+const quietButton = { backgroundColor: "var(--raised-3)", width: 105, marginTop: -5 };
 
 /** A card as it was at the moment being looked at. */
 function pastCard(card: Card): Card {

@@ -30,7 +30,7 @@
 /* Agent access: what agents did goes under the setup when there's no room
    beside it. */
 @media (max-width: 1080px) {
-  .agent-panes { flex-direction:column; overflow-y:auto; scrollbar-width:thin; scrollbar-color:#2e2c31 transparent }
+  .agent-panes { flex-direction:column; overflow-y:auto; scrollbar-width:thin; scrollbar-color:var(--scroll-thumb) transparent }
   .agent-setup { flex:none; overflow:visible }
   .agent-feed { flex:1 0 220px }
 }
@@ -49,9 +49,9 @@
 .alt-dialog {
   margin:auto; width:min(440px,92vw); padding:0; background:var(--panel);
   color:var(--text); font:13px/1.55 var(--ui); border:1px solid var(--line-2);
-  border-radius:var(--r-pop); box-shadow:0 20px 48px rgb(0 0 0 / .5); overflow-wrap:anywhere;
+  border-radius:var(--r-pop); box-shadow:0 20px 48px var(--shadow); overflow-wrap:anywhere;
 }
-.alt-dialog::backdrop { background:rgb(0 0 0 / .55) }
+.alt-dialog::backdrop { background:var(--backdrop) }
 .alt-dialog > header {
   display:flex; justify-content:space-between; align-items:center; gap:12px;
   padding:10px 10px 10px 16px; border-bottom:1px solid var(--line);

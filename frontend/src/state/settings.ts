@@ -2,6 +2,7 @@
 // previous frontend saved them, so existing users keep theirs.
 
 import { createStore } from "../lib/store";
+import { applyTheme, DEFAULT_THEME } from "../lib/themes";
 import { emit, invoke } from "../tauri";
 
 export interface UnitPreferences {
@@ -20,6 +21,8 @@ export interface ConnectionConfig {
 }
 
 export interface UserSettings {
+  /** A theme's id (lib/themes.ts). */
+  theme: string;
   saveDtcs: boolean;
   autoCheckCodes: boolean;
   autoConnect: boolean;
@@ -35,6 +38,7 @@ export interface UserSettings {
 const SETTINGS_KEY = "userSettings";
 
 const defaults: UserSettings = {
+  theme: DEFAULT_THEME,
   saveDtcs: false,
   autoCheckCodes: false,
   autoConnect: false,
@@ -94,6 +98,7 @@ function persist() {
 export function updateSettings(patch: Partial<UserSettings>) {
   settings.set(({ values }) => ({ values: { ...values, ...patch } }));
   persist();
+  if (patch.theme !== undefined) applyTheme(patch.theme);
   if ("hideAi" in patch) applyHideAi(Boolean(patch.hideAi));
   if ("deleteLogsOnExit" in patch) applyDeleteLogs();
 }
@@ -121,6 +126,7 @@ function applyHideAi(hidden: boolean) {
 
 /** Applies what must take effect when the app starts. */
 export function applyStartupSettings() {
+  applyTheme(settings.get().values.theme);
   if (settings.get().values.hideAi) applyHideAi(true);
   applyDeleteLogs();
 }

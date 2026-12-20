@@ -98,7 +98,7 @@
   background: var(--line);
 }
 .sb-line.has {
-  background: #5d5864;
+  background: var(--rule);
 }
 .sb-tick {
   position: absolute;
@@ -158,11 +158,11 @@
   padding: 4px;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: #2e2c31 transparent;
+  scrollbar-color: var(--scroll-thumb) transparent;
   background: var(--raised);
   border: 1px solid var(--line-2);
   border-radius: var(--r-pop);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+  box-shadow: 0 12px 32px var(--shadow);
 }
 .sb-marker {
   display: flex;
@@ -317,7 +317,7 @@
   border: 1px solid var(--line-2);
 }
 .al-form .ws-field:focus {
-  border-color: #55505c;
+  border-color: var(--line-focus);
 }
 .al-form small {
   color: var(--faint);

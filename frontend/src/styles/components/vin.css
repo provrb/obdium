@@ -2,7 +2,7 @@
 
 .vin {
   font-size: 16px;
-  color: #bdbdbd;
+  color: var(--text-soft);
   margin-left: 1px;
   font-weight: 500;
 }

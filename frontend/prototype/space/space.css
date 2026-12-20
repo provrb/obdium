@@ -54,7 +54,7 @@
   min-height: 100%;
   align-content: start;
   --dot-opacity: 0.045;
-  background-image: radial-gradient(circle, rgb(255 255 255 / var(--dot-opacity)) 1px, transparent 1.5px);
+  background-image: radial-gradient(circle, rgb(var(--ink) / var(--dot-opacity)) 1px, transparent 1.5px);
 }
 .sp-canvas.editing {
   --dot-opacity: 0.16;
@@ -95,20 +95,20 @@
   outline-offset: 1px;
 }
 .wd.selected {
-  border-color: #55505c;
+  border-color: var(--line-focus);
 }
 /* Picked up: lifted above the grid, following the pointer. */
 .wd.dragged {
   z-index: 5;
   border-color: var(--line-2);
-  box-shadow: 0 16px 40px rgb(0 0 0 / 0.5);
+  box-shadow: 0 16px 40px var(--shadow);
   pointer-events: none;
 }
 /* Where it will land. */
 .sp-drop {
-  border: 1px dashed #4a4650;
+  border: 1px dashed var(--line-focus);
   border-radius: var(--r-card);
-  background: rgb(255 255 255 / 0.025);
+  background: rgb(var(--ink) / 0.025);
 }
 
 .wd-head {
@@ -477,7 +477,7 @@
   margin-top: 4px;
   overflow: auto;
   scrollbar-width: thin;
-  scrollbar-color: #2e2c31 transparent;
+  scrollbar-color: var(--scroll-thumb) transparent;
 }
 .wd-row {
   display: flex;
@@ -750,7 +750,7 @@ textarea.wd-notes:focus {
   outline: none;
 }
 .alt-dialog .ws-field:focus {
-  border-color: #55505c;
+  border-color: var(--line-focus);
   outline: none;
 }
 .ws-field[aria-invalid="true"] {
@@ -787,7 +787,7 @@ textarea.wd-notes:focus {
   justify-content: center;
   align-items: flex-start;
   padding-top: max(48px, 8vh);
-  background: rgb(0 0 0 / 0.55);
+  background: var(--backdrop);
 }
 .pk {
   width: min(880px, 92vw);
@@ -798,7 +798,7 @@ textarea.wd-notes:focus {
   background: var(--panel);
   border: 1px solid var(--line-2);
   border-radius: var(--r-pop);
-  box-shadow: 0 20px 48px rgb(0 0 0 / 0.5);
+  box-shadow: 0 20px 48px var(--shadow);
   font: 13px/1.4 var(--ui);
   font-feature-settings: "cv11", "ss01";
   color: var(--text);
@@ -848,7 +848,7 @@ textarea.wd-notes:focus {
   padding: 8px;
   overflow: auto;
   scrollbar-width: thin;
-  scrollbar-color: #2e2c31 transparent;
+  scrollbar-color: var(--scroll-thumb) transparent;
   border-right: 1px solid var(--line);
 }
 .pk-kinds button {
@@ -897,7 +897,7 @@ textarea.wd-notes:focus {
   color: var(--faint);
 }
 .pk-search:focus-within {
-  border-color: #4a4650;
+  border-color: var(--line-focus);
 }
 .pk-search input {
   flex: 1;
@@ -917,7 +917,7 @@ textarea.wd-notes:focus {
   margin-top: 8px;
   overflow: auto;
   scrollbar-width: thin;
-  scrollbar-color: #2e2c31 transparent;
+  scrollbar-color: var(--scroll-thumb) transparent;
 }
 .pk-source {
   display: flex !important;
@@ -992,7 +992,7 @@ textarea.wd-notes:focus {
 .pk-source.on .pk-check {
   background: var(--marker);
   border-color: var(--marker);
-  color: #121212;
+  color: var(--on-marker);
 }
 .pk-source.on .pk-name {
   color: var(--text);

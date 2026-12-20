@@ -107,13 +107,13 @@
   outline: none;
   color: var(--text);
   font: 13px var(--ui, "Montserrat", sans-serif);
-  color-scheme: dark;
+  color-scheme: var(--scheme);
 }
 .pid-field input::placeholder {
   color: var(--fainter);
 }
 .pid-field input:focus {
-  border-color: #4a4650;
+  border-color: var(--line-focus);
 }
 .pid-field input.code,
 .pid-command {
@@ -147,7 +147,7 @@
 }
 .unit-toggle:hover,
 .unit-toggle[aria-expanded="true"] {
-  border-color: #4a4650;
+  border-color: var(--line-focus);
 }
 .unit-menu {
   position: absolute;
@@ -159,7 +159,7 @@
   background: var(--raised);
   border: 1px solid var(--line-2);
   border-radius: var(--r-card, 8px);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+  box-shadow: 0 12px 32px var(--shadow);
 }
 .unit-group {
   display: flex;

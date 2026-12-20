@@ -90,7 +90,7 @@
   display: flex;
   grid-column: 1 / -1;
   grid-row: 3;
-  background-color: #181818;
+  background-color: var(--raised);
   height: 20px;
   align-items: center;
   vertical-align: middle;

@@ -40,8 +40,8 @@
 }
 
 .btn:disabled {
-  background-color: #252525;
-  color: #aaa;
+  background-color: var(--line);
+  color: var(--quiet);
   cursor: not-allowed;
   opacity: 0.6;
 }
@@ -139,7 +139,7 @@
 }
 
 .dropdown-menu li:focus-visible {
-  outline: 2px solid var(--blue, #5aa2e6);
+  outline: 2px solid var(--blue);
   outline-offset: -2px;
 }
 
@@ -216,10 +216,11 @@
 }
 
 input:checked + .slider {
-  background-color: #1a69ae;
+  background-color: var(--accent);
 }
 
 input:checked + .slider::before {
+  background-color: var(--on-accent);
   transform: translateX(22px);
 }
 
@@ -230,7 +231,7 @@ input:disabled + .slider {
 }
 
 input:disabled + .slider::before {
-  background-color: #424242;
+  background-color: var(--fainter);
 }
 
 /* Serial port list: every port carries a tag saying how its check went */

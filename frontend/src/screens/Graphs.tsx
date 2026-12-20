@@ -21,8 +21,10 @@ import { isRecorded, latest, longestGap, now, samplesOf, seriesKey, unitOf, useT
 import { Select } from "../components/Select";
 import { scrollFade } from "../lib/scrollFade";
 import { useStore } from "../lib/store";
+import { tokenColour } from "../lib/themes";
 import { onScreen } from "../state/demand";
 import { graphReadings, type Reading } from "../state/readings";
+import { settings } from "../state/settings";
 import { reportMatches, useSearchQuery } from "../state/ui";
 import { Screen } from "./Screen";
 
@@ -33,10 +35,6 @@ const MAX_GRAPHS = 4;
 // How far the pointer must move before a press on a reading becomes a drag
 // instead of a click.
 const DRAG_THRESHOLD = 6;
-
-// Every graph is drawn in the same colour.
-const GRAPH_COLOR = "#3b8ed6";
-const MARK_COLOR = "#e0a94a";
 
 // The reading list can be dragged wider or narrower, within these limits.
 const LIST_WIDTH_KEY = "graphListWidth";
@@ -94,6 +92,7 @@ export function Graphs() {
   graphsRef.current = graphs;
   const sidebar = useRef<HTMLDivElement>(null);
   const query = useSearchQuery("graphs");
+  const theme = useStore(settings, (s) => s.values.theme);
 
   // Keep the list in alphabetical order.
   const list = [...readings.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
@@ -329,8 +328,9 @@ export function Graphs() {
             <br />
             FOUR AT A TIME, MAX.
           </div>
+          {/* A chart keeps the colours it was made with, so a new theme makes new ones. */}
           {graphs.map((graph) => (
-            <GraphCard key={graph.id} graph={graph} reading={readings.get(graph.reading)} onWindow={(seconds) => setWindow(graph.id, seconds)} onClose={() => closeGraph(graph.id)} />
+            <GraphCard key={`${graph.id} ${theme}`} graph={graph} reading={readings.get(graph.reading)} onWindow={(seconds) => setWindow(graph.id, seconds)} onClose={() => closeGraph(graph.id)} />
           ))}
         </div>
       </div>
@@ -342,12 +342,17 @@ export function Graphs() {
 type Marks = Map<number, string>;
 
 function createChart(canvas: HTMLCanvasElement, marks: { current: Marks }) {
+  // Every graph is drawn in the same colour.
+  const graphColour = tokenColour("--graph");
+  const markColour = tokenColour("--warn");
+  const faint = tokenColour("--faint");
+
   // What is being graphed and its unit are shown in the card's header, so
   // the chart itself only needs quiet axes and the line.
   const axis = {
     border: { display: false },
-    grid: { color: "#1f1f1f", drawTicks: false },
-    ticks: { color: "#615c68", font: chartFont, padding: 8 },
+    grid: { color: tokenColour("--raised-3"), drawTicks: false },
+    ticks: { color: faint, font: chartFont, padding: 8 },
   };
 
   return new Chart(canvas.getContext("2d")!, {
@@ -357,7 +362,7 @@ function createChart(canvas: HTMLCanvasElement, marks: { current: Marks }) {
         id: "marks",
         afterDatasetsDraw({ ctx, chartArea, scales }) {
           ctx.save();
-          ctx.strokeStyle = MARK_COLOR;
+          ctx.strokeStyle = markColour;
           ctx.setLineDash([3, 3]);
           for (const index of marks.current.keys()) {
             const x = scales.x.getPixelForValue(index);
@@ -375,7 +380,7 @@ function createChart(canvas: HTMLCanvasElement, marks: { current: Marks }) {
       datasets: [
         {
           data: [] as (number | null)[],
-          borderColor: GRAPH_COLOR,
+          borderColor: graphColour,
           borderWidth: 2,
           tension: 0.3,
           // Shade between the line and the bottom of the chart. (Plain
@@ -387,8 +392,8 @@ function createChart(canvas: HTMLCanvasElement, marks: { current: Marks }) {
             const area = context.chart.chartArea;
             if (!area) return "transparent";
             const gradient = context.chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
-            gradient.addColorStop(0, hexToRgba(GRAPH_COLOR, 0.28));
-            gradient.addColorStop(1, hexToRgba(GRAPH_COLOR, 0));
+            gradient.addColorStop(0, hexToRgba(graphColour, 0.28));
+            gradient.addColorStop(1, hexToRgba(graphColour, 0));
             return gradient;
           },
         },
@@ -404,16 +409,16 @@ function createChart(canvas: HTMLCanvasElement, marks: { current: Marks }) {
         title: { display: false },
         tooltip: {
           displayColors: false,
-          backgroundColor: "#0f0f0f",
-          borderColor: "#262626",
+          backgroundColor: tokenColour("--panel"),
+          borderColor: tokenColour("--line"),
           borderWidth: 1,
-          titleColor: "#615c68",
-          bodyColor: "#f7f3ff",
+          titleColor: faint,
+          bodyColor: tokenColour("--text"),
           titleFont: chartFont,
           bodyFont: { ...chartFont, size: 13, weight: "bold" },
           padding: 8,
           footerFont: chartFont,
-          footerColor: MARK_COLOR,
+          footerColor: markColour,
           callbacks: { footer: ([item]) => (item && marks.current.get(item.dataIndex)) || "" },
         },
       },

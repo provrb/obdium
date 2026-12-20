@@ -39,15 +39,16 @@ export interface SpaceEntry {
   openedAt: number;
 }
 
+/** Each theme has its own shade of these (src/lib/themes.ts). */
 export const ACCENTS = {
-  grey: "#8f8a96",
-  blue: "#5aa2e6",
-  green: "#6fcf97",
-  amber: "#e0b15a",
-  red: "#ec7b72",
-  violet: "#a98ae6",
-  teal: "#4fc1c0",
-  pink: "#e68ac0",
+  grey: "var(--dim)",
+  blue: "var(--blue)",
+  green: "var(--good)",
+  amber: "var(--warn)",
+  red: "var(--bad)",
+  violet: "var(--violet)",
+  teal: "var(--teal)",
+  pink: "var(--pink)",
 } as const;
 export type Accent = keyof typeof ACCENTS;
 

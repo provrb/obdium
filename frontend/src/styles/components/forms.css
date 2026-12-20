@@ -99,7 +99,7 @@
 .vin-input {
   position: relative;
   font-size: 0.95rem;
-  background-color: #171717;
+  background-color: var(--raised);
   border-radius: 4px;
   padding: 6px 20px;
   margin-top: -5px;

@@ -31,7 +31,7 @@ export const PAGES: Page[] = [
   { screen: "edit", title: "PIDs", section: "vehicle", aliases: ["supported pids", "custom pid", "parameters"] },
   { screen: "terminal", title: "Terminal", section: "tools", aliases: ["console", "at commands", "elm327"] },
   { screen: "agent", title: "Agent access", section: "tools", aliases: ["mcp", "ai", "claude", "server"] },
-  { screen: "settings", title: "Preferences", section: "tools", aliases: ["settings", "units", "options"] },
+  { screen: "settings", title: "Preferences", section: "tools", aliases: ["settings", "units", "options", "theme", "dark mode", "light mode"] },
   { screen: "connect-settings", title: "Connection", section: null, aliases: ["connect", "adapter", "serial port", "baud", "protocol"] },
   { screen: "library", title: "Spaces", section: null, aliases: ["library", "workspaces", "templates"] },
   { screen: "trash", title: "Trash", section: null, aliases: ["deleted spaces", "restore", "recover", "bin"] },

@@ -26,7 +26,7 @@
   background: var(--raised);
   border: 1px solid var(--line-2);
   border-radius: 8px;
-  box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+  box-shadow: 0 12px 32px var(--shadow);
   color: var(--text);
   font: 500 13px/1.4 var(--ui, inherit);
   font-feature-settings: "cv11", "ss01";
@@ -58,7 +58,7 @@
   height: 15px;
   margin-top: 6px;
   border: 2px solid var(--line-2);
-  border-top-color: var(--quiet, #a8a2b0);
+  border-top-color: var(--quiet);
   border-radius: 50%;
   animation: notice-spin 900ms linear infinite;
 }
@@ -78,7 +78,7 @@
 .notice-text small {
   display: block;
   margin-top: 2px;
-  color: var(--quiet, #a8a2b0);
+  color: var(--quiet);
   font-size: 12px;
   font-weight: 400;
 }
@@ -113,14 +113,14 @@
   color: var(--text);
 }
 .notice button:focus-visible {
-  outline: 2px solid var(--blue, #5aa2e6);
+  outline: 2px solid var(--blue);
   outline-offset: -2px;
 }
 
 .notice-more {
   align-self: flex-end;
   padding: 2px 10px;
-  color: var(--quiet, #a8a2b0);
+  color: var(--quiet);
   font: 12px var(--ui, inherit);
 }
 
