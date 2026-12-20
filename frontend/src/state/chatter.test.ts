@@ -47,8 +47,9 @@ describe("what OBDium says", () => {
       expect(REFUSED).toContain(heardLine({ to: "7E0", ask: "reading", outcome: "refused" }, seed).heard);
       expect(SILENT).toContain(heardLine({ to: "17", ask: "who", outcome: "silent" }, seed).heard);
     }
-    // A long check doesn't say the same thing every time.
-    expect(new Set([0, 1, 2].map((seed) => heardLine({ to: "17", ask: "who", outcome: "silent" }, seed).heard)).size).toBe(3);
+    // A long check doesn't say the same thing every time, but silence is just that.
+    expect(new Set([0, 1, 2].map((seed) => heardLine({ to: "7E0", ask: "reading", outcome: "refused" }, seed).heard)).size).toBe(3);
+    expect(heardLine({ to: "17", ask: "who", outcome: "silent" }, 2).heard).toBe("(no answer)");
   });
 
   it("says hello again to a computer that went quiet", () => {

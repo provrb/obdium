@@ -90,9 +90,9 @@ export function askedLine({ to, ask, block, reading }: Said, before?: Exchange |
   }
 }
 
-export const SILENT = ["(no answer)", "(silence)", "(crickets)"];
+export const SILENT = ["(no answer)"];
 export const REFUSED = ["Don't have that.", "Not mine.", "Not here."];
-export const HERE = ["Here you go.", "Sure, here.", "Coming right up.", "Got it, here."];
+export const HERE = ["Here you go.", "Here."];
 export const WHO = ["I'm", "It's", "This is"];
 export const CLEAR = ["All clear, none stored.", "None stored. All good."];
 /** Each computer is sure of itself, faults and all. */
