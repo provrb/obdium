@@ -1997,8 +1997,6 @@ body {
 .check-chatter-said.ours {
   flex: 0 1000 auto;
   color: var(--text-soft);
-  /* OBDium's line goes out a few letters at a time. */
-  animation: chatter-type 0.2s steps(10, end) both;
 }
 .check-chatter-said.theirs {
   flex: 0 1 auto;
@@ -2046,10 +2044,6 @@ body {
 }
 @keyframes chatter-in {
   from { opacity: 0; transform: translateY(40%); }
-}
-@keyframes chatter-type {
-  from { clip-path: inset(0 100% 0 0); }
-  to { clip-path: inset(0 0 0 0); }
 }
 @keyframes chatter-dot {
   from { opacity: 0; }
