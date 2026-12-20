@@ -91,11 +91,12 @@ export function askedLine({ to, ask, block, reading }: Said, before?: Exchange |
 }
 
 export const SILENT = ["(no answer)", "(silence)", "(crickets)"];
-export const REFUSED = ["Don't have that.", "Not mine, sorry.", "Nope, not here."];
+export const REFUSED = ["Don't have that.", "Not mine.", "Not here."];
 export const HERE = ["Here you go.", "Sure, here.", "Coming right up.", "Got it, here."];
 export const WHO = ["I'm", "It's", "This is"];
 export const CLEAR = ["All clear, none stored.", "None stored. All good."];
-export const UH_OH = ["Um…", "Well…", "Uh-oh…"];
+/** Each computer is sure of itself, faults and all. */
+export const FOUND = ["I have", "Yes,", "On record,"];
 
 /** What the car says back, in its own words around what it said. */
 export function heardLine({ ask, outcome, text }: Said, seed = 0): Pick<Exchange, "lead" | "heard" | "exact"> {
@@ -104,7 +105,7 @@ export function heardLine({ ask, outcome, text }: Said, seed = 0): Pick<Exchange
   if (outcome === "refused") return say(pick(REFUSED, seed));
   if (!text) return say(pick(HERE, seed));
   if (ask === "faults" && text === "None stored") return say(pick(CLEAR, seed));
-  return { lead: pick(ask === "faults" ? UH_OH : WHO, seed), heard: text, exact: true };
+  return { lead: pick(ask === "faults" ? FOUND : WHO, seed), heard: text, exact: true };
 }
 
 let next = 0;

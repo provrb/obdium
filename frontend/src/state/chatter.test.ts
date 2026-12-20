@@ -13,7 +13,7 @@ vi.mock("../tauri", () => ({
   invoke: async () => null,
   appWindow: () => ({ close() {} }),
 }));
-const { askedLine, heardLine, heard, wait, nextUp, chatter, KEPT, PAUSE, HOLD, SILENT, REFUSED, HERE, WHO, CLEAR, UH_OH } = await import("./chatter");
+const { askedLine, heardLine, heard, wait, nextUp, chatter, KEPT, PAUSE, HOLD, SILENT, REFUSED, HERE, WHO, CLEAR, FOUND } = await import("./chatter");
 const { noisy } = await import("../components/CheckChatter");
 const { checkCar, maker } = await import("./maker");
 type Said = import("./chatter").Said;
@@ -39,7 +39,7 @@ describe("what OBDium says", () => {
   it("gives the car's reply in its own words, around what it said", () => {
     const part = heardLine({ to: "01", ask: "who", outcome: "answered", text: "07K 906 055 CL" }, 1);
     expect(part).toEqual({ lead: WHO[1], heard: "07K 906 055 CL", exact: true });
-    expect(heardLine({ to: "01", ask: "faults", outcome: "answered", text: "2 faults: P0300, 00285" }, 2)).toEqual({ lead: UH_OH[2], heard: "2 faults: P0300, 00285", exact: true });
+    expect(heardLine({ to: "01", ask: "faults", outcome: "answered", text: "2 faults: P0300, 00285" }, 2)).toEqual({ lead: FOUND[2], heard: "2 faults: P0300, 00285", exact: true });
     expect(CLEAR).toContain(heardLine({ to: "03", ask: "faults", outcome: "answered", text: "None stored" }, 5).heard);
     // Words of its own say nothing it didn't.
     for (let seed = 0; seed < 6; seed++) {
