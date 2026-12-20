@@ -56,6 +56,37 @@ describe("checking a car again", () => {
   });
 });
 
+describe("values in blocks", () => {
+  const id = "mfr.200-201.2103.24-24";
+  const names = () => maker.get().car!.readings.map((one) => one.name);
+
+  it("join the list once the car has answered them", () => {
+    checkCar(true);
+    progress({ done: 4, answers: [answer("a"), { id, value: { value: 90, unit: "°C", text: null } }] });
+    progress({ done: 4, finished: true });
+    expect(names()).toEqual(["a", "b", "c", "Temperature, value 2"]);
+    expect(maker.get().car!.readings[3].unit).toBe("°C");
+    expect(maker.get().answered!.has(id)).toBe(true);
+    checkCar(true);
+    progress({ done: 4, finished: true, answers: [answer("a")] });
+    expect(names()).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("who the computers are", () => {
+  it("is kept with the car, since a part number doesn't change", () => {
+    const saved = vi.spyOn(localStorage, "setItem");
+    const part = "mfr.200-201.1A9B.0-0";
+    checkCar(true);
+    progress({ done: 4, answers: [{ id: part, value: { value: 0, unit: "", text: "07K 906 055 CL" } }] });
+    progress({ done: 4, finished: true });
+    expect(maker.get().car!.readings.find((one) => one.id === part)).toMatchObject({ name: "Part number", system: "Identification" });
+    const stored = JSON.parse(saved.mock.calls.at(-1)![1] as string);
+    expect(stored.cars[stored.last].texts).toEqual({ [part]: "07K 906 055 CL" });
+    saved.mockRestore();
+  });
+});
+
 describe("the progress bar", () => {
   it("fills one part and then the other", () => {
     const full = (done: number) => parts({ done, total: 110, first: 10 }).map((part) => part.full);

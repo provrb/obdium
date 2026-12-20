@@ -126,13 +126,16 @@ fn read_reply(raw: &str, request: &Request) -> Reply {
         .filter_map(|i| u8::from_str_radix(&request.code[i * 2..i * 2 + 2], 16).ok())
         .collect();
     let mut reply = Reply::Silent;
+    // What the answer repeats of the request. Faults (19) repeat only which
+    // report it is: the mask asked for comes back as the one it has.
+    let repeated = if code.first() == Some(&0x19) { 1 } else { code.len().saturating_sub(1) };
     for (_, payload, _) in whole_messages(&lines) {
         match payload.as_slice() {
             [0x7F, ..] => reply = Reply::Refused,
             [service, rest @ ..]
-                if *service == code[0] + 0x40 && rest.starts_with(&code[1..]) =>
+                if *service == code[0] + 0x40 && rest.starts_with(&code[1..1 + repeated]) =>
             {
-                return Reply::Data(rest[code.len() - 1..].to_vec());
+                return Reply::Data(rest[repeated..].to_vec());
             }
             _ => {}
         }
@@ -148,12 +151,13 @@ impl OBD {
     }
 
     pub(crate) fn is_aimed(&self) -> bool {
-        !self.aim.set.is_empty()
+        !self.aim.set.is_empty() || self.channel.is_some()
     }
 
     /// Puts the adapter back to how ordinary requests expect it.
     pub(crate) fn aim_at_everyone(&mut self) {
         use Setting::*;
+        self.close_channel();
         let set = std::mem::take(&mut self.aim.set);
         let protocol = self.aim.protocol.clone().unwrap_or_default();
         let wide = protocol.ends_with(['7', '9']);
@@ -243,6 +247,20 @@ impl OBD {
         if self.replay_requests || !self.is_connected() {
             return (Reply::Impossible, String::new());
         }
+        if let Some(computer) = request.tp20() {
+            // Ids of 11 bits at 500 kbit/s, like the car these are for.
+            if self.can_protocol() != Some('6') {
+                return (Reply::Impossible, String::new());
+            }
+            if self.channel.is_none() {
+                if self.sends_to_everyone() {
+                    return (Reply::OutOfReach, String::new());
+                }
+                self.aim_at_everyone();
+            }
+            return self.ask_block(request, computer);
+        }
+        self.close_channel();
         let hears_everyone = ("7E0"..="7E7").contains(&request.to.as_str())
             && request.to.len() == 3
             && request.extended.is_empty();
@@ -423,6 +441,15 @@ mod tests {
                 "22D112", "ATFCSM0", "ATCEA", "ATAR", "ATSH7DF", "010C"
             ]
         );
+    }
+
+    #[test]
+    fn faults_come_with_the_mask_they_have() {
+        let faults = request("714", "77E", "", "", "1902FF");
+        let reply = "77E 07 59 02 FF D1 11 00 08 \r\r";
+        assert_eq!(read_reply(reply, &faults), Reply::Data(vec![0xFF, 0xD1, 0x11, 0x00, 0x08]));
+        let reply = "77E 03 59 02 7F \r\r";
+        assert_eq!(read_reply(reply, &faults), Reply::Data(vec![0x7F]));
     }
 
     #[test]

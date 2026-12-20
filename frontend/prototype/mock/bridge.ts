@@ -11,6 +11,7 @@ import {
   PID_INDEX,
   READINESS,
   MAKER_COMMON,
+  MAKER_HIDDEN,
   MAKER_READINGS,
   MONITOR_TESTS,
   READINGS,
@@ -160,6 +161,8 @@ const handlers: Record<string, (payload: unknown) => void> = {
       const answers = !reading || value === null ? [] : [{ id: reading.id, value: { value, unit: reading.unit, text: reading.states?.[value] ?? null } }];
       const common = MAKER_COMMON.filter(({ from }) => from === i).map(({ id, unit, value, text }) => ({ id, value: { value, unit, text: text ?? null } }));
       send("maker-check", { done: done + 1, total, first, answers, common, finished: false, stopped: false, problem: null }, 0);
+      // The older computers answer at the end.
+      if (done + 1 === total) answers.push(...MAKER_HIDDEN);
       if (done + 1 < total) setTimeout(() => step(done + 1), 150 + Math.random() * 350);
       else send("maker-check", { done: total, total, first, answers: [], finished: true, stopped: false, problem: null, computers: { answered: 2, refused: 1, silent: 3 }, reached: "alone", tried: makerTried }, 50);
     };

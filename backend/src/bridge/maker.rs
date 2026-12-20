@@ -249,10 +249,17 @@ fn check(window: &WebviewWindow, obd: &Mutex<OBD>, car: &CarReadings, mut before
         match &reply {
             Reply::Data(data) => {
                 any = true;
-                lengths.push((index, data.len()));
+                // The shortcuts being tried out are for ordinary requests.
+                if request.tp20().is_none() {
+                    lengths.push((index, data.len()));
+                }
                 answers.extend(
                     car.filled_by(index)
-                        .map(|r| Answer { id: &r.id, value: r.decode(data, preferences) }),
+                        .map(|r| (r, r.decode(data, preferences)))
+                        // Blocks have places that aren't used, and texts
+                        // can be empty.
+                        .filter(|(r, value)| !(r.in_block || r.text.is_some()) || value.is_some())
+                        .map(|(r, value)| Answer { id: &r.id, value }),
                 );
                 for (id, place, value) in common::values(car, index, data, preferences) {
                     if common.get(id).is_none_or(|(best, _)| place < *best) {

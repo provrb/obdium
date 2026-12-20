@@ -195,6 +195,8 @@ pub struct OBD {
 
     /// What the adapter was told to talk to one computer (see `computers.rs`).
     pub(crate) aim: crate::computers::Aim,
+    /// A conversation with a Volkswagen computer (see `tp20.rs`).
+    pub(crate) channel: Option<crate::tp20::Channel>,
 }
 
 /// True if an ELM327 reply contains at least one line of vehicle data
@@ -271,6 +273,11 @@ impl OBD {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn with_link(link: impl Link + 'static) -> Self {
+        Self { connection: Some(Box::new(link)), ..Self::new() }
+    }
+
     pub fn new() -> Self {
         Self {
             requests_path: crate::logs::DEMO_RECORDING.to_string(),
@@ -300,6 +307,7 @@ impl OBD {
             return Ok(());
         }
         self.aim = Default::default();
+        self.channel = None;
 
         self.connection = Address::parse(port)
             .open(baud_rate)

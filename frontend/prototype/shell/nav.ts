@@ -27,6 +27,7 @@ export const PAGES: Page[] = [
   { screen: "vin", title: "Vehicle & VIN", section: "vehicle", aliases: ["vin", "decode", "car"] },
   { screen: "cars", title: "My cars", section: "vehicle", aliases: ["vehicle profiles", "garage", "vehicles", "nickname"] },
   { screen: "maker-readings", title: "Maker readings", section: "vehicle", aliases: ["manufacturer", "mode 22", "enhanced", "extended pids", "oem", "transmission", "obdb"] },
+  { screen: "computers", title: "Computers", section: "vehicle", aliases: ["modules", "ecus", "control units", "units", "network", "gateway"] },
   { screen: "edit", title: "PIDs", section: "vehicle", aliases: ["supported pids", "custom pid", "parameters"] },
   { screen: "terminal", title: "Terminal", section: "tools", aliases: ["console", "at commands", "elm327"] },
   { screen: "agent", title: "Agent access", section: "tools", aliases: ["mcp", "ai", "claude", "server"] },

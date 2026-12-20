@@ -61,6 +61,16 @@ pub struct MakerSource {
 
 /// Maker services that only read.
 const MAKER_SERVICES: [&str; 2] = ["21", "22"];
+/// Other requests that only read, whole: who a computer is, and its faults
+/// (`idents.rs`). Their readings are texts, with a length of 0.
+const MAKER_TEXTS: [&str; 6] = [
+    crate::idents::KWP_WHO,
+    crate::idents::KWP_FAULTS,
+    crate::idents::UDS_FAULTS,
+    crate::idents::UDS_PART,
+    crate::idents::UDS_VERSION,
+    crate::idents::UDS_NAME,
+];
 
 impl MakerSource {
     fn parse(path: &[&str]) -> Result<Self, SourceIdError> {
@@ -79,16 +89,19 @@ impl MakerSource {
             _ => return Err(SourceIdError::Malformed),
         };
         let (to, from) = (hex(to, &[3, 8])?, hex(from, &[3, 8])?);
-        let code = hex(code, &[4, 6])?;
+        let code = hex(code, &[4, 6, 8])?;
         if to.len() != from.len() {
             return Err(SourceIdError::Malformed);
         }
-        if !MAKER_SERVICES.contains(&&code[..2]) {
+        let text = MAKER_TEXTS.contains(&code.as_str());
+        if !text && (code.len() == 8 || !MAKER_SERVICES.contains(&&code[..2])) {
             return Err(SourceIdError::ServiceNotAllowed);
         }
         let (first, length) = bits.split_once('-').ok_or(SourceIdError::Malformed)?;
         let length = number(length)?;
-        if !(1..=32).contains(&length) {
+        // A text has no length in bits; a number has one of up to 32.
+        let fits = (1..=32).contains(&length) || (length == 0 && text);
+        if !fits {
             return Err(SourceIdError::Malformed);
         }
         Ok(Self { to, from, extended, code, first: number(first)?, length: length as u8 })
@@ -258,6 +271,9 @@ mod tests {
     fn parses_and_prints_the_grammar() {
         for id in [
             "obd.01.0C",
+            "mfr.200-201.1A9B.96-0",
+            "mfr.714-77E.22F187.0-0",
+            "mfr.200-219.1802FF00.0-0",
             "obd.01.0C@7E9",
             "obd.02.05",
             "obd.09.02",
@@ -322,6 +338,10 @@ mod tests {
             "mfr.7E0-7E8.22194001.0-8",
             "mfr.7E0-7E8.221940.0-33",
             "mfr.7E0-7E8.221940.0-0",
+            // The VIN, as text or not
+            "mfr.200-201.1A90.0-0",
+            "mfr.7E0-7E8.22F190.0-0",
+            "mfr.200-201.18000000.0-0",
             "mfr.7E0-18DAF1DB.221940.0-8",
             "mfr.7E0.221940.0-8",
             "mfr.7E0-7E8.221940",

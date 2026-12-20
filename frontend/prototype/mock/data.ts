@@ -149,6 +149,48 @@ export const MAKER_READINGS = [
   makerReading("222294", "714", "Battery voltage at the dash", "Electrical", "V", 14.1, "related-make", null, 16),
 ];
 
+/** What a check hears from the Golf's older computers over VW TP 2.0: who
+ *  they are, their faults, and some of their blocks. The window isn't told of
+ *  these until they answer, and makes their names from their ids. */
+const text = (id: string, text: string) => ({ id, value: { value: 0, unit: "", text } });
+const number = (id: string, value: number, unit: string) => ({ id, value: { value, unit, text: null } });
+export const MAKER_HIDDEN = [
+  text("mfr.200-201.1A9B.0-0", "07K 906 055 CL"),
+  text("mfr.200-201.1A9B.96-0", "0010"),
+  text("mfr.200-201.1A9B.208-0", "2.5l R5/4V"),
+  text("mfr.200-201.1802FF00.0-0", "16684 · P0300 Random/Multiple Cylinder Misfire Detected · Implausible signal · intermittent\n00285 · VW's own code · Open or short to ground · present · warning light on"),
+  number("mfr.200-201.2101.0-24", 680, "RPM"),
+  number("mfr.200-201.2101.24-24", 60, "°C"),
+  number("mfr.200-201.2101.48-24", 3.5, "%"),
+  number("mfr.200-201.2102.0-24", 680, "RPM"),
+  number("mfr.200-201.2102.24-24", 18.4, "%"),
+  number("mfr.200-201.2102.48-24", 2.55, "ms"),
+  number("mfr.200-201.2102.72-24", 3.1, "g/s"),
+  number("mfr.200-201.210F.0-24", 0, ""),
+  number("mfr.200-201.210F.24-24", 0, ""),
+  number("mfr.200-201.210F.48-24", 2, ""),
+  number("mfr.200-201.2114.0-24", 0, "°"),
+  number("mfr.200-201.2114.24-24", 1.5, "°"),
+  text("mfr.200-201.2151.0-24", "WVWZZZ1KZDW000000 SAMPLE"),
+  number("mfr.200-201.215D.0-24", 680, "RPM"),
+  number("mfr.200-201.215D.48-24", -1.5, "°"),
+  number("mfr.200-201.21FA.0-24", 12.7, "V"),
+  text("mfr.200-202.1A9B.0-0", "09G 927 750 KT"),
+  text("mfr.200-202.1A9B.208-0", "AQ 250-6F"),
+  text("mfr.200-202.1802FF00.0-0", "None stored"),
+  number("mfr.200-202.2101.0-24", 690, "RPM"),
+  number("mfr.200-202.2101.24-24", 630, "RPM"),
+  number("mfr.200-202.2101.48-24", 0, "RPM"),
+  number("mfr.200-202.2106.0-24", 62, "°C"),
+  text("mfr.200-203.1A9B.0-0", "1K0 907 379 BC"),
+  text("mfr.200-203.1802FF00.0-0", "None stored"),
+  number("mfr.200-203.2101.0-24", 0, "km/h"),
+  number("mfr.200-203.2101.24-24", 0, "km/h"),
+  number("mfr.200-203.2101.48-24", 0, "km/h"),
+  number("mfr.200-203.2101.72-24", 0, "km/h"),
+  number("mfr.200-203.2104.0-24", -1.2, "°"),
+];
+
 /** The plain readings those fill, and what the backend makes of them. */
 export const MAKER_COMMON: { id: string; name: string; from: number; unit: string; value: number; text?: string }[] = [
   { id: "car.oil_pressure", name: "Oil pressure", from: 1, unit: "kPa", value: 235 },

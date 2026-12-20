@@ -11,7 +11,9 @@ use sqlite::{ConnectionThreadSafe, OpenFlags, State};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::str::FromStr;
 
+use crate::blocks::{self, Field};
 use crate::common::{self, Candidate, Filling};
+use crate::idents::{self, Text};
 use crate::polling::{Pace, Place, Wanted};
 use crate::scalar::{Scalar, Unit, UnitPreferences};
 use crate::sources::{Demand, BOOST_CARD, SOURCES};
@@ -39,6 +41,10 @@ pub struct Request {
 impl Request {
     /// What tells it from every other request: "7E0 221940".
     pub fn key(&self) -> String {
+        // All of these are sent to the same id.
+        if let Some(computer) = self.tp20() {
+            return format!("{}-{computer} {}", self.to, self.code);
+        }
         let second = if self.extended.is_empty() { "" } else { "-" };
         format!("{}{second}{} {}", self.to, self.extended, self.code)
     }
@@ -77,6 +83,21 @@ pub struct Reading {
     pub request: usize,
     #[serde(skip)]
     bits: Bits,
+    /// One of the values of a block, which say themselves what unit they are
+    /// in (`blocks.rs`).
+    #[serde(skip)]
+    pub in_block: bool,
+    /// A text in place of a number: who the computer is, or its faults
+    /// (`idents.rs`).
+    #[serde(skip)]
+    pub text: Option<Text>,
+    /// Asked of computers a car may well not have, so the window only hears
+    /// of it once it's answered. Its id says what it is.
+    #[serde(skip)]
+    pub hidden: bool,
+    /// Another model's, from a computer this car has too (`find`).
+    #[serde(skip)]
+    pub borrowed: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -104,6 +125,9 @@ pub struct CarReadings {
     /// in this model year
     #[serde(skip)]
     known: Vec<i64>,
+    /// Those in blocks come last. The window isn't told about them until the
+    /// car has answered: there are thousands, and their ids say it all.
+    #[serde(serialize_with = "listed")]
     pub readings: Vec<Reading>,
     /// Which of them can fill the readings every car shares, best first
     /// (`common.rs`). The window gets their places in `readings`.
@@ -118,6 +142,10 @@ fn places<S: serde::Serializer>(
     to.collect_map(common.iter().map(|(id, found)| {
         (id, found.iter().map(|one| one.reading).collect::<Vec<_>>())
     }))
+}
+
+fn listed<S: serde::Serializer>(readings: &[Reading], to: S) -> Result<S::Ok, S::Error> {
+    to.collect_seq(readings.iter().filter(|reading| !reading.hidden))
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -173,28 +201,41 @@ impl Reading {
 
     /// `data` is the reply without its service and identifier.
     pub fn decode(&self, data: &[u8], preferences: UnitPreferences) -> Option<Value> {
-        let value = self.number(data)?;
+        if let Some(text) = self.text {
+            return Some(Value { value: 0.0, unit: String::new(), text: Some(idents::decode(text, data)?) });
+        }
+        let (value, unit, decimals) = if self.in_block {
+            match blocks::value(data, self.bits.first / 24)? {
+                Field::Number(value, unit, decimals) => (value, unit, decimals),
+                Field::Text(text) => return Some(Value { value: 0.0, unit: String::new(), text: Some(text) }),
+            }
+        } else {
+            (self.number(data)?, self.unit.as_str(), self.decimals)
+        };
         if let Some(states) = &self.states {
             // A state nobody has named yet means nothing to the reader.
             let text = states.get(&(value as i64))?.clone();
             return Some(Value { value: value as f32, unit: String::new(), text: Some(text) });
         }
         // Angles share a unit type with temperatures: leave them be.
-        let known = Unit::from_str(&self.unit).ok().filter(|unit| *unit != Unit::Degrees);
-        let (value, unit) = match known {
+        let known = Unit::from_str(unit).ok().filter(|unit| *unit != Unit::Degrees);
+        let (value, shown) = match known {
             Some(unit) => {
                 let scalar = Scalar::new(value as f32, unit, Some(preferences));
                 (scalar.value as f64, scalar.unit.as_str().to_string())
             }
-            None => (value, self.unit.clone()),
+            None => (value, unit.to_string()),
         };
         // Whole units don't always stay whole when converted.
-        let decimals = if unit == self.unit { self.decimals } else { self.decimals.max(1) };
+        let decimals = if shown == unit { decimals } else { decimals.max(1) };
         let scale = 10f64.powi(decimals as i32);
-        Some(Value { value: ((value * scale).round() / scale) as f32, unit, text: None })
+        Some(Value { value: ((value * scale).round() / scale) as f32, unit: shown, text: None })
     }
 
     fn pace(&self) -> Pace {
+        if self.text.is_some() {
+            return Pace::Rare;
+        }
         let name = self.name.to_lowercase();
         // The sensors themselves only report every minute or so.
         if name.contains("tire") && name.contains("pressure") {
@@ -306,19 +347,30 @@ pub fn find(make: &str, model: &str, year: Option<i32>) -> sqlite::Result<Option
     let mut signals: HashMap<i64, usize> = HashMap::new();
     // For a model that isn't listed, also what the make's other models are
     // known to have in that year. The make's own list leaves some of it out.
+    // For one that is, what the make's other models get from the computers
+    // this one has too, besides the engine and gearbox, whose lists go with
+    // the engine: a dashboard or climate computer is often the same part
+    // across models, and the model's own list is often short. They come
+    // last, so the model's own reading wins where both have one.
     let mut rows = db.prepare(
         "SELECT r.id AS rid, s.id AS sid, r.to_id, r.from_id, r.extended, r.tester, r.code,
                 s.name, s.system, s.first, s.length, s.little, s.signed, s.mul, s.div, s.plus,
                 s.low, s.high, s.null_low, s.null_high, s.unit, s.decimals, s.states,
-                CASE c.car WHEN ?1 THEN c.status ELSE 1 END AS status, c.years
+                CASE c.car WHEN ?1 THEN c.status ELSE 1 END AS status, c.years,
+                CASE WHEN c.car = ?1 OR ?4 = 0 THEN 0 ELSE 1 END AS borrowed
          FROM car_signal c JOIN signal s ON s.id = c.signal JOIN request r ON r.id = s.request
-         WHERE c.car = ?1 OR (c.status = 0 AND c.years & ?2 <> 0
-                              AND c.car IN (SELECT id FROM car WHERE make = ?3))
-         ORDER BY s.system COLLATE NOCASE, s.name COLLATE NOCASE, s.id, status",
+         WHERE c.car = ?1
+            OR (c.status = 0 AND c.years & ?2 <> 0 AND c.car IN (SELECT id FROM car WHERE make = ?3))
+            OR (?4 = 1 AND c.status = 0 AND c.car IN (SELECT id FROM car WHERE make = ?3)
+                AND length(r.to_id) = 3 AND r.to_id NOT BETWEEN '7E0' AND '7E7'
+                AND r.to_id IN (SELECT r2.to_id FROM car_signal c2 JOIN signal s2 ON s2.id = c2.signal
+                                JOIN request r2 ON r2.id = s2.request WHERE c2.car = ?1))
+         ORDER BY borrowed, s.system COLLATE NOCASE, s.name COLLATE NOCASE, s.id, status",
     )?;
     rows.bind((1, car))?;
     rows.bind((2, year_bit.filter(|_| found.model.is_empty()).unwrap_or(0)))?;
     rows.bind((3, found.make.as_str()))?;
+    rows.bind((4, i64::from(!found.model.is_empty())))?;
     while let State::Row = rows.next()? {
         let request = Request {
             to: rows.read("to_id")?,
@@ -380,7 +432,15 @@ pub fn find(make: &str, model: &str, year: Option<i32>) -> sqlite::Result<Option
             technical,
             request: index,
             bits,
+            in_block: false,
+            text: None,
+            hidden: false,
+            borrowed: rows.read::<i64, _>("borrowed")? == 1,
         });
+    }
+    found.add_identities();
+    if blocks::may_have(&found.make, year) {
+        found.add_blocks();
     }
     found.known = vec![0; found.requests.len()];
     let mut rows = db.prepare(
@@ -422,11 +482,109 @@ pub fn find(make: &str, model: &str, year: Option<i32>) -> sqlite::Result<Option
     Ok(Some(found))
 }
 
+/// What a KWP 2000 computer says about itself (`5A 9B`, after those two).
+const KWP_WHO: [(&str, &str, Text); 3] = [
+    ("Part number", "Identification", Text::Part { first: 0, length: 12 }),
+    ("Software version", "Identification", Text::Letters { first: 12, length: 4 }),
+    ("Component", "Identification", Text::Letters { first: 26, length: 0 }),
+];
+const UDS_PART: [(&str, &str, Text); 1] = [("Part number", "Identification", Text::Part { first: 0, length: 0 })];
+const UDS_VERSION: [(&str, &str, Text); 1] = [("Software version", "Identification", Text::Letters { first: 0, length: 0 })];
+const UDS_NAME: [(&str, &str, Text); 1] = [("Component", "Identification", Text::Letters { first: 0, length: 0 })];
+const FAULTS: [(&str, &str, Text); 2] = [("Stored faults", "Faults", Text::KwpFaults), ("Stored faults", "Faults", Text::UdsFaults)];
+
+/// "F187" as "F1 87".
+fn spaced(hex: &str) -> String {
+    hex.as_bytes().chunks(2).map(|pair| String::from_utf8_lossy(pair).into_owned()).collect::<Vec<_>>().join(" ")
+}
+
 impl CarReadings {
     /// Whether it is one of General Motors' makes.
     pub fn is_gm(&self) -> bool {
         const GM: [&str; 6] = ["Buick", "Cadillac", "Chevrolet", "GMC", "Holden", "Vauxhall / Opel"];
         GM.contains(&self.make.as_str())
+    }
+
+    /// Adds every value of every block its older computers could have, who each
+    /// of them is and its faults.
+    fn add_blocks(&mut self) {
+        for (computer, name) in blocks::COMPUTERS {
+            for block in 1..=blocks::LAST {
+                let request = blocks::request(computer, block);
+                for place in 0..blocks::VALUES {
+                    let bits = Bits { first: place * 24, length: 24, mul: 1.0, div: 1.0, ..Default::default() };
+                    self.readings.push(Reading {
+                        id: format!("mfr.{}-{}.{}.{}-24", request.to, request.from, request.code, bits.first),
+                        name: format!("{name} block {block}, value {}", place + 1),
+                        system: format!("{name} blocks"),
+                        unit: String::new(),
+                        decimals: 0,
+                        low: None,
+                        high: None,
+                        states: None,
+                        confidence: Confidence::Confirmed,
+                        technical: format!("{computer} 21 {block:02X}"),
+                        request: self.requests.len(),
+                        bits,
+                        in_block: true,
+                        text: None,
+                        hidden: true,
+                        borrowed: false,
+                    });
+                }
+                self.requests.push(request);
+            }
+            self.add_texts(&blocks::ask(computer, idents::KWP_WHO), computer, true, &KWP_WHO);
+            self.add_texts(&blocks::ask(computer, idents::KWP_FAULTS), computer, true, &FAULTS[..1]);
+        }
+    }
+
+    /// For each computer that is asked the newer way (UDS), who it is and its
+    /// faults.
+    fn add_identities(&mut self) {
+        let mut computers: Vec<Request> = Vec::new();
+        for request in &self.requests {
+            let uds = request.code.starts_with("22") && request.to.len() == 3 && request.to.starts_with('7') && request.to != "7DF";
+            if uds && !computers.iter().any(|known| known.to == request.to && known.extended == request.extended) {
+                computers.push(Request { code: String::new(), ..request.clone() });
+            }
+        }
+        for computer in computers {
+            let address = computer.to.clone();
+            for (code, texts) in [(idents::UDS_PART, &UDS_PART[..]), (idents::UDS_VERSION, &UDS_VERSION[..]), (idents::UDS_NAME, &UDS_NAME[..]), (idents::UDS_FAULTS, &FAULTS[1..])] {
+                self.add_texts(&Request { code: code.into(), ..computer.clone() }, &address, false, texts);
+            }
+        }
+    }
+
+    /// Adds a request whose reply holds texts, and a reading for each.
+    fn add_texts(&mut self, request: &Request, computer: &str, hidden: bool, texts: &[(&str, &str, Text)]) {
+        let (service, rest) = request.code.split_at(2);
+        for (name, system, text) in texts {
+            let first = match text {
+                Text::Letters { first, .. } | Text::Part { first, .. } => *first,
+                Text::KwpFaults | Text::UdsFaults => 0,
+            };
+            self.readings.push(Reading {
+                id: format!("mfr.{}-{}.{}.{}-0", request.to, request.from, request.code, first * 8),
+                name: (*name).into(),
+                system: (*system).into(),
+                unit: String::new(),
+                decimals: 0,
+                low: None,
+                high: None,
+                states: None,
+                confidence: Confidence::Confirmed,
+                technical: format!("{computer} {service} {}", spaced(rest)),
+                request: self.requests.len(),
+                bits: Bits::default(),
+                in_block: false,
+                text: Some(*text),
+                hidden,
+                borrowed: false,
+            });
+        }
+        self.requests.push(request.clone());
     }
 
     /// Adds the request to names that another reading also has.
@@ -520,7 +678,8 @@ impl CarReadings {
                 let r = &self.requests[i];
                 let round = if self.known[i] > 0 { Confidence::Confirmed } else { surest[i] };
                 let computer = (r.to.len(), &r.to, &r.extended);
-                (!main[i], round, computer, surest[i], -self.known[i], &r.code)
+                // Blocks are many, and few people need them.
+                (!main[i], r.tp20().is_some(), round, computer, &r.from, surest[i], -self.known[i], &r.code)
             };
             key(a).cmp(&key(b))
         });
@@ -610,8 +769,11 @@ mod tests {
                 checked += 1;
             }
             for r in &car.requests {
-                assert!(r.code.starts_with("21") || r.code.starts_with("22"), "{r:?}");
-                assert!(r.code.len() <= 6 && r.code.bytes().all(|b| b.is_ascii_hexdigit()));
+                let text = [idents::KWP_WHO, idents::KWP_FAULTS, idents::UDS_FAULTS].contains(&r.code.as_str());
+                assert!(text || r.code.starts_with("21") || r.code.starts_with("22"), "{r:?}");
+                assert!(r.code.len() <= 8 && r.code.bytes().all(|b| b.is_ascii_hexdigit()));
+                // Never the VIN
+                assert!(!["1A90", "1A88", "1A80", "22F190", "0902"].contains(&r.code.as_str()), "{r:?}");
             }
         }
         assert!(checked > 5000, "{checked}");
@@ -705,7 +867,9 @@ mod tests {
             rows.bind((1, car.make.as_str())).unwrap();
             rows.bind((2, car.model.as_str())).unwrap();
             rows.next().unwrap();
-            assert_eq!(car.readings.len() as i64, rows.read::<i64, _>("n").unwrap(), "{make}");
+            // Who each computer is and its faults are added to the list.
+            let plain = car.readings.iter().filter(|reading| reading.text.is_none() && !reading.borrowed).count();
+            assert_eq!(plain as i64, rows.read::<i64, _>("n").unwrap(), "{make}");
             assert!(!car.common.is_empty(), "{make}");
         }
     }

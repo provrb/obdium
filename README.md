@@ -244,7 +244,7 @@ This project required extensive research into concepts like ELM327, the OBD-II p
 
    6. **Spaces** are saved as `.obdspace` files, a JSON format checked in ['src/space'](backend/src/space). An imported file is treated as untrusted: it can only lay out widgets OBDium already has, and can't run anything.
 
-   7. **Maker readings** live in ['src/maker.rs'](backend/src/maker.rs), and their definitions in a SQLite database built by [this script](backend/data/import_maker_readings.py).
+   7. **Maker readings** live in ['src/maker.rs'](backend/src/maker.rs), and their definitions in a SQLite database built by [this script](backend/data/import_maker_readings.py). The older computers of Volkswagen group cars are read through ['src/tp20.rs'](backend/src/tp20.rs) and ['src/blocks.rs'](backend/src/blocks.rs), and part numbers and stored faults in ['src/idents.rs'](backend/src/idents.rs).
 
    For any questions about the implementation or logic behind OBDium, feel free to create a Discussion or open an Issue!
 </details>
@@ -257,4 +257,4 @@ To work on the code, read [CONTRIBUTING](CONTRIBUTING.md).
 ## License
 This project is licensed under GPL-3.0. See [`LICENSE`](LICENSE) for details.
 
-Maker reading definitions come from [OBDb](https://github.com/OBDb), under CC BY-SA 4.0.
+Maker reading definitions come from [OBDb](https://github.com/OBDb), under CC BY-SA 4.0. The formulas for Volkswagen's value blocks are the ones collected at [blafusel.de](https://www.blafusel.de/obd/obd2_kw1281.html).
