@@ -1960,61 +1960,48 @@ body {
 .check-progress-line b {
   color: var(--text);
 }
-/* What OBDium is saying to the car, as a dubbed transcript: who speaks on
-   the left, the line on the right. The exchange playing now, and the last
-   one faintly above it. */
+/* What OBDium is saying to the car, as a dubbed transcript: one exchange,
+   in the line under the bar in place of the count, so nothing moves. Who
+   speaks is in small capitals before each part. */
 .check-chatter {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  gap: 6px;
-  height: calc(4 * 19px + 6px);
-  margin-top: 12px;
+  flex: 1;
+  min-width: 0;
+  height: 1.3em;
   overflow: hidden;
-  font-size: 0.78rem;
-  line-height: 19px;
 }
 .check-chatter-exchange {
-  animation: chatter-in 0.2s ease-out both;
-  transition: opacity 0.3s ease;
-}
-.check-chatter-exchange.past {
-  opacity: 0.35;
-}
-.check-chatter-turn {
   display: flex;
-  gap: 12px;
+  align-items: baseline;
+  gap: 8px;
   min-width: 0;
+  white-space: nowrap;
+  animation: chatter-in 0.18s ease-out both;
 }
 .check-chatter-who {
   flex: none;
-  width: 146px;
-  overflow: hidden;
   color: var(--faint);
-  font-size: 0.68rem;
+  font-size: 0.64rem;
   font-weight: 500;
   letter-spacing: 0.06em;
-  text-overflow: ellipsis;
   text-transform: uppercase;
-  white-space: nowrap;
+}
+.check-chatter-who + .check-chatter-said + .check-chatter-who {
+  margin-left: 10px;
 }
 .check-chatter-said {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
-.check-chatter-turn.ours .check-chatter-said {
+/* Short of room, the question gives way before the answer. */
+.check-chatter-said.ours {
+  flex: 0 1000 auto;
   color: var(--text-soft);
-}
-/* OBDium's line goes out a few letters at a time. */
-.check-chatter-exchange:not(.past) .ours .check-chatter-said {
+  /* OBDium's line goes out a few letters at a time. */
   animation: chatter-type 0.2s steps(10, end) both;
 }
-.check-chatter-turn.theirs .check-chatter-who {
-  color: var(--quiet);
-}
-.check-chatter-turn.theirs .check-chatter-said {
+.check-chatter-said.theirs {
+  flex: 0 1 auto;
   color: var(--text);
   animation: chatter-reply 0.18s ease both;
 }
@@ -2022,20 +2009,20 @@ body {
    its own */
 .check-chatter-exact {
   font-family: var(--mono);
-  font-size: 0.74rem;
+  font-size: 0.95em;
 }
 .check-chatter-lead {
   margin-right: 0.2em;
   color: var(--text-soft);
 }
-.check-chatter-exchange.refused .theirs .check-chatter-said,
-.check-chatter-exchange.silent .theirs .check-chatter-said {
+.check-chatter-exchange.refused .theirs,
+.check-chatter-exchange.silent .theirs {
   color: var(--faint);
 }
-.check-chatter-exchange.silent .theirs .check-chatter-said {
+.check-chatter-exchange.silent .theirs {
   font-style: italic;
 }
-.check-chatter-exchange.waiting .theirs .check-chatter-said {
+.check-chatter-exchange.waiting .theirs {
   animation: none;
 }
 /* The dots come one by one while the computer thinks it over. */
@@ -2049,11 +2036,16 @@ body {
 }
 .check-chatter-pause i:nth-child(2) { animation-delay: 0.13s; }
 .check-chatter-pause i:nth-child(3) { animation-delay: 0.26s; }
-@keyframes chatter-in {
-  from { opacity: 0; transform: translateY(6px); }
+.check-progress-count {
+  flex: none;
 }
-@keyframes chatter-reply {
-  from { opacity: 0; }
+/* The same height talking or counting, so nothing moves when it switches. */
+.check-progress-line {
+  align-items: center;
+  min-height: 1.3em;
+}
+@keyframes chatter-in {
+  from { opacity: 0; transform: translateY(40%); }
 }
 @keyframes chatter-type {
   from { clip-path: inset(0 100% 0 0); }
@@ -2062,6 +2054,9 @@ body {
 @keyframes chatter-dot {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+@keyframes chatter-reply {
+  from { opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .check-chatter-exchange,
