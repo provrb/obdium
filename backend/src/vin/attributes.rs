@@ -37,6 +37,20 @@ impl VIN {
         }
     }
 
+    /// Whether NHTSA's data, which all of this decoding comes from, is likely
+    /// wrong or missing for this VIN. It covers vehicles sold in North
+    /// America. One built for elsewhere matches none of NHTSA's layouts for
+    /// its maker and year, has no model NHTSA can name, or fails the check
+    /// digit (only North America requires one; from there a failure is just a
+    /// typo). Its model year can be wrong too, since the 10th character only
+    /// means the year by North American rules.
+    pub fn nhtsa_unreliable(&self) -> bool {
+        let north_american = matches!(self.get_vin().chars().next(), Some('1'..='5'));
+        self.get_vin_schema_id().is_err()
+            || self.get_vehicle_model().is_err()
+            || (!north_american && self.checksum().is_err())
+    }
+
     // Based off of NHTSA's ModelYear2 MS SQL Server procedure.
     pub fn get_model_year(&self) -> Result<i32, Error> {
         let vin = self.get_vin();

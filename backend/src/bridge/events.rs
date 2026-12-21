@@ -181,6 +181,9 @@ pub fn listen_send_ports(window: &Arc<WebviewWindow>) {
     });
 }
 
+/// Shown with a VIN whose details NHTSA's data likely gets wrong.
+const NHTSA_UNRELIABLE: &str = "These details come from NHTSA, our data source, which mostly covers vehicles sold in North America. For a vehicle like this one they may be wrong or missing, the model year included.";
+
 // TODO: This is an eye sore.
 /// What is wrong with a typed VIN, and what to do about it.
 fn vin_problem(typed: &str, error: &obdium::vin::Error) -> String {
@@ -223,13 +226,14 @@ pub fn listen_decode_vin(window: &WebviewWindow) {
             }
         };
 
-        let error_message = {
-            if let Err(error) = vin.checksum() {
-                vin_problem(&typed, &error)
-            } else {
-                String::new()
-            }
-        };
+        let mut notes = Vec::new();
+        if let Err(error) = vin.checksum() {
+            notes.push(vin_problem(&typed, &error));
+        }
+        if vin.nhtsa_unreliable() {
+            notes.push(NHTSA_UNRELIABLE.to_string());
+        }
+        let error_message = notes.join(" ");
 
         let v_info = VehicleInfoExtended {
             error_msg: error_message,
