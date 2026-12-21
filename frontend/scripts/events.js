@@ -2,6 +2,7 @@ const { listen, emit } = window.__TAURI__.event;
 import {
   appendTerminalOutput,
   addNotification,
+  clearObdView,
 } from "./features.js";
 import {
   saveConnectionConfig,
@@ -234,6 +235,7 @@ listen("connection-status", async (event) => {
     connectionIcon.src = "/assets/icons/not-connected.png";
     connectionIcon.classList.remove("vehicle-quiet");
     window.connected = false;
+    clearObdView();
     recordResponses.disabled = true;
     replayResponses.disabled = true;
     connectButton.disabled = false;
