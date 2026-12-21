@@ -43,6 +43,9 @@ const NAMES: Record<string, string> = {
   "773": "Radio",
 };
 
+/** The name of the computer at an address, where it's known. */
+export const computerName = (address: string): string | null => NAMES[address] ?? null;
+
 const addressOf = (reading: MakerReading) => reading.technical.trim().split(/\s+/)[0].split("-")[0];
 
 /** What a request's service says about the language it's in. */

@@ -3,6 +3,7 @@
 // plain browser. Nothing here talks to an adapter or a vehicle.
 
 import type { AppWindow, Bridge } from "../../src/tauri";
+import type { Said } from "../../src/state/chatter";
 import {
   AI_STATUS,
   DTCS,
@@ -114,6 +115,30 @@ function enter(state: LinkState, message: string) {
   startAdapterVoltage();
 }
 
+/** What the check says it asked, after the Golf's own list: its older
+ *  computers over VW TP 2.0, most of which aren't there. */
+const OLDER: Said[] = [
+  { to: "01", ask: "who", outcome: "answered", text: "07K 906 055 CL" },
+  { to: "01", ask: "faults", outcome: "answered", text: "2 faults: P0300, 00285" },
+  { to: "01", ask: "block", block: 1, outcome: "answered" },
+  { to: "01", ask: "block", block: 2, outcome: "answered" },
+  { to: "01", ask: "block", block: 15, outcome: "answered" },
+  { to: "03", ask: "who", outcome: "answered", text: "1K0 907 379 AC" },
+  { to: "03", ask: "faults", outcome: "answered", text: "None stored" },
+  { to: "03", ask: "block", block: 1, outcome: "refused" },
+];
+const QUIET = ["17", "08", "15", "16", "19", "25", "44", "56"];
+function said(step: number, reading: { technical: string; name: string } | null, answered: boolean): Said {
+  if (reading) {
+    const name = reading.name.replace(/ \([^)]*\)$/, "");
+    return { to: reading.technical.split(" ")[0], ask: "reading", reading: name, outcome: answered ? "answered" : "silent" };
+  }
+  if (step < OLDER.length) return OLDER[step];
+  const quiet = step - OLDER.length;
+  const to = QUIET[Math.floor(quiet / 4) % QUIET.length];
+  return quiet % 4 === 0 ? { to, ask: "who", outcome: "silent" } : { to, ask: "block", block: quiet % 4, outcome: "silent" };
+}
+
 const handlers: Record<string, (payload: unknown) => void> = {
   ...learnHandlers(send),
   "get-serial-ports": () => send("update-serial-ports", SERIAL_PORTS, 200),
@@ -162,7 +187,8 @@ const handlers: Record<string, (payload: unknown) => void> = {
       if (reading) makerTried.push(key(i));
       const answers = !reading || value === null ? [] : [{ id: reading.id, value: { value, unit: reading.unit, text: reading.states?.[value] ?? null } }];
       const common = MAKER_COMMON.filter(({ from }) => from === i).map(({ id, unit, value, text }) => ({ id, value: { value, unit, text: text ?? null } }));
-      send("maker-check", { done: done + 1, total, first, answers, common, finished: false, stopped: false, problem: null }, 0);
+      const asked = said(done - order.length, reading, answers.length > 0);
+      send("maker-check", { done: done + 1, total, first, answers, common, said: asked, finished: false, stopped: false, problem: null }, 0);
       // The older computers answer at the end.
       if (done + 1 === total) answers.push(...MAKER_HIDDEN);
       if (done + 1 < total) setTimeout(() => step(done + 1), 150 + Math.random() * 350);

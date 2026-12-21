@@ -4,7 +4,9 @@
 
 import { useEffect, useState } from "react";
 import { useStore } from "../lib/store";
+import { chatter } from "../state/chatter";
 import { maker, type Check } from "../state/maker";
+import { CheckChatter } from "./CheckChatter";
 import { RollingNumber } from "./RollingNumber";
 
 /** Said only once there is enough to tell from. */
@@ -34,6 +36,7 @@ const STAYS = 1400;
 export function CheckProgress() {
   const check = useStore(maker, (s) => s.check);
   const ended = useStore(maker, (s) => s.ended);
+  const talking = useStore(chatter, (s) => s.lines.length > 0) && Boolean(check);
   const [, redraw] = useState(0);
 
   const left = ended ? ended.at + STAYS - Date.now() : 0;
@@ -73,14 +76,29 @@ export function CheckProgress() {
         ))}
       </div>
       <div className="check-progress-line">
-        <span>
-          <b>
-            <RollingNumber value={found} />
-          </b>{" "}
-          found
-          {mainDone && ". You can stop now and keep these."}
+        {/* While the car is being talked to, the talk takes the count's place. */}
+        {talking ? (
+          <CheckChatter />
+        ) : (
+          <span>
+            <b>
+              <RollingNumber value={found} />
+            </b>{" "}
+            found
+            {mainDone && ". You can stop now and keep these."}
+          </span>
+        )}
+        <span className={talking ? "check-progress-count" : undefined}>
+          {talking && (
+            <>
+              <b>
+                <RollingNumber value={found} />
+              </b>{" "}
+              found{check && timeLeft(done, total, elapsed) ? " · " : ""}
+            </>
+          )}
+          {check ? timeLeft(done, total, elapsed) : "Done"}
         </span>
-        <span>{check ? timeLeft(done, total, elapsed) : "Done"}</span>
       </div>
     </div>
   );

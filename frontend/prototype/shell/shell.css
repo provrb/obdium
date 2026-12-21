@@ -1960,6 +1960,76 @@ body {
 .check-progress-line b {
   color: var(--text);
 }
+/* What OBDium is saying to the car, as a dubbed transcript: one exchange,
+   in the line under the bar in place of the count, so nothing moves. Who
+   speaks is in small capitals before each part. */
+.check-chatter {
+  flex: 1;
+  min-width: 0;
+  height: 1.3em;
+  overflow: hidden;
+}
+.check-chatter-exchange {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.check-chatter-who {
+  flex: none;
+  color: var(--faint);
+  font-size: 0.64rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.check-chatter-who + .check-chatter-said + .check-chatter-who {
+  margin-left: 10px;
+}
+.check-chatter-said {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Short of room, the question gives way before the answer. */
+.check-chatter-said.ours {
+  flex: 0 1000 auto;
+  color: var(--text-soft);
+}
+.check-chatter-said.theirs {
+  flex: 0 1 auto;
+  color: var(--text);
+}
+/* What it said word for word, such as a part number, after a few words of
+   its own */
+.check-chatter-exact {
+  font-family: var(--mono);
+  font-size: 0.95em;
+}
+.check-chatter-lead {
+  margin-right: 0.2em;
+  color: var(--text-soft);
+}
+.check-chatter-exchange.refused .theirs,
+.check-chatter-exchange.silent .theirs {
+  color: var(--faint);
+}
+.check-chatter-exchange.silent .theirs {
+  font-style: italic;
+}
+/* The beat before the computer answers */
+.check-chatter-pause {
+  color: var(--quiet);
+}
+.check-progress-count {
+  flex: none;
+}
+/* The same height talking or counting, so nothing moves when it switches. */
+.check-progress-line {
+  align-items: center;
+  min-height: 1.3em;
+}
 /* A count that rolls up like the wheels of a combination lock */
 .rolling {
   display: inline-flex;

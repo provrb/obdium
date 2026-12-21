@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tauri::{Emitter, Listener, WebviewWindow};
 
+use super::chatter::{self, Said};
 use super::for_connection;
 
 /// The list in use, and a number that changes when it does.
@@ -114,6 +115,8 @@ struct Progress<'a> {
     /// Once it has finished: what the car was asked, whatever it made of it.
     /// For the next check of this car to leave out.
     tried: Vec<String>,
+    /// What was just asked, and how it went (`chatter.rs`)
+    said: Option<Said>,
 }
 
 /// What the last check of this car found out.
@@ -280,7 +283,8 @@ fn check(window: &WebviewWindow, obd: &Mutex<OBD>, car: &CarReadings, mut before
                 break;
             }
         }
-        let _ = window.emit("maker-check", Progress { done, total, first, answers, common: shared, ..Default::default() });
+        let said = chatter::said(car, index, &reply);
+        let _ = window.emit("maker-check", Progress { done, total, first, answers, common: shared, said, ..Default::default() });
     }
     let stopped = done < total;
     if !stopped {
