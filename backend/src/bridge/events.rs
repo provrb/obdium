@@ -399,8 +399,8 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
                     let responding = obd.check_vehicle_responding(Duration::from_secs(4));
                     let reason = obd.silence_reason();
                     if responding == was_responding && reason != last_reason {
-                        // Still silent, but on Automatic each check tries
-                        // another protocol, and the adapter says why it failed.
+                        // Still silent, but the adapter now gives another
+                        // reason (Automatic moved on to the K-line protocols).
                         last_reason = reason;
                         let message = "The vehicle is still not answering.".to_string();
                         do_send_connection_status(&window_arc_clone, &obd, message, true);

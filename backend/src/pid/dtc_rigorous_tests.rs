@@ -502,7 +502,7 @@ fn new_decoder_vs_old_on_app_format() {
 /// as `"n:REQUEST"` is given only on protocol n, before one scripted for
 /// any protocol. A [`PAUSE`] byte in a reply holds it up for a moment.
 struct FakeElm {
-    replies: HashMap<String, String>,
+    replies: Script,
     protocol: String,
     written: Vec<u8>,
     pending: VecDeque<u8>,
@@ -542,10 +542,10 @@ impl Write for FakeElm {
                 if let Some(protocol) = set_protocol {
                     self.protocol = protocol.to_string();
                 }
-                let reply = self
-                    .replies
+                let replies = self.replies.lock().unwrap();
+                let reply = replies
                     .get(&format!("{}:{cmd}", self.protocol))
-                    .or_else(|| self.replies.get(&cmd))
+                    .or_else(|| replies.get(&cmd))
                     .cloned()
                     .unwrap_or_else(|| if set_protocol.is_some() { "OK\r" } else { "?\r\r" }.into());
                 self.pending.extend(reply.bytes());
@@ -643,6 +643,9 @@ impl serialport::SerialPort for FakeElm {
     }
 }
 
+/// What a [`FakeElm`] answers. A test can change it as it goes.
+type Script = std::sync::Arc<std::sync::Mutex<HashMap<String, String>>>;
+
 pub(crate) fn fake_obd(replies: &[(&str, &str)]) -> (OBD, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
     slow_fake_obd(replies, Duration::ZERO)
 }
@@ -651,12 +654,20 @@ fn slow_fake_obd(
     replies: &[(&str, &str)],
     latency: Duration,
 ) -> (OBD, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    let (obd, log, _) = scripted_obd(replies, latency);
+    (obd, log)
+}
+
+fn scripted_obd(
+    replies: &[(&str, &str)],
+    latency: Duration,
+) -> (OBD, std::sync::Arc<std::sync::Mutex<Vec<String>>>, Script) {
     let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let script: Script = std::sync::Arc::new(std::sync::Mutex::new(
+        replies.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+    ));
     let port = FakeElm {
-        replies: replies
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect(),
+        replies: script.clone(),
         protocol: "0".into(),
         written: Vec::new(),
         pending: VecDeque::new(),
@@ -664,7 +675,7 @@ fn slow_fake_obd(
         latency,
         log: log.clone(),
     };
-    (OBD::with_port(Box::new(port)), log)
+    (OBD::with_port(Box::new(port)), log, script)
 }
 
 fn names(codes: &[TroubleCode]) -> Vec<String> {
@@ -828,10 +839,50 @@ fn a_silent_car_is_asked_on_every_protocol_in_turn() {
         assert!(!obd.check_vehicle_responding(Duration::ZERO));
     }
     assert_eq!(protocols_set(&log.lock().unwrap()), ["5", "4", "3", "0", "5"]);
+    // Said once for the whole search, not changing with each protocol.
     assert_eq!(
         obd.silence_reason().as_deref(),
-        Some("Your adapter tried the older one-wire connection (K-line) and the car didn't answer.")
+        Some("Your adapter tried every connection type, the older one-wire one (K-line) included, and the car didn't answer.")
     );
+}
+
+/// Turns the ignition off, checks a few times, and turns it back on.
+/// Returns whether the first check after found the car again.
+fn ignition_off_and_on(obd: &mut OBD, script: &Script, protocol: &str, answer: &str) -> bool {
+    let key = format!("{protocol}:0100");
+    let off = SILENT.iter().find(|(k, _)| *k == key).map_or("NO DATA\r", |(_, v)| *v);
+    script.lock().unwrap().insert(key.clone(), off.into());
+    for _ in 0..4 {
+        assert!(!obd.check_vehicle_responding(Duration::ZERO), "{protocol}");
+    }
+    assert!(obd.silence_reason().is_some(), "{protocol}");
+    script.lock().unwrap().insert(key, answer.into());
+    obd.check_vehicle_responding(Duration::ZERO)
+}
+
+#[test]
+fn a_found_car_is_picked_up_again_on_its_protocol() {
+    // The Golf: found by Automatic at once. Turned off and on, the adapter
+    // is never moved to K-line, so it's back on the first check.
+    let can = "7E8 06 41 00 BE 3F A8 13 \r";
+    let (mut obd, log, script) = scripted_obd(&[("0:0100", can), ("ATI", "ELM327 v1.5\r")], Duration::ZERO);
+    obd.verify_vehicle_responds().unwrap();
+    assert!(obd.vehicle_responding());
+    assert!(ignition_off_and_on(&mut obd, &script, "0", can));
+    assert!(protocols_set(&log.lock().unwrap()).is_empty());
+    assert_eq!(obd.silence_reason(), None);
+
+    // A K-line car found on 4 is only asked on 4 from then on.
+    let kwp = "86 F1 10 41 00 BE 1F B8 10 AA \r";
+    let mut silent = SILENT.to_vec();
+    silent.retain(|(k, _)| *k != "4:0100");
+    silent.push(("4:0100", kwp));
+    let (mut obd, log, script) = scripted_obd(&silent, Duration::ZERO);
+    obd.verify_vehicle_responds().unwrap();
+    assert_eq!(checks_until_found(&mut obd, 4), Some(2));
+    assert!(ignition_off_and_on(&mut obd, &script, "4", kwp));
+    assert_eq!(protocols_set(&log.lock().unwrap()), ["5", "4"]);
+    assert_eq!(obd.silence_reason(), None);
 }
 
 #[test]

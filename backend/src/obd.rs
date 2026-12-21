@@ -199,6 +199,11 @@ pub struct OBD {
     /// The protocol the adapter is set to now. On Automatic this moves to
     /// the K-line protocols while the car is silent (see `try_next_protocol`).
     adapter_protocol: u8,
+    /// The protocol the car answered on, once it has. A car doesn't change
+    /// protocols, so after that a silent car is only asked on this one.
+    found_on: Option<u8>,
+    /// Whether a K-line wake-up has failed since the car last answered.
+    k_line_tried: bool,
     /// Why the car last stayed silent, as far as the adapter said.
     silence: Option<Silence>,
     /// How long to wait for a reply, and how long once the adapter says it
@@ -232,7 +237,13 @@ pub enum Silence {
 impl Silence {
     pub(crate) fn of(reply: &str) -> Self {
         let reply = reply.to_uppercase();
-        if reply.contains("BUS INIT") && reply.contains("ERROR") {
+        // "BUS INIT: ...ERROR": the wake-up itself failed. After
+        // "BUS INIT: ...OK" the car woke, and what follows says the rest.
+        let wake_up_failed = reply
+            .lines()
+            .flat_map(|line| line.split('\r'))
+            .any(|line| line.contains("BUS INIT") && line.contains("ERROR"));
+        if wake_up_failed {
             Self::KLine
         } else if reply.contains("UNABLE TO CONNECT") {
             Self::NoProtocol
@@ -314,6 +325,27 @@ fn vin_on_every_protocol() {
 }
 
 #[test]
+fn the_adapter_says_why_the_car_is_silent() {
+    for (reply, silence) in [
+        ("BUS INIT: ...ERROR\r", Silence::KLine),
+        ("BUS INIT: ERROR\r", Silence::KLine),
+        ("SEARCHING...\rUNABLE TO CONNECT\r", Silence::NoProtocol),
+        ("unable to connect", Silence::NoProtocol),
+        ("CAN ERROR\r", Silence::Can),
+        ("BUS INIT: ...OK\rBUS ERROR\r", Silence::Wiring),
+        ("FB ERROR\r", Silence::Wiring),
+        ("BUS INIT: ...OK\rNO DATA\r", Silence::NoData),
+        ("NO DATA\r", Silence::NoData),
+        ("STOPPED\r", Silence::Unknown),
+        ("?\r", Silence::Unknown),
+        ("", Silence::Unknown),
+    ] {
+        assert_eq!(Silence::of(reply), silence, "{reply:?}");
+    }
+    assert_eq!(Silence::Unknown.explain(), None);
+}
+
+#[test]
 fn voltage_is_not_an_ecu_reply() {
     assert_eq!(parse_voltage(" 12.6V\r"), Some(12.6));
     assert_eq!(parse_voltage("0.0 V"), Some(0.0));
@@ -356,6 +388,8 @@ impl OBD {
             self.last_vehicle_probe = None;
             self.vehicle_responding = true;
             self.silence = None;
+            self.found_on = None;
+            self.k_line_tried = false;
         }
         if port == "DEMO MODE" {
             // No connection required
@@ -418,7 +452,8 @@ impl OBD {
         if !self.is_connected() {
             return Err(Error::NoConnection);
         }
-        self.vehicle_responding = reply.is_ok_and(|r| has_vehicle_data(&r) && r.split_whitespace().any(|t| t == "41"));
+        let answered = reply.is_ok_and(|r| has_vehicle_data(&r) && r.split_whitespace().any(|t| t == "41"));
+        self.note_answer(answered);
         self.last_vehicle_probe = Some(std::time::Instant::now());
         if !self.vehicle_responding {
             self.last_vehicle_reply = None;
@@ -451,7 +486,14 @@ impl OBD {
         if self.vehicle_responding {
             return None;
         }
-        let reason = self.silence.and_then(Silence::explain);
+        // While Automatic is still looking, the reason would flip between
+        // its own search and each K-line wake-up. Say it once for all.
+        let looking = self.protocol == 0 && self.found_on.is_none() && self.k_line_tried;
+        let reason = match self.silence {
+            Some(Silence::Wiring) | None => self.silence.and_then(Silence::explain),
+            Some(_) if looking => Some("Your adapter tried every connection type, the older one-wire one (K-line) included, and the car didn't answer."),
+            Some(silence) => silence.explain(),
+        };
         // Automatic tries the others itself (see `try_next_protocol`).
         let advice = (self.protocol != 0)
             .then_some("If the ignition is on, try setting the protocol to Automatic.");
@@ -462,16 +504,29 @@ impl OBD {
     /// Sends `0100`, which every OBD-II car answers, and returns the reply.
     /// Notes why if the car stayed silent.
     fn probe(&mut self) -> Result<String, Error> {
+        self.silence = Some(Silence::Unknown);
         self.send_command(&mut Command::new_pid(b"0100"))?;
         let reply = self.read_reply(b'>')?;
         self.silence = (!has_vehicle_data(&reply)).then(|| Silence::of(&reply));
         Ok(reply)
     }
 
-    /// On Automatic, moves the adapter to the next protocol to try (see
-    /// [`FALLBACK_PROTOCOLS`]). A protocol the user chose is left alone.
+    /// Records whether the car answered, and on which protocol.
+    fn note_answer(&mut self, answered: bool) {
+        self.vehicle_responding = answered;
+        if answered {
+            self.found_on = Some(self.adapter_protocol);
+            self.k_line_tried = false;
+        } else if (3..=5).contains(&self.adapter_protocol) {
+            self.k_line_tried = true;
+        }
+    }
+
+    /// On Automatic, until the car has answered, moves the adapter to the
+    /// next protocol to try (see [`FALLBACK_PROTOCOLS`]). A protocol the user
+    /// chose is left alone, and so is the one a car was found on.
     fn try_next_protocol(&mut self) {
-        if self.protocol != 0 || self.is_aimed() {
+        if self.protocol != 0 || self.found_on.is_some() || self.is_aimed() {
             return;
         }
         let at = FALLBACK_PROTOCOLS.iter().position(|&p| p == self.adapter_protocol).unwrap_or(0);
@@ -496,9 +551,9 @@ impl OBD {
     /// OBD-II vehicle), at most once per `quiet_after`, so a car that was
     /// turned off is noticed, and one turned back on is picked up again.
     ///
-    /// On Automatic, each check while the car stays silent tries the next
-    /// protocol, K-line included, and stays on the one that answers. When
-    /// the car stops answering, its protocol is asked once more first.
+    /// On Automatic, until the car first answers, each check tries the next
+    /// protocol, K-line included. It stays on the one that answers, so a car
+    /// turned off and on again is picked up as quickly as before.
     pub fn check_vehicle_responding(&mut self, quiet_after: Duration) -> bool {
         if self.replay_requests {
             return true;
@@ -506,7 +561,7 @@ impl OBD {
 
         let recent = |t: Option<std::time::Instant>| t.is_some_and(|t| t.elapsed() < quiet_after);
         if recent(self.last_vehicle_reply) {
-            self.vehicle_responding = true;
+            self.note_answer(true);
         } else if !recent(self.last_vehicle_probe) {
             if !self.vehicle_responding {
                 self.try_next_protocol();
@@ -514,7 +569,7 @@ impl OBD {
             let answered = self.probe().is_ok_and(|reply| has_vehicle_data(&reply));
             // After the probe: a slow K-line wake-up shouldn't use up the wait.
             self.last_vehicle_probe = Some(std::time::Instant::now());
-            self.vehicle_responding = answered;
+            self.note_answer(answered);
         }
 
         self.vehicle_responding
