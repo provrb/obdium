@@ -269,7 +269,7 @@ export const SOURCES: SourceInfo[] = [
   car("low_beam", "Low beam", "", 0, [0, 1], "Vehicle", { states: { 0: "Off", 1: "On" } }),
   car("dpf_regen_distance", "Distance since DPF regen", "km", 0, [0, 100000], "Engine", RARE),
   car("dpf_soot_load", "DPF soot load", "g/L", 1, [0, 100], "Engine", SLOW),
-  car("dpf_soot_level", "DPF soot level", "%", 0, [0, 100], "Engine", SLOW),
+  car("dpf_soot_level", "Particulate filter soot level", "%", 0, [0, 100], "Engine", SLOW),
   car("def_level", "DEF (AdBlue) level", "%", 0, [0, 100], "Engine", SLOW),
   car("drive_motor_temperature", "Drive motor temperature", "°C", 0, [-40, 200], "Temperatures", SLOW),
   car("inverter_temperature", "Inverter temperature", "°C", 0, [-40, 200], "Temperatures", SLOW),

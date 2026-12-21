@@ -1980,7 +1980,7 @@
  },
  {
   "id": "car.dpf_soot_level",
-  "name": "DPF soot level",
+  "name": "Particulate filter soot level",
   "technical": "Maker",
   "kind": "number",
   "unit": "%",
