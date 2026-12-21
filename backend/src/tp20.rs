@@ -7,7 +7,8 @@
 //! Inside it goes KWP 2000, of which only the requests in `READS` are ever
 //! sent: starting a session to read in, reading one block of values, the
 //! computer's part number and its stored faults. Nothing here can write,
-//! clear or test anything, and the VIN (1A 90) is never asked for.
+//! clear or test anything, and the VIN (1A 90, or the engine's block 81) is
+//! never asked for.
 //!
 //! The adapter has to send frames as they are, at their own length, and to
 //! the id it is told. Whatever was set for that is undone by
@@ -71,6 +72,10 @@ impl Request {
     /// For a computer that is spoken to this way: its number, like "01".
     pub fn tp20(&self) -> Option<&str> {
         let number = self.from.strip_prefix('2').filter(|rest| rest.len() == 2)?;
+        let block = self.code.strip_prefix("21").and_then(|block| u8::from_str_radix(block, 16).ok());
+        if block.is_some_and(|block| crate::blocks::identifies(number, block)) {
+            return None;
+        }
         (self.to == OPEN && self.code != "1089" && reads(&self.code)).then_some(number)
     }
 }
@@ -694,7 +699,9 @@ pub(crate) mod tests {
 
     #[test]
     fn says_who_it_is_and_what_faults_it_has() {
-        let mut obd = OBD::with_link(Golf { busy: 0, ..Golf::new() });
+        let golf = Golf { busy: 0, ..Golf::new() };
+        let log = golf.log.clone();
+        let mut obd = OBD::with_link(golf);
         let who = block("01", 1);
         let who = Request { code: "1A9B".into(), ..who };
         let Reply::Data(data) = obd.ask_computer(&who) else { panic!() };
@@ -704,6 +711,12 @@ pub(crate) mod tests {
         // Never anything that isn't on the list, the VIN least of all
         let vin = Request { code: "1A90".into(), ..who };
         assert_eq!(vin.tp20(), None);
+        // Refused before anything reaches the adapter, not sent as it is.
+        let sent = log.lock().unwrap().len();
+        assert_eq!(obd.ask_computer(&vin), Reply::Refused);
+        assert_eq!(obd.ask_computer(&block("01", 81)), Reply::Refused);
+        assert_eq!(obd.ask_computer(&Request { code: "2211".into(), ..block("01", 1) }), Reply::Refused);
+        assert_eq!(log.lock().unwrap().len(), sent);
     }
 
     #[test]

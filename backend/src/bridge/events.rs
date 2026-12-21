@@ -477,6 +477,7 @@ pub fn listen_send_dtcs(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
             return;
         };
         println!("codes: {:?}", scan.codes);
+        let incomplete = scan.incomplete;
 
         // Remember the scan so a code can be explained without asking the
         // car again (by the Claude API path or an agent over MCP).
@@ -516,6 +517,10 @@ pub fn listen_send_dtcs(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
         let _ = window_arc.emit("freeze-frame", freeze_frame);
 
         let _ = window_arc.emit("update-dtcs", serialized);
+        // After the codes: some computer's codes are missing from them.
+        if incomplete {
+            let _ = window_arc.emit("dtcs-incomplete", ());
+        }
     }));
 }
 

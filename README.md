@@ -3,7 +3,7 @@
 <div align="center">
   <h1>OBDium Alterra</h1>
   <b>A whole new app consisting of the most desired community-requested features from OBDium.</b>
-  <p><em>Works with USB, Bluetooth and Wi-Fi ELM327 adapters. Manufacturer-specific PIDs for 59 makes, Mode 06 test results with misfires per cylinder, custom dashboards you can share, drive recording and playback, alerts, offline explanations for trouble codes, VIN decoding, and a built-in MCP server for AI agents.</em></p>
+  <p><em>Works with USB, Bluetooth and Wi-Fi ELM327 adapters. Manufacturer-specific PIDs for 60 makes, Mode 06 test results with misfires per cylinder, custom dashboards you can share, drive recording and playback, alerts, offline explanations for trouble codes, VIN decoding, and a built-in MCP server for AI agents.</em></p>
 
   <img src="https://img.shields.io/badge/version-2.0.0-blue" alt="Version 2.0.0">
   <img src="https://img.shields.io/badge/status-experimental-orange" alt="Status: experimental">
@@ -24,7 +24,7 @@
 
 ![A Space with dials, graphs, tire pressures and trouble codes](examples/alterra/space.png)
 
-| 59 makes | 12,000+ codes | 10 minutes | 0 accounts |
+| 60 makes | 11,900+ codes | 10 minutes | 0 accounts |
 | :---: | :---: | :---: | :---: |
 | with their own PIDs built in | described, without the internet | of readings you can rewind | Free, open source and offline |
 
@@ -36,7 +36,7 @@
 ![The Spaces page](examples/alterra/spaces.png)
 
 ### Read what generic scanners can't
-Standard OBD-II leaves out most of what your car knows. Alterra has over 19,000 **manufacturer-specific PIDs** across 59 makes, such as transmission temperature, gear, oil pressure and the pressure in each tire. Press one button and it finds out which ones your car answers.
+Standard OBD-II leaves out most of what your car knows. Alterra has over 19,000 **manufacturer-specific PIDs** across 60 makes, such as transmission temperature, gear, oil pressure and the pressure in each tire. Press one button and it finds out which ones your car answers.
 
 ![Maker readings a car answered](examples/alterra/maker-readings.png)
 

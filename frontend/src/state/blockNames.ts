@@ -2,18 +2,20 @@
 // car only sends each value's formula, so a name is only used when the value
 // is of the kind it says (see blocks.ts). That catches most of what a list
 // made for a slightly different computer gets wrong, but not all: two
-// percentages look alike. Names not seen on such a car are marked for it.
+// percentages look alike. Names not seen on such a car are marked for it, and
+// names with no published source say they are not confirmed on any car.
 //
-// Each line is one block: its number, where it's from, then its values in
-// order, split by "|". A value is "Name:Kind", or several of those split by
-// ";" when the computer may have one of a few layouts; the unit the car sends
-// picks. An empty value has no published name. A kind left out is the one in
-// USUAL. "Plain" is a value with no unit: a count, a state or a text.
+// Each line is one block: its number, where it's from ("-" for nowhere, or
+// several split by ","), then its values in order, split by "|". A "!" after
+// the source marks values seen on a car: "!" for all of them, "!1,2" for those
+// places only. A value is "Name:Kind", or several of those split by ";" when
+// the computer may have one of a few layouts; the unit the car sends picks.
+// An empty value has no published name. A kind left out is the one in USUAL.
+// "Plain" is a value with no unit: a count, a state or a text.
 //
 // Where the values in each computer's blocks are named, by computer and block.
 // Drawn from published VAG measuring-block references.
 const SOURCES: Record<string, string> = {
-  IC: "",
   R0: "https://www.ross-tech.com/vag-com/m_blocks/001-009.html",
   R1: "https://www.ross-tech.com/vag-com/m_blocks/010-019.html",
   R2: "https://www.ross-tech.com/vag-com/m_blocks/020-029.html",
@@ -21,7 +23,6 @@ const SOURCES: Record<string, string> = {
   R5: "https://www.ross-tech.com/vag-com/m_blocks/050-059.html",
   R6: "https://www.ross-tech.com/vag-com/m_blocks/060-069.html",
   R7: "https://www.ross-tech.com/vag-com/m_blocks/070-079.html",
-  R8: "https://www.ross-tech.com/vag-com/m_blocks/080-085.html",
   R9: "https://www.ross-tech.com/vag-com/m_blocks/090-098.html",
   R99: "https://www.ross-tech.com/vag-com/m_blocks/099-100.html",
   R10: "https://www.ross-tech.com/vag-com/m_blocks/101-109.html",
@@ -58,9 +59,12 @@ const USUAL: Record<string, string> = {
 };
 
 // Ross-Tech's layout for the group's petrol engines from about 2000, which
-// it gives for where nothing more exact is known. Blocks marked "!" were
-// seen on a 2.5 like the Golf's, or matched its standard readings. Values
-// for a second bank or a sixth cylinder are left out: the 2.5 has neither.
+// it gives for where nothing more exact is known. It is not used for diesels
+// (see blocks.ts). Blocks marked "!" were seen on a 2.5 like the Golf's, or
+// matched its standard readings, so the mark only holds for engine computers
+// like its own (ENGINE_FAMILY). Values and blocks for a second bank or a
+// sixth cylinder are left out: the 2.5 has neither. Blocks 80 to 82 say who
+// the computer is, and are not named here.
 const ENGINE = `
 1 R0 !|Engine speed|Coolant temperature|Lambda correction:Percentage|Basic setting conditions:Plain
 2 R0|Engine speed|Engine load|Injection time|Intake air mass:Air flow;Intake manifold pressure:Pressure
@@ -73,7 +77,7 @@ const ENGINE = `
 11 R1|Engine speed|Coolant temperature|Intake air temperature|Ignition timing
 14 R1|Engine speed|Engine load|Misfires, all cylinders:Plain|Misfire detection:Plain
 15 R1|Misfires, cylinder 1:Plain|Misfires, cylinder 2:Plain|Misfires, cylinder 3:Plain|Misfire detection:Plain
-18 R1|Misfire check, lowest engine speed:Speed|Misfire check, highest engine speed:Speed|Misfire check, lowest load:Percentage|Misfire check, highest load:Percentage
+18 R1|Misfire check, lowest engine speed:Speed|Misfire check, highest engine speed:Speed|Misfire check, lower limit:Percentage|Misfire check, upper limit:Percentage
 16 R1|Misfires, cylinder 4:Plain|Misfires, cylinder 5:Plain||Misfire detection:Plain
 20 R2|Knock retard, cylinder 1:Angle|Knock retard, cylinder 2:Angle|Knock retard, cylinder 3:Angle|Knock retard, cylinder 4:Angle
 21 R2|Knock retard, cylinder 5:Angle
@@ -88,7 +92,7 @@ const ENGINE = `
 32 F31 !|Learned fuel correction, idle:Percentage|Learned fuel correction, part load:Percentage
 33 R3|Lambda correction:Percentage|Front oxygen sensor voltage:Voltage
 34 R3|Engine speed|Exhaust temperature:Temperature|Front oxygen sensor response:Plain|Front oxygen sensor ageing test:Plain
-36 R3|Rear oxygen sensor test:Plain|Rear oxygen sensor voltage:Voltage|Readiness:Plain
+36 R3|Rear oxygen sensor voltage:Voltage|Rear oxygen sensor test:Plain
 37 R3|Engine load|Rear oxygen sensor voltage:Voltage|Rear oxygen sensor correction:Plain;Rear oxygen sensor correction:Time|Rear oxygen sensor test:Plain
 41 R3|Front oxygen sensor heater resistance:Resistance|Front oxygen sensor heater:Plain;Front oxygen sensor heater:Percentage|Rear oxygen sensor heater resistance:Resistance|Rear oxygen sensor heater:Plain
 43 R3|Engine speed|Exhaust temperature:Temperature|Rear oxygen sensor voltage:Voltage|Rear oxygen sensor ageing test:Plain
@@ -102,7 +106,7 @@ const ENGINE = `
 55 R5|Engine speed|||Idle loads (A/C, gear, heater, steering):Plain
 57 R5|Engine speed|Target idle speed|A/C compressor:Plain|A/C pressure sensor:Percentage
 56 R5|Engine speed|Target idle speed||Idle loads (A/C, gear, heater, steering):Plain
-60 R6|Throttle sensor 1:Percentage|Throttle sensor 2:Percentage|Throttle adaptation step:Plain|Throttle adaptation:Plain
+60 R6|Throttle sensor 1:Percentage|Throttle sensor 2:Percentage|Throttle adaptation status:Plain|Operating condition:Plain
 61 R6|Engine speed|Supply voltage|Throttle motor drive:Percentage|Loads (A/C, gear, heater):Plain
 62 R6|Throttle sensor 1:Percentage|Throttle sensor 2:Percentage|Accelerator pedal sensor 1:Percentage|Accelerator pedal sensor 2:Percentage
 63 R6|Accelerator pedal sensor 1:Percentage|Learned kick-down point:Percentage|Kick-down switch:Plain|Kick-down adaptation:Plain
@@ -111,12 +115,9 @@ const ENGINE = `
 71 R7|Leak test switch:Plain|Leak test fault:Plain|Leak test stage:Plain|Leak test:Plain
 70 R7|EVAP purge valve:Percentage|Lambda change in purge test:Percentage||EVAP purge test:Plain
 77 R7|Engine speed|Engine air mass:Air flow|Secondary air mass:Air flow;Secondary air mass:Plain|Secondary air test:Plain
-80 R8|Computer maker:Plain|Date made:Plain|Change status:Plain|Test stand:Plain
-81 R8|VIN stored in the engine computer:Plain|Serial number:Plain|Type approval number:Plain
-82 R8|Programming tool code:Plain|Date programmed:Plain|Hardware type:Plain|Software type:Plain
 90 R9|Engine speed|Exhaust camshaft valve:Percentage;Exhaust camshaft valve:Plain|Exhaust cam advance, target:Angle|Exhaust cam advance, actual:Angle
 91 R9|Engine speed|Camshaft valve:Percentage|Intake cam advance, target:Angle|Intake cam advance, actual:Angle
-93 F93 !|Engine speed;Intake cam phase:Angle|Cam phase difference:Angle|Cam to crank angle (timing chain stretch):Angle|Largest cam to crank angle:Angle
+93 F93 !|Engine speed|Cam angle deviation:Angle|Cam adaptation angle, lowest:Angle|Cam adaptation angle, highest:Angle
 94 R9|Engine speed|Intake cam position:Angle|Cam timing test:Plain
 95 R9|Engine speed|Engine load|Coolant temperature
 97 R9|Engine speed|Engine load|Intake temperature:Temperature;Intake manifold pressure:Pressure|Intake manifold flap:Plain
@@ -136,16 +137,13 @@ const ENGINE = `
 126 R12|Hears the cruise control:Plain|Hears the steering angle sensor:Plain|Hears the airbag:Plain|Hears the body electrics:Plain
 127 R12|Hears the all-wheel drive:Plain|Hears the level control:Plain|Hears the steering wheel:Plain
 # Further engine blocks, published for the group's petrol engines and not yet
-# seen on a 2.5, so none is marked "!". Second bank and sixth-cylinder-plus
+# seen on a 2.5, so none is marked "!". Second bank blocks (49, 78, 98) and
 # values are left out, as above.
 7 R0|Engine speed|Engine load|Intake manifold pressure:Pressure|Brake booster pressure:Pressure
 12 R1|Engine speed|Engine load|Camshaft-to-crankshaft offset 1:Plain|Camshaft-to-crankshaft offset 2:Plain
-49 R3|Catalytic converter thermal test mode:Plain|Thermal test steps:Plain|Exothermic temperature rise:Temperature|Catalytic converter thermal test:Plain
 58 R5|Engine speed|Engine load|Engine mount, right:Plain|Engine mount, left:Plain
 75 R7|Engine speed|EGR temperature sensor:Temperature|EGR temperature difference:Temperature|EGR test:Plain
 76 R7|Engine speed|Intake manifold pressure:Pressure|EGR valve position:Percentage|EGR valve duty cycle:Percentage
-78 R7|Engine speed|Engine air mass:Air flow|Secondary air mass:Air flow|Secondary air injection test:Plain
-98 R9|Engine speed|Exhaust camshaft valve:Percentage|Exhaust cam advance, target:Angle|Exhaust cam advance, actual:Angle
 103 R10|Engine speed|Idle air mass:Air flow|Idle air control offset adaptation:Plain|Idle air control test:Plain
 105 R10|Engine speed|Engine load|Coolant temperature|Cylinder shut-off:Plain
 111 R11|Boost pressure adaptation, speed range 1:Percentage|Boost pressure adaptation, speed range 2:Percentage|Boost pressure adaptation, speed range 3:Percentage|Boost pressure adaptation, speed range 4:Percentage
@@ -158,7 +156,7 @@ const ENGINE = `
 
 // Block 1's speeds are in a 09G overhaul manual seen only in part, and fit
 // the Golf: engine speed with the standard one, the turbine a little slower
-// in park, the output still.
+// in park, the output still. Blocks with no source ("-") are not confirmed.
 const GEARBOX = `
 1 -|Engine speed|Turbine speed:Speed|Output speed:Speed
 2 -|Transmission RPM (from G182):Speed|G182 Voltage Transmission RPM:Voltage|Transmission output RPM from G195:Speed|G195 Voltage Transmission RPM Output:Voltage
@@ -181,8 +179,8 @@ const BRAKES = `
 1 ABS2|Wheel speed, front left:Road speed|Wheel speed, front right:Road speed|Wheel speed, rear left:Road speed|Wheel speed, rear right:Road speed
 2 ABS2||||Parking brake:Plain
 3 ABS2|Brake pedal:Plain|Brake warning light:Plain|ABS warning light:Plain|Stability control warning light:Plain
-4 ABS !|Steering angle:Angle|Sideways acceleration:Acceleration|Turn rate (yaw):Turn rate
-5 ABS !|Brake pressure:Pressure|Steering angle sensor state:Plain
+4 ABS,ABS2 !1,2|Steering angle:Angle|Sideways acceleration:Acceleration|Turn rate (yaw):Turn rate
+5 ABS,ABS2 !1|Brake pressure:Pressure|Steering angle sensor state:Plain
 6 ABS !|Forward acceleration:Acceleration
 7 ABS2|Stability control off button:Plain
 10 ABS2|Trailer:Plain|Front brake disc wiping:Plain|Driver's door:Plain|Reverse gear:Plain
@@ -202,36 +200,35 @@ const STEERING = `
 126 -|Instrument Cluster (J285):Plain|CAN-Gateway (J533):Plain|Steering Angle Sensor (G85):Plain
 `;
 
-// Instrument cluster (address 17). From the Golf-family cluster layout; the
-// Mk6 facelift's own cluster differs, so these are marked as seen on another
-// model, not on this car.
+// Instrument cluster (address 17), in the Golf-family cluster layout. No
+// published source for it was found, so none of it is confirmed.
 const INSTRUMENTS = `
-1 IC|Vehicle speed:Road speed|Engine speed:Speed|Oil pressure switch:Plain|Time of day:Plain
-2 IC|Odometer:Distance|Fuel level:Volume|Fuel sender resistance:Resistance|Ambient temperature:Temperature
-3 IC|Coolant temperature:Temperature|Oil level:Plain|Oil temperature:Temperature
-4 IC|Supply voltage:Voltage
-5 IC|Service, distance timeout:Plain|Service, time timeout:Plain|Remaining distance to service:Distance|Remaining time to service:Plain
-6 IC|Min. oil level last interval:Plain|Max. oil level last interval:Plain|Long-term oil level average:Plain
-7 IC|Fuel gauge 1 resistance:Resistance|Fuel gauge 1 pad resistance:Resistance|Fuel gauge 2 resistance:Resistance|Fuel gauge 2 pad resistance:Resistance
-12 IC|Adaptation channel:Plain|Mileage since service:Plain|Adaptation channel:Plain|Days since service:Plain
-13 IC|Adaptation channel:Plain|Mileage minimum:Plain|Adaptation channel:Plain|Mileage maximum:Plain
-14 IC|Adaptation channel:Plain|Maximum in days:Plain|Adaptation channel:Plain|Minimum in days:Plain
-15 IC|Adaptation channel:Plain|Oil quality:Plain
-16 IC|Adaptation channel:Plain|Soot quantity:Plain|Adaptation channel:Plain|Thermal load:Plain
-50 IC|Odometer:Distance|Engine speed:Speed|Oil temperature:Temperature|Coolant temperature:Temperature
-61 IC|MFA/MFD buttons:Plain
-125 IC|Engine electronics:Plain||Brake electronics:Plain
-126 IC|CAN gateway:Plain|Airbag:Plain|Steering assist:Plain
-201 IC|Distance pulse count:Plain
-202 IC||Wheel circumference:Plain
-205 IC|Fuel gauge 1 resistance:Resistance|Fuel gauge 2 resistance:Resistance
-221 IC|Service interval, nominal:Plain|Years of driving:Plain|Short-term oil level difference:Plain|Total fuel used:Plain
+1 -|Vehicle speed:Road speed|Engine speed:Speed|Oil pressure switch:Plain|Time of day:Plain
+2 -|Odometer:Distance|Fuel level:Volume|Fuel sender resistance:Resistance|Ambient temperature:Temperature
+3 -|Coolant temperature:Temperature|Oil level:Plain|Oil temperature:Temperature
+4 -|Supply voltage:Voltage
+5 -|Service, distance timeout:Plain|Service, time timeout:Plain|Remaining distance to service:Distance|Remaining time to service:Plain
+6 -|Min. oil level last interval:Plain|Max. oil level last interval:Plain|Long-term oil level average:Plain
+7 -|Fuel gauge 1 resistance:Resistance|Fuel gauge 1 pad resistance:Resistance|Fuel gauge 2 resistance:Resistance|Fuel gauge 2 pad resistance:Resistance
+12 -|Adaptation channel:Plain|Mileage since service:Plain|Adaptation channel:Plain|Days since service:Plain
+13 -|Adaptation channel:Plain|Mileage minimum:Plain|Adaptation channel:Plain|Mileage maximum:Plain
+14 -|Adaptation channel:Plain|Maximum in days:Plain|Adaptation channel:Plain|Minimum in days:Plain
+15 -|Adaptation channel:Plain|Oil quality:Plain
+16 -|Adaptation channel:Plain|Soot quantity:Plain|Adaptation channel:Plain|Thermal load:Plain
+50 -|Odometer:Distance|Engine speed:Speed|Oil temperature:Temperature|Coolant temperature:Temperature
+61 -|MFA/MFD buttons:Plain
+125 -|Engine electronics:Plain||Brake electronics:Plain
+126 -|CAN gateway:Plain|Airbag:Plain|Steering assist:Plain
+201 -|Distance pulse count:Plain
+202 -||Wheel circumference:Plain
+205 -|Fuel gauge 1 resistance:Resistance|Fuel gauge 2 resistance:Resistance
+221 -|Service interval, nominal:Plain|Years of driving:Plain|Short-term oil level difference:Plain|Total fuel used:Plain
 `;
 
-// Other computers, by address then block. These layouts come from a car of the
-// same family, not this one, so each is marked as seen elsewhere, not here.
+// Other computers, by address then block. No published source for these
+// layouts was found, so none of them is confirmed on any car.
 const MORE = `
-08 1|Compressor Shut-Off Code:Temperature|Engine Speed:Speed|Vehicle Speed:Road speed|Standing Time:Plain
+08 1|Compressor Shut-Off Code:Plain|Engine Speed:Speed|Vehicle Speed:Road speed|Standing Time:Plain
 08 2|Compressor:Plain|Compressor:Plain|Compressor Rotations:Plain|Compressor Load:Plain
 08 3|Refrigerant Pressure:Pressure|Radiator Fan:Plain|Radiator Fan:Plain|Engine Speed:Speed
 08 4|Outside Temp. Unfiltered:Temperature|Outside Temp. Regulation:Temperature|Fresh Air Intake Temperature:Temperature|Coolant Temperature:Temperature
@@ -241,12 +238,12 @@ const MORE = `
 08 8|Voltage:Voltage||Dimming:Percentage|Country:Plain
 08 9|Rear Window:Plain|Rear Window:Plain|Aux. Heater Status:Plain|Aux. Heater Current:Current
 08 10|Aux. Heater Request:Plain|Heater OFF:Plain|Back-Up Lights:Plain|Front Wiper:Plain
-08 11|Potentiom. Current Value:Current|Potentiom.:Plain|Min. Position:Plain|Max. Position:Plain
-08 12|Potentiom. Current Value:Current|Potentiom.:Plain|Min. Position:Plain|Max. Position:Plain
-08 13|Potentiom. Current Value:Current|Potentiom.:Plain|Min. Position:Plain|Max. Position:Plain
-08 14|Potentiom. Current Value:Current|Potentiom.:Plain|Min. Position:Plain|Max. Position:Plain
-08 15|Potentiom. Current Value:Current|Potentiom.:Plain|Min. Position:Plain|Max. Position:Plain
-08 16|Potentiom. Current Value:Current|Potentiom.:Plain|Min. Position:Plain|Max. Position:Plain
+08 11|Potentiom. Present Value:Plain|Potentiom.:Plain|Min. Position:Plain|Max. Position:Plain
+08 12|Potentiom. Present Value:Plain|Potentiom.:Plain|Min. Position:Plain|Max. Position:Plain
+08 13|Potentiom. Present Value:Plain|Potentiom.:Plain|Min. Position:Plain|Max. Position:Plain
+08 14|Potentiom. Present Value:Plain|Potentiom.:Plain|Min. Position:Plain|Max. Position:Plain
+08 15|Potentiom. Present Value:Plain|Potentiom.:Plain|Min. Position:Plain|Max. Position:Plain
+08 16|Potentiom. Present Value:Plain|Potentiom.:Plain|Min. Position:Plain|Max. Position:Plain
 08 17|Vehicle Derivate:Plain|Convertible Top Status:Plain
 08 80|Identification:Plain|Revision:Plain|Production Date:Plain|Manufacturer & Test Stand Number:Plain
 09 1|Left Front Parking Light:Percentage|Right Front Parking Light:Percentage|Left Rear Parking Light:Percentage|Right Rear Parking Light:Percentage
@@ -308,12 +305,12 @@ const MORE = `
 19 2|Unlearn Counter:Plain|Transport Mode:Plain
 19 10|CAN-Gateway Status:Plain
 19 125|Engine Electronics:Plain|Transmission Electronics:Plain|Brake Electronics (J104):Plain|Instrument Cluster (J285):Plain
-19 126|Steering Angle Sensor (G85):Plain|Airbag System (J255):Plain|Steering Aid (J500):Plain|Headlight Range (J431):Plain
+19 126|Steering Angle Sensor (G85):Plain|Airbag System (J234):Plain|Steering Aid (J500):Plain|Headlight Range (J431):Plain
 19 127|All-Wheel-Drive Electronics (J492):Plain||Immobilizer:Plain
 19 130|CAN-Comfort Status:Plain|Central Electronics (J519):Plain|Comfort System (J393):Plain|Door Electronics Driver (J386):Plain
-19 131|Door Electronics Passenger (J387):Plain|Door Electronics Rear Left (J388):Plain|Door Electronics Rear Right (J389):Plain|Seat Memory Driver (J521):Plain
+19 131|Door Electronics Passenger (J387):Plain|Door Electronics Rear Left (J388):Plain|Door Electronics Rear Right (J389):Plain|Seat Memory Driver (J136):Plain
 19 132|Tire Pressure Monitoring (J502):Plain|Steering Wheel Electronics (J527):Plain|Heating/Air Condition (J255):Plain|Parking Aid Electronics (J446):Plain
-19 133|Auxiliary Heating (J604):Plain|Convertible Top:Plain|Trailer Electronics (J345):Plain|Seat Memory Passenger (J136):Plain
+19 133|Auxiliary Heating (J604):Plain|Convertible Top:Plain|Trailer Electronics (J345):Plain|Seat Memory Passenger (J521):Plain
 19 134|Special Vehicle Electronics (J608):Plain
 19 140|CAN-Infotainment Status:Plain|Digital Soundsystem:Plain|Telematic:Plain|Navigation:Plain
 19 141|TV-Tuner (J415):Plain|Digital Radio:Plain|Analog Radio:Plain|Telephone Electronics:Plain
@@ -368,7 +365,7 @@ const MORE = `
 42 9|Window Regulator:Percentage|Rear Lid Remote:Plain|Fuel Tank Lid:Plain|Child Safety Lock:Plain
 42 10|WR-Button Driver Door:Plain|WR-Button Passenger Door:Plain|WR-Button Rear Left Door:Plain|WR-Button Rear Right Door:Plain
 42 80|Identification:Plain|Revision:Plain|Production Date:Plain|Manufacturer & Test Stand Number:Plain
-46 1|Child Safety:Plain|Interior Locking:Plain|Electric Window Hall Signal:Air flow
+46 1|Child Safety:Plain|Interior Locking:Plain|Electric Window Hall Signal:Plain
 46 2|WR-Button Drivers Side:Plain|WR-Button Passenger Side:Plain|WR-Button Rear Left:Plain|WR-Button Rear Right:Plain
 46 3|Driver Door Key Switch:Plain|Driver Door Rotary Switch:Plain|CL-Feedback Drivers Side:Plain|Safe-Feedback Drivers Side:Plain
 46 4|Mirror adjustment:Plain|Mirror selection:Plain|Mirror folding:Plain
@@ -444,10 +441,10 @@ const MORE = `
 65 17|Wheel Temperature:Temperature|Wheel Pressure:Pressure|Wheel Acceleration:Plain
 65 20|Voltage Supply:Voltage|Vehicle Speed:Road speed|Outside Temperature:Temperature
 65 21|Wheel 1:Plain|Wheel 2:Plain|Wheel 3:Plain|Wheel 4:Plain
-65 22|Current Load:Current
+65 22|Load Setting:Plain
 65 23|Wheel 1:Plain|Wheel 2:Plain|Wheel 3:Plain|Wheel 4:Plain
 65 24|Wheel 1:Plain|Wheel 2:Plain|Wheel 3:Plain|Wheel 4:Plain
-65 25|Current Tire Set:Current
+65 25|Tire Set in Use:Plain
 69 1|Voltage:Voltage|Status Term. 30:Plain
 69 2||Brake Light Switch:Plain
 69 3|Turn Signal Rear Left:Plain|Turn Signal Rear Right:Plain|Tail Light Rear Left:Plain|Tail Light Rear Right:Plain
@@ -484,62 +481,72 @@ const MORE = `
 77 80|Identification:Plain|Revision:Plain|Production Date:Plain|Manufacturer & Test Stand Number:Plain
 `;
 
+/** The engine computers the "!" marks in ENGINE hold for, by how their part
+ *  number starts: the 2.5 five-cylinder's (07K 906 032 and 07K 906 055). */
+const ENGINE_FAMILY = ["07K"];
+
 export interface Named {
   /** Name and kind, one of each layout it may have. */
   values: ([string, string][] | null)[];
-  source: string | null;
-  /** Seen on a car like this one, not only published as usual. */
-  seen: boolean;
+  /** Where it is published. Empty when nowhere: then it is not confirmed. */
+  sources: string[];
+  /** The places (from 1) seen on a car, not only published. */
+  seen: number[];
+  /** How the part number of the computer they were seen on starts. A seen
+   *  value only counts as seen on computers like it. `null` for any. */
+  family: string[] | null;
 }
 
-function parse(table: string): Record<number, Named> {
+function values(parts: string[]) {
+  return parts.map((value) =>
+    value.trim()
+      ? value.split(";").map((one) => {
+          const [name, kind] = one.split(":");
+          return [name.trim(), (kind ?? USUAL[name.trim()] ?? "").trim()] as [string, string];
+        })
+      : null,
+  );
+}
+
+/** "!" for every named place, "!1,2" for those. */
+function seenOf(mark: string | undefined, count: number) {
+  if (!mark?.startsWith("!")) return [];
+  if (mark === "!") return Array.from({ length: count }, (_, i) => i + 1);
+  return mark.slice(1).split(",").map(Number);
+}
+
+function parse(table: string, family: string[] | null = null): Record<number, Named> {
   const blocks: Record<number, Named> = {};
   for (const line of table.trim().split("\n")) {
     if (!line.trim() || line.trim().startsWith("#")) continue;
-    const [head, ...values] = line.split("|");
+    const [head, ...parts] = line.split("|");
     const [block, source, mark] = head.trim().split(" ");
     blocks[Number(block)] = {
-      source: SOURCES[source] ?? null,
-      seen: mark === "!",
-      values: values.map((value) =>
-        value.trim()
-          ? value.split(";").map((one) => {
-              const [name, kind] = one.split(":");
-              return [name.trim(), (kind ?? USUAL[name.trim()] ?? "").trim()] as [string, string];
-            })
-          : null,
-      ),
+      sources: source.split(",").flatMap((key) => (SOURCES[key] ? [SOURCES[key]] : [])),
+      seen: seenOf(mark, parts.length),
+      family,
+      values: values(parts),
     };
   }
   return blocks;
 }
 
-/** Many computers at once: each line is "address block|values". */
+/** Many computers at once: each line is "address block|values", none of
+ *  them published. */
 function parseModules(table: string): Record<string, Record<number, Named>> {
   const out: Record<string, Record<number, Named>> = {};
   for (const line of table.trim().split("\n")) {
     if (!line.trim() || line.trim().startsWith("#")) continue;
-    const [head, ...values] = line.split("|");
+    const [head, ...parts] = line.split("|");
     const [addr, block] = head.trim().split(" ");
-    (out[addr] ??= {})[Number(block)] = {
-      source: null,
-      seen: false,
-      values: values.map((value) =>
-        value.trim()
-          ? value.split(";").map((one) => {
-              const [name, kind] = one.split(":");
-              return [name.trim(), (kind ?? USUAL[name.trim()] ?? "").trim()] as [string, string];
-            })
-          : null,
-      ),
-    };
+    (out[addr] ??= {})[Number(block)] = { sources: [], seen: [], family: null, values: values(parts) };
   }
   return out;
 }
 
 /** By computer number, then block. */
 export const NAMED: Record<string, Record<number, Named>> = {
-  "01": parse(ENGINE),
+  "01": parse(ENGINE, ENGINE_FAMILY),
   "02": parse(GEARBOX),
   "03": parse(BRAKES),
   "17": parse(INSTRUMENTS),

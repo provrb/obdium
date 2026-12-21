@@ -126,7 +126,7 @@ pub const COMMON: &[Common] = commons![
     "car.rear_window" Normal 0 0..1;
     "car.hill_descent" Normal 0 0..1;
     "car.charge_port" Normal 0 0..1;
-    "car.egt" Normal 0 -39..1000;
+    "car.egt" Normal 0 -39..1200;
     "car.clutch1_temperature" Slow 0 -39..400;
     "car.clutch2_temperature" Slow 0 -39..400;
     "car.brake_pressure" Normal 0 0..25_000;

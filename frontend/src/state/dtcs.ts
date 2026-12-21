@@ -155,6 +155,58 @@ export const knownMake = () => {
   return known(make) ? titleCase(make!) : null;
 };
 
+// Some titles are one maker's meaning of a code that means something else on
+// other makes: "Ford: SCP (J1850) Invalid or Missing Data for Engine RPM".
+// Keep in step with MAKER_BRANDS in backend/src/explain.rs.
+const MAKER_BRANDS: Record<string, string[]> = {
+  Ford: ["FORD", "LINCOLN", "MERCURY"],
+  GM: ["CHEVROLET", "GMC", "BUICK", "CADILLAC", "PONTIAC", "OLDSMOBILE", "SATURN", "HUMMER", "HOLDEN", "OPEL", "VAUXHALL"],
+};
+const MAKER_LABEL = new RegExp(`^(${Object.keys(MAKER_BRANDS).join("|")}): (.+)$`);
+
+/** "Ford: …" -> { maker: "Ford", meaning: "…" }. Null for any other title. */
+export function makerMeaning(description: string | null | undefined): { maker: string; meaning: string } | null {
+  const match = MAKER_LABEL.exec(description ?? "");
+  return match ? { maker: match[1], meaning: match[2] } : null;
+}
+
+/** Whether a make from the VIN ("Lincoln", "Vauxhall / Opel") is one of the maker's brands. */
+export const isMakersCar = (maker: string, make: string) =>
+  make
+    .toUpperCase()
+    .split(/[^A-Z0-9]+/)
+    .some((word) => (MAKER_BRANDS[maker] ?? []).includes(word));
+
+/** A title that is another maker's meaning, on a car whose make is known. */
+export function otherMakersMeaning(code: Pick<Dtc, "description">, make = knownMake()) {
+  const labelled = makerMeaning(code.description);
+  return labelled && make && !isMakersCar(labelled.maker, make) ? labelled : null;
+}
+
+/** The title to show for a code on this car. Another maker's meaning is
+ *  never shown as if it were what the code means here. */
+export function codeTitle(code: Pick<Dtc, "description">, make = knownMake()): string {
+  if (!hasDescription(code)) return "No description available";
+  if (otherMakersMeaning(code, make)) return "Meaning depends on the maker";
+  const labelled = makerMeaning(code.description);
+  // On the maker's own car its meaning is the description; without a car,
+  // "Ford: …" says whose meaning it is.
+  return labelled && make ? labelled.meaning : code.description!;
+}
+
+/** What to say about a code whose meaning depends on the maker, or null.
+ *  `lookup`: a code from OBDium's list, not read from this car. */
+export function makerNote(code: Pick<Dtc, "description" | "offline" | "guide">, lookup = false, make = knownMake()): string | null {
+  const other = otherMakersMeaning(code, make);
+  if (other) {
+    const details = code.guide ? ` The details below are ${other.maker}'s.` : "";
+    return `OBDium only has ${other.maker}'s meaning for this code: ${other.meaning}. ${make} may use it for something else.${details}`;
+  }
+  if (!code.offline || code.offline.generic) return null;
+  if (lookup || !hasDescription(code)) return `Each manufacturer defines this code differently. Look it up for ${make ?? "your make"}.`;
+  return `Each manufacturer defines this code differently. The description above may be wrong for ${make ?? "your car"}.`;
+}
+
 /** "2013 Volkswagen Golf", or null before the VIN is decoded. */
 export function carName(): string | null {
   const vehicle = dtcs.get().vehicle;
@@ -394,6 +446,12 @@ listen<Dtc[] | null>("update-dtcs", (payload) => {
   dtcs.set({ codes, scanned: true, scanning: false, scannedAt: new Date(), openRows });
 
   if (settings.get().values.saveDtcs) exportDtcs(true);
+});
+
+// Sent after the codes when a computer's answer came back broken. Its codes
+// were left out rather than guessed.
+listen("dtcs-incomplete", () => {
+  if (isConnected()) notify({ key: "scan", kind: "problem", text: "Some codes may be missing.", why: "One of the car's computers sent a broken answer, so its codes were left out. Scan again." });
 });
 
 listen<{ make: string; model: string; year: number | null }>("vehicle-details", ({ make, model, year }) => {

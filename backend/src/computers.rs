@@ -260,6 +260,10 @@ impl OBD {
             }
             return self.ask_block(request, computer);
         }
+        // Only what `tp20` allows goes to the computers spoken to that way.
+        if request.to == crate::tp20::OPEN {
+            return (Reply::Refused, String::new());
+        }
         self.close_channel();
         let hears_everyone = ("7E0"..="7E7").contains(&request.to.as_str())
             && request.to.len() == 3

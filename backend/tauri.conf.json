@@ -12,7 +12,6 @@
     "resources": [
       "./data/vpic.sqlite.xz",
       "./data/code-descriptions.sqlite",
-      "./data/model-pids.sqlite",
       "./data/maker-readings.sqlite",
       "./data/requests.json"
     ],

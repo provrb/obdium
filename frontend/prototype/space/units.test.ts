@@ -38,6 +38,13 @@ describe("scale ranges", () => {
     expect(formatValue(pressure, 14.6, "psi", 0)).toBe("15");
   });
 
+  it("use the exact mile, as the backend does", () => {
+    expect(toShown(160.9344, "km/h", "mph")).toBeCloseTo(100, 6);
+    expect(toShown(100000, "km", "mi")).toBeCloseTo(62137.119, 3);
+    expect(toStandard(100, "km", "mi")).toBeCloseTo(160.9344, 6);
+    expect(toShown(1.609344, "km", "ft")).toBeCloseTo(5280, 6);
+  });
+
   it("leave units they don't know alone", () => {
     expect(toShown(5, "V", "V")).toBe(5);
     expect(toStandard(212, "°C", "°F")).toBeCloseTo(100);

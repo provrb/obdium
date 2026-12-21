@@ -34,7 +34,6 @@ pub use pid::*;
 pub use response::*;
 
 const CODE_DESC_DB_PATH: &str = "./data/code-descriptions.sqlite";
-const MODE22_PIDS_DB_PATH: &str = "./data/model-pids.sqlite";
 
 /// Whether or not to pause OBD threads
 /// Keeps track of how many threads want to pause obd

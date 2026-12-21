@@ -301,6 +301,12 @@ fn random_round_trips_all_formats() {
             "case {i} format {format:?} svc {svc:02X}\nraw: {:?}",
             case.raw
         );
+        // a good reply is never called incomplete
+        assert!(
+            !OBD::check_trouble_codes(&case.raw, svc, false).1,
+            "case {i}: called incomplete\nraw: {:?}",
+            case.raw
+        );
         // and a reply to a different service is never picked up
         let other = if svc == 0x43 { 0x47 } else { 0x43 };
         assert!(
@@ -919,4 +925,149 @@ fn a_silent_car_is_not_a_car_without_codes() {
     assert_eq!(scan.check_engine_light, Some(true));
     let found: Vec<_> = scan.codes.iter().map(|(status, code)| (*status, code.dtc.as_str())).collect();
     assert_eq!(found, [("STORED", "P0700"), ("PENDING", "P0171")]);
+}
+
+// ------------------------------------------------- broken multi-frame replies
+
+fn checked(raw: &str, svc: u8) -> (BTreeSet<String>, bool) {
+    let (codes, incomplete) = OBD::check_trouble_codes(raw, svc, svc == 0x4A);
+    (codes.into_iter().map(|c| c.dtc).collect(), incomplete)
+}
+
+fn set(codes: &[&str]) -> BTreeSet<String> {
+    codes.iter().map(|c| c.to_string()).collect()
+}
+
+#[test]
+fn a_lost_piece_drops_that_computers_reply() {
+    // Engine: 7 codes in a first frame and two more pieces. The middle piece
+    // (7 bytes, an odd count) is lost, which used to shift every later pair
+    // into codes the car doesn't have. The gearbox's code is still shown.
+    let raw = "7E8 10 10 43 07 01 71 01 72 \r\
+               7E9 04 43 01 07 30 \r\
+               7E8 22 C1 23 04 20 00 00 00 \r\r";
+    assert_eq!(checked(raw, 0x43), (set(&["P0730"]), true));
+
+    // The last piece lost: cut short.
+    let raw = "7E8 10 10 43 07 01 71 01 72 \r7E8 21 03 00 01 33 04 20 01 \r\r";
+    assert_eq!(checked(raw, 0x43), (set(&[]), true));
+
+    // The first frame lost: the rest can't be placed.
+    let raw = "7E8 21 03 00 01 33 04 20 01 \r7E8 22 C1 23 04 20 00 00 00 \r\r";
+    assert_eq!(checked(raw, 0x43), (set(&[]), true));
+}
+
+#[test]
+fn a_repeated_piece_drops_that_computers_reply() {
+    let raw = "7E8 10 10 43 07 01 71 01 72 \r\
+               7E8 21 03 00 01 33 04 20 01 \r\
+               7E8 21 03 00 01 33 04 20 01 \r\
+               7E8 22 C1 23 04 21 00 00 00 \r\r";
+    assert_eq!(checked(raw, 0x43), (set(&[]), true));
+
+    // 29 bit headers too, with another computer's good reply.
+    let raw = "18 DA F1 10 10 10 43 07 01 71 01 72 \r\
+               18 DA F1 10 21 03 00 01 33 04 20 01 \r\
+               18 DA F1 18 04 43 01 07 30 \r\
+               18 DA F1 10 21 03 00 01 33 04 20 01 \r\
+               18 DA F1 10 22 C1 23 04 21 00 00 00 \r\r";
+    assert_eq!(checked(raw, 0x43), (set(&["P0730"]), true));
+
+    // Header-less: the line numbers are checked the same way.
+    let raw = "010 \r0: 43 07 01 71 01 72 \r1: 03 00 01 33 04 20 01 \r1: 03 00 01 33 04 20 01 \r\r";
+    assert_eq!(checked(raw, 0x43), (set(&[]), true));
+    let raw = "010 \r0: 43 07 01 71 01 72 \r2: C1 23 04 21 00 00 00 \r\r";
+    assert_eq!(checked(raw, 0x43), (set(&[]), true));
+}
+
+#[test]
+fn the_code_count_must_match_the_codes() {
+    // Says 3, carries 2.
+    assert_eq!(checked("7E8 06 43 03 01 71 01 72 \r\r", 0x43), (set(&[]), true));
+    // Says 1, carries 2.
+    assert_eq!(checked("7E8 06 47 01 01 71 01 72 \r7E9 04 47 01 07 30 \r\r", 0x47), (set(&["P0730"]), true));
+    // Odd bytes: half a code.
+    assert_eq!(checked("7E8 05 4A 02 01 71 01 \r\r", 0x4A), (set(&[]), true));
+    // Padding after the codes is fine.
+    assert_eq!(checked("7E8 06 43 01 01 71 00 00 \r\r", 0x43), (set(&["P0171"]), false));
+    // Multi-frame: the count is checked against the whole message.
+    let raw = "7E8 10 0A 43 05 01 71 01 72 \r7E8 21 03 00 C1 23 00 00 00 \r\r";
+    assert_eq!(checked(raw, 0x43), (set(&[]), true));
+}
+
+#[test]
+fn good_replies_are_not_incomplete() {
+    for (raw, svc, codes) in [
+        ("7E9 02 43 00 \r7E8 02 43 00 \r\r", 0x43, &[][..]),
+        ("SEARCHING...\r7E8 04 43 01 01 33 \r7E9 02 43 00 \r", 0x43, &["P0133"][..]),
+        ("7E8 10 0A 43 04 01 71 01 72 \r7E9 04 43 01 07 30 \r7E8 21 03 00 C1 23 00 00 00 \r", 0x43, &["P0730", "P0171", "P0172", "P0300", "U0123"][..]),
+        ("7E8 02 43 00 00 00 00 00 00 \r7E9 04 43 01 07 30 AA AA AA \r\r", 0x43, &["P0730"][..]),
+        ("43 01 01 33 \r", 0x43, &["P0133"][..]),
+        ("00A \r0: 43 04 01 71 01 72 \r1: 03 00 C1 23 00 00 00 \r", 0x43, &["P0171", "P0172", "P0300", "U0123"][..]),
+        ("48 6B 10 43 01 33 03 00 00 00 9A \r", 0x43, &["P0133", "P0300"][..]),
+        ("43 01 33 03 00 00 00 \r", 0x43, &["P0133", "P0300"][..]),
+        ("NO DATA\r", 0x43, &[][..]),
+    ] {
+        assert_eq!(checked(raw, svc), (set(codes), false), "{raw:?}");
+    }
+}
+
+#[test]
+fn random_lost_and_repeated_pieces_never_invent_codes() {
+    let mut rng = Rng(0xD7C);
+    let mut cases = 0;
+    while cases < 3000 {
+        // At least two pieces after the first frame.
+        let n_codes = 7 + rng.below(40) as usize;
+        let codes: Vec<(u8, u8)> = (0..n_codes).map(|_| random_dtc(&mut rng)).collect();
+        let mut payload = vec![0x43, n_codes as u8];
+        for &(a, b) in &codes {
+            payload.extend([a, b]);
+        }
+        let pad = rng.chance(50);
+        let mut frames = iso_tp_frames(&mut rng, &payload, pad);
+        let i = 1 + rng.below(frames.len() as u64 - 1) as usize;
+        if rng.chance(50) {
+            frames.remove(i);
+        } else {
+            let again = frames[i].clone();
+            frames.insert(i, again);
+        }
+        // A good gearbox reply somewhere in between.
+        let mut lines: Vec<String> = frames.iter().map(|f| format!("7E8 {}", hex_line(f))).collect();
+        let at = rng.below(lines.len() as u64 + 1) as usize;
+        lines.insert(at, "7E9 04 43 01 07 30".into());
+        let raw = lines.join(" \r") + " \r\r";
+
+        let (got, incomplete) = checked(&raw, 0x43);
+        assert!(incomplete, "{raw:?}");
+        assert_eq!(got, set(&["P0730"]), "{raw:?}");
+        cases += 1;
+    }
+}
+
+#[test]
+fn a_scan_says_when_a_reply_stays_broken() {
+    // The engine's stored codes lose a piece, also when asked again.
+    let (mut obd, log) = fake_obd(&[
+        ("0101", "7E8 06 41 01 83 07 E5 00 \r\r"),
+        ("03", "7E8 10 10 43 07 01 71 01 72 \r7E9 04 43 01 07 30 \r7E8 22 C1 23 04 20 00 00 00 \r\r"),
+        ("07", "7E8 04 47 01 01 71 \r\r"),
+        ("0A", "7E8 02 4A 00 \r\r"),
+    ]);
+    let scan = obd.scan_codes().unwrap();
+    assert!(scan.incomplete);
+    let found: Vec<_> = scan.codes.iter().map(|(status, code)| (*status, code.dtc.as_str())).collect();
+    assert_eq!(found, [("STORED", "P0730"), ("PENDING", "P0171")]);
+    assert_eq!(*log.lock().unwrap(), ["0101", "03", "03", "07", "0A"]);
+
+    // Good replies: not incomplete, nothing asked twice.
+    let (mut obd, log) = fake_obd(&[
+        ("0101", "7E8 06 41 01 81 07 E5 00 \r\r"),
+        ("03", "7E8 04 43 01 01 71 \r\r"),
+        ("07", "7E8 02 47 00 \r\r"),
+        ("0A", "7E8 02 4A 00 \r\r"),
+    ]);
+    assert!(!obd.scan_codes().unwrap().incomplete);
+    assert_eq!(*log.lock().unwrap(), ["0101", "03", "07", "0A"]);
 }

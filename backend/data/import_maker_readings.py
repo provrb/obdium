@@ -14,8 +14,10 @@ CAN, raw bytes, and anything that identifies the car (VIN, serial numbers).
 
 - request: what is sent, and the addresses it uses
 - signal: one reading in a reply, and how to work it out
-- car, car_signal: which cars have it, how sure that is, and for which model
-  years it is confirmed (bit 0 is 1996)
+- car, car_signal: which cars have it, how sure that is, for which model
+  years it is confirmed and for which it is meant (bit 0 is 1996, NULL is
+  every year). A car can have two ways to work out the same bits, each for
+  its own years.
 - common: which readings are the plain ones every car shares, like the
   transmission temperature
 """
@@ -86,7 +88,7 @@ def applies(rule, year):
     if year in (rule.get("years") or []):
         return True
     if first is not None and last is not None:
-        return first <= year <= last if first < last else year >= first or year <= last
+        return first <= year <= last if first <= last else year >= first or year <= last
     if first is not None:
         return year >= first
     return last is not None and year <= last
@@ -251,6 +253,27 @@ CORRECTIONS = [
     ("code = '22199A' AND name = 'Current gear, variant 2'", "name = 'Current gear, transmission'", "Says which is which."),
     ("code = '223201' AND name = 'Current gear, variant 3'", "name = 'Current gear, engine computer'", "As above."),
     ("code = '222862' AND unit = '' AND name = 'Transmission pressure'", "name = 'Transmission pressure (unit unknown)'", ""),
+    (
+        "code = '222002' AND to_id = '7E2' AND name = 'Longitudinal acceleration' AND first = 8 AND length = 16",
+        "first = 0, mul = 1, div = 627.6, low = -52.21, high = 52.21",
+        "The third byte is only ever 00 or 01. E-Class replies move in the first two, as on the A 200.",
+    ),
+    (
+        "code = '222002' AND to_id = '7E2' AND name = 'Lateral acceleration' AND mul = 15.625 AND div = 1000",
+        "mul = 1, div = 627.6, low = -52.21, high = 52.21",
+        "Steps of 1/64 m/s², as on the A 200, not 1/64 G. The longitudinal one reaches 164 steps on an E-Class.",
+    ),
+    (
+        "code = '22208D' AND to_id = '7E0' AND length = 16 AND div = 10 AND unit = 'km'",
+        "length = 32, div = 1000, high = 4294967, null_high = NULL",
+        "Four bytes of metres. A 2019 Ibiza's last two count up while the first two stay at 143.6 km.",
+    ),
+    (
+        "code = '2121' AND to_id = '7E0' AND first = 0 AND name = 'Cruise control speed'",
+        "name = 'Cruise control vehicle speed'",
+        "OBDb's id for it is CC_VSS: the car's own speed. The set speed is in the next byte.",
+    ),
+    ("name LIKE 'Yaw rate%' AND unit = '°'", "unit = '°/s'", "A rate: degrees a second."),
 ]
 
 # Numbers whose meaning nobody has written down, and that the recorded replies
@@ -316,7 +339,7 @@ COMMON = [
     ("car.hybrid_battery_temperature", TEMPERATURE, [HYBRID + r" temp(erature)?", HYBRID + r" (average temperature|temperature average)"]),
     ("car.lateral_g", {"G"}, [r"lateral (g|acceleration)"]),
     ("car.longitudinal_g", {"G"}, [r"longitudinal (g|acceleration)", r"forward and rearward g"]),
-    ("car.yaw_rate", {"°"}, [r"yaw rate( value)?( degrees/sec)?"]),
+    ("car.yaw_rate", {"°/s"}, [r"yaw rate( value)?( degrees/sec)?"]),
     ("car.cell_voltage_min", {"V"}, [r"cell voltage min(imum)?", r"minimum cell voltage"]),
     ("car.cell_voltage_max", {"V"}, [r"cell voltage max(imum)?", r"maximum cell voltage"]),
     ("car.cell_voltage_avg", {"V"}, [r"(battery )?average cell voltage( value)?", r"cell voltage average", r"average voltage of cells"]),
@@ -326,21 +349,27 @@ COMMON = [
     ("car.crashes_passenger", {""}, [r"crashes passenger( side)?"]),
     ("car.rollovers", {""}, [r"rollovers", r"crashes rollover"]),
     ("car.launch_count", {""}, [r"launch control count"]),
-    ("car.cruise_set_speed", SPEED, [r"cruise control (set |target )?speed", r"cruise control speed set", r"adaptive cruise (set |regulation )?speed", r"cruise speed set"]),
+    # A bare "cruise control speed" is the set speed on some cars and the
+    # car's own speed on others, so it comes last.
+    ("car.cruise_set_speed", SPEED, [
+        r"cruise control (set|target) speed|cruise control speed set", r"adaptive cruise (set|regulation) speed",
+        r"cruise speed set", r"cruise control speed",
+    ]),
     ("car.oil_distance", {"km", "mi"}, [r"distance since (last )?oil change(d)?", r"oil change service distance since last service"]),
     ("car.distance_to_service", {"km", "mi"}, [r"distance to next service"]),
     ("car.oil_life", {"%"}, [r"(engine )?oil life remaining", r"remaining oil life"]),
     ("car.days_to_service", {""}, [r"days to next service"]),
-    ("car.dpf_regen_distance", {"km", "mi"}, [r"(diesel particulate filter )?distance since last (dpf )?regeneration"]),
+    ("car.dpf_regen_distance", {"km", "mi"}, [r"((diesel |gasoline )?particulate filter )?distance since last (dpf )?regeneration"]),
     ("car.dpf_soot_load", {"g/L"}, [r"(diesel )?particulate filter soot load( closed loop estimate| open loop estimate)?"]),
     ("car.dpf_soot_level", {"%"}, [r"particulate filter soot clogging level", r"(diesel |gasoline )?particulate filter soot load calculated"]),
     ("car.def_level", {"%"}, [r"def level"]),
     ("car.drive_motor_temperature", TEMPERATURE, [r"drive motor temperature( 1| 2)?"]),
     ("car.inverter_temperature", TEMPERATURE, [r"inverter temperature( estimated)?"]),
     ("car.awd_duty", {"%"}, [r"all-wheel drive duty cycle"]),
-    ("car.egt", TEMPERATURE, [r"exhaust gas temperature", r"exhaust gas temperature (sensor )?(1|2|3|4)"]),
-    ("car.clutch1_temperature", TEMPERATURE, [r"clutch 1 temperature", r"clutch #1 maximum temperature", r"clutch actuator 1 temperature"]),
-    ("car.clutch2_temperature", TEMPERATURE, [r"clutch 2 temperature", r"clutch #2 maximum temperature", r"clutch actuator 2 temperature"]),
+    # Each sensor its own rank, so a car is always read at the same place.
+    ("car.egt", TEMPERATURE, [r"exhaust gas temperature", *(rf"exhaust gas temperature (sensor )?{n}" for n in range(1, 5))]),
+    ("car.clutch1_temperature", TEMPERATURE, [r"clutch 1 temperature"]),
+    ("car.clutch2_temperature", TEMPERATURE, [r"clutch 2 temperature"]),
     ("car.brake_pressure", PRESSURE, [r"brake pressure", r"brake fluid line hydraulic pressure"]),
     ("car.aux_battery_soh", {"%"}, [r"(aux|auxiliary|12v) battery state of health"]),
     ("car.drive_time_total", {"h"}, [r"total drive time"]),
@@ -353,8 +382,16 @@ AT_WHEEL = [
     ("car.tire_temperature_", TEMPERATURE, [r"(tire|tyre) temp(erature)?"]),
     ("car.wheel_speed_", SPEED, [r"wheel speed( sensor)?", r"wheel speed high resolution"]),
 ]
+# Readings whose name fits but whose numbers can't be what it says. They
+# stay as maker readings. Each is (which plain reading, which signals, why).
+NOT_COMMON = [
+    ("car.yaw_rate", "code = '22F010' AND to_id = '730' AND first = 144 AND length = 8", "One byte that stops at 1.275 °/s."),
+    ("car.dpf_regen_distance", "code = '221156' AND length = 16 AND div = 1000", "Stops at 65 km."),
+    ("car.egt", "code = '221824' AND plus = -2731", "Every value would be below -1196 °C."),
+]
 
 PRESSED, RELEASED = {"on", "yes", "pressed", "applied", "buckled"}, {"off", "no", "released", "unbuckled"}
+# A list of patterns is in rank order, as above.
 SWITCHES = [
     ("car.brake_pedal", r"(foot brake|brake (pedal|switch|on/off switch|light switch))( pressed| applied)?( main switch)?", ("Released", "Pressed")),
     ("car.parking_brake", r"(parking brake|handbrake)( state| applied| engaged)?", ("Off", "On")),
@@ -370,10 +407,12 @@ SWITCHES = [
     ("car.high_beam", r"high beams?|high beam (on|status)|headlight high beam", ("Off", "On")),
     ("car.defog", r"defog( light)?( on)?|defogging", ("Off", "On")),
     ("car.ac", r"a/c compressor( state)?|air conditioning (compressor|on)|a/c (state|status)", ("Off", "On")),
-    ("car.cruise_on", r"(adaptive )?cruise control (on|activated|indicator)", ("Off", "On")),
+    # Engaged, not armed. The indicator can be lit while it is only armed.
+    ("car.cruise_on", [r"(adaptive )?cruise control (active|activated)", r"cruise control on"], ("Off", "On")),
     ("car.turn_left", r"left turn signal( on)?", ("Off", "On")),
     ("car.turn_right", r"right turn signal( on)?", ("Off", "On")),
-    ("car.hazards", r"hazard switch led on|hazard lights?( on)?", ("Off", "On")),
+    # Not the light in the switch, which can blink with them.
+    ("car.hazards", r"hazard lights?( on)?", ("Off", "On")),
     ("car.brake_lights", r"brake lights?( on)?", ("Off", "On")),
     ("car.fog_rear", r"rear fog light( on)?", ("Off", "On")),
     ("car.low_beam", r"low beams?( on)?|headlight low beam", ("Off", "On")),
@@ -449,10 +488,13 @@ def common(name, unit, states):
             yield "car.gear", 2, {"0": "No gear"} | {str(n): ordinal(n) for n in range(1, 11)}
         return
     if states:
-        for key, pattern, (off, on) in SWITCHES:
-            said = {code: word.lower() for code, word in states.items()}
-            if re.fullmatch(pattern, name) and len(said) == 2 and set(said.values()) <= PRESSED | RELEASED:
-                yield key, 0, {code: on if word in PRESSED else off for code, word in said.items()}
+        said = {code: word.lower() for code, word in states.items()}
+        if len(said) != 2 or not set(said.values()) <= PRESSED | RELEASED:
+            return
+        for key, patterns, (off, on) in SWITCHES:
+            for rank, pattern in enumerate([patterns] if isinstance(patterns, str) else patterns):
+                if re.fullmatch(pattern, name):
+                    yield key, rank, {code: on if word in PRESSED else off for code, word in said.items()}
         return
     for key, units, patterns in COMMON:
         for rank, pattern in enumerate(patterns):
@@ -473,9 +515,13 @@ def match(db):
     db.execute("DROP TABLE IF EXISTS common")
     db.execute("""CREATE TABLE common (signal INTEGER NOT NULL, id TEXT NOT NULL, rank INTEGER NOT NULL,
                   states TEXT, PRIMARY KEY (signal, id)) WITHOUT ROWID""")
+    wrong = {(signal, key) for key, where, _ in NOT_COMMON for (signal,) in db.execute(
+        f"SELECT signal.id FROM signal JOIN request ON request.id = signal.request WHERE {where}")}
     rows = db.execute("SELECT id, name, unit, states FROM signal").fetchall()
     for signal, name, unit, states in rows:
         for key, rank, said in common(name, unit, states and json.loads(states)):
+            if (signal, key) in wrong:
+                continue
             db.execute("INSERT OR IGNORE INTO common VALUES (?, ?, ?, ?)",
                        (signal, key, rank, said and json.dumps(said, ensure_ascii=False, separators=(",", ":"))))
 
@@ -508,29 +554,45 @@ def main(folder, target):
                 if how is None:
                     skipped["can't be worked out"] += 1
                     continue
-                years = [
-                    y for y in YEARS
-                    if (not command.get("filter") or applies(command["filter"], y))
-                    and not applies(command.get("dbgfilter"), y)
-                ] if not command.get("dbg") else []
+                fits = [y for y in YEARS if not command.get("filter") or applies(command["filter"], y)]
+                years = [y for y in fits if not applies(command.get("dbgfilter"), y)] if not command.get("dbg") else []
                 if years:
                     confirmed[request, how].add(make)
                 system = plain(signal.get("path", "").split(".")[0]) or "Other"
-                found.append((make, model, request, (name[0].upper() + name[1:], system, how), years))
+                found.append((make, model, request, (name[0].upper() + name[1:], system, how), years, fits))
 
-    # One entry per place in a reply: where a car has two ways to read the
-    # same bits, the surer one.
-    best = {}
-    for make, model, request, signal, years in found:
+    # One entry per way of working out the same bits, with the years it is
+    # confirmed for and the years it is meant for. A car can change how it
+    # sends them from one model year to the next, like a Golf's wheel speeds in
+    # tenths up to 2020 and hundredths after. backend/src/maker.rs picks the
+    # one for the car's year.
+    ways = {}
+    for make, model, request, signal, years, fits in found:
         makes = confirmed[request, signal[2]]
         status = CONFIRMED if years else OTHER_MODEL if make in makes else RELATED_MAKE if makes else UNCONFIRMED
-        key = (make, model, request, signal[2][0], signal[2][1])
-        mask = sum(1 << (y - YEARS[0]) for y in years)
-        kept = best.get(key)
+        key = (make, model, request, signal[2])
+        mask, meant = (sum(1 << (y - YEARS[0]) for y in ys) for ys in (years, fits))
+        kept = ways.get(key)
         if kept is None or status < kept[0]:
-            best[key] = [status, mask, signal]
-        elif kept[0] == status == CONFIRMED and kept[2] == signal:
+            ways[key] = [status, mask, meant, signal]
+        elif kept[0] == status:
             kept[1] |= mask
+            kept[2] |= meant
+
+    # Of the same bits: every way that is confirmed, and of the rest the
+    # surest, and any other that is meant for years none of those are.
+    every_year = sum(1 << (y - YEARS[0]) for y in YEARS)
+    places = defaultdict(list)
+    for key, kept in ways.items():
+        places[key[:3], key[3][:2]].append((key, kept))
+    best = {}
+    for entries in places.values():
+        covered, chosen = 0, False
+        for key, kept in sorted(entries, key=lambda entry: entry[1][0]):
+            status, _, meant, _ = kept
+            if status == CONFIRMED or not chosen or (meant != every_year and meant & ~covered):
+                best[key] = kept
+                covered, chosen = covered | meant, True
 
     target = Path(target)
     target.unlink(missing_ok=True)
@@ -545,14 +607,15 @@ def main(folder, target):
             decimals INTEGER NOT NULL, states TEXT);
         CREATE TABLE car (id INTEGER PRIMARY KEY, make TEXT NOT NULL, model TEXT NOT NULL);
         CREATE TABLE car_signal (car INTEGER, signal INTEGER, status INTEGER NOT NULL,
-            years INTEGER NOT NULL, PRIMARY KEY (car, signal)) WITHOUT ROWID;
+            years INTEGER NOT NULL, fits INTEGER, PRIMARY KEY (car, signal)) WITHOUT ROWID;
     """)
     requests, signals, cars = {}, {}, {}
-    for (make, model, request, _, _), (status, years, signal) in sorted(best.items(), key=lambda item: str(item[0])):
+    for (make, model, request, _), (status, years, fits, signal) in sorted(best.items(), key=lambda item: str(item[0])):
         r = requests.setdefault(request, len(requests) + 1)
         s = signals.setdefault((r, signal), len(signals) + 1)
         c = cars.setdefault((make, model), len(cars) + 1)
-        db.execute("INSERT INTO car_signal VALUES (?, ?, ?, ?)", (c, s, status, years))
+        # Most are meant for every year: NULL.
+        db.execute("INSERT INTO car_signal VALUES (?, ?, ?, ?, ?)", (c, s, status, years, None if fits == every_year else fits))
     db.executemany("INSERT INTO request VALUES (?, ?, ?, ?, ?, ?)", [(i, *r) for r, i in requests.items()])
     db.executemany(
         f"INSERT INTO signal VALUES ({', '.join('?' * 18)})",

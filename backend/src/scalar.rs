@@ -152,32 +152,37 @@ impl Add for Scalar {
     }
 }
 
-/// 1 km = 1000 m / 0.3048 m per ft.
-const FEET_PER_KILOMETER: f32 = 3280.84;
+/// The international mile, exactly.
+const KILOMETERS_PER_MILE: f32 = 1.609344;
+
+/// Metres in one of a distance unit. The foot is 0.3048 m exactly.
+fn meters_in(unit: Unit) -> Option<f32> {
+    match unit {
+        Unit::Meters => Some(1.0),
+        Unit::Kilometers => Some(1000.0),
+        Unit::Miles => Some(KILOMETERS_PER_MILE * 1000.0),
+        Unit::Feet => Some(0.3048),
+        _ => None,
+    }
+}
 
 impl Scalar {
     pub fn convert(&self, target_unit: Unit) -> Option<Self> {
         use Unit::*;
 
         match (&self.unit, target_unit) {
-            // Distance and speed
-            (Kilometers, Meters) => Some(Scalar::new(self.value * 1000.0, Meters, None)),
-            (Meters, Kilometers) => Some(Scalar::new(self.value / 1000.0, Kilometers, None)),
-
-            (KilometersPerHour, MilesPerHour) | (Kilometers, Miles) => {
-                Some(Scalar::new(self.value / 1.609, target_unit, None))
+            // Speed
+            (KilometersPerHour, MilesPerHour) => {
+                Some(Scalar::new(self.value / KILOMETERS_PER_MILE, MilesPerHour, None))
+            }
+            (MilesPerHour, KilometersPerHour) => {
+                Some(Scalar::new(self.value * KILOMETERS_PER_MILE, KilometersPerHour, None))
             }
 
-            (MilesPerHour, KilometersPerHour) | (Miles, Kilometers) => {
-                Some(Scalar::new(self.value * 1.609, target_unit, None))
+            // Distance: any one to any other, through metres
+            (from, to) if from != &to && meters_in(*from).is_some() && meters_in(to).is_some() => {
+                Some(Scalar::new(self.value * meters_in(*from)? / meters_in(to)?, to, None))
             }
-
-            (Kilometers, Feet) => Some(Scalar::new(self.value * FEET_PER_KILOMETER, Feet, None)),
-            (Feet, Kilometers) => Some(Scalar::new(
-                self.value / FEET_PER_KILOMETER,
-                Kilometers,
-                None,
-            )),
 
             // Temperature
             (Celsius, Fahrenheit) => Some(Scalar::new((self.value * 1.8) + 32.0, Fahrenheit, None)),
@@ -224,7 +229,8 @@ impl Scalar {
                 Unit::Kilometers | Unit::Miles | Unit::Meters | Unit::Feet => {
                     preferences.distance()
                 }
-                Unit::Celsius | Unit::Fahrenheit | Unit::Degrees => preferences.temp(),
+                // Not degrees: an angle is not a temperature.
+                Unit::Celsius | Unit::Fahrenheit => preferences.temp(),
                 Unit::NewtonMeters | Unit::FootPounds => preferences.torque(),
                 Unit::KiloPascal | Unit::Pascal | Unit::PSI => preferences.pressure(),
                 Unit::LitresPerHour | Unit::GallonsPerHour => preferences.flow_rate(),
@@ -326,7 +332,8 @@ mod tests {
     }
 
     fn close(a: f32, b: f32) -> bool {
-        (a - b).abs() < 0.01
+        // f32 keeps about 7 digits, so big values get a little more room.
+        (a - b).abs() < 0.01_f32.max(b.abs() * 1e-6)
     }
 
     #[test]
@@ -352,5 +359,51 @@ mod tests {
     fn kilometers_to_feet() {
         assert!(close(converted(1.0, Unit::Kilometers, Unit::Feet), 3280.84));
         assert!(close(converted(3280.84, Unit::Feet, Unit::Kilometers), 1.0));
+    }
+
+    #[test]
+    fn miles_are_exact() {
+        // 1.609 put 100,000 km at 62,150 mi, 13 mi too many.
+        assert!(close(converted(100_000.0, Unit::Kilometers, Unit::Miles), 62_137.12));
+        assert!(close(converted(62_137.12, Unit::Miles, Unit::Kilometers), 100_000.0));
+        assert!(close(converted(100.0, Unit::MilesPerHour, Unit::KilometersPerHour), 160.9344));
+        assert!(close(converted(160.9344, Unit::KilometersPerHour, Unit::MilesPerHour), 100.0));
+    }
+
+    #[test]
+    fn every_distance_unit_converts_to_every_other() {
+        assert!(close(converted(1.0, Unit::Miles, Unit::Feet), 5280.0));
+        assert!(close(converted(1.0, Unit::Miles, Unit::Meters), 1609.344));
+        assert!(close(converted(5280.0, Unit::Feet, Unit::Miles), 1.0));
+        assert!(close(converted(1000.0, Unit::Feet, Unit::Meters), 304.8));
+        assert!(close(converted(1609.344, Unit::Meters, Unit::Miles), 1.0));
+        assert!(close(converted(250.0, Unit::Meters, Unit::Kilometers), 0.25));
+        assert_eq!(converted(7.0, Unit::Meters, Unit::Meters), 7.0);
+    }
+
+    #[test]
+    fn distance_follows_the_preference() {
+        let mut preferences = UnitPreferences::default();
+        preferences.set_distance(Unit::Miles);
+        let odometer = Scalar::new(160_934.4, Unit::Kilometers, Some(preferences));
+        assert_eq!(odometer.unit, Unit::Miles);
+        assert!(close(odometer.value, 100_000.0));
+        preferences.set_speed(Unit::MilesPerHour);
+        let speed = Scalar::new(100.0, Unit::KilometersPerHour, Some(preferences));
+        assert_eq!(speed.unit, Unit::MilesPerHour);
+        assert!(close(speed.value, 62.137));
+    }
+
+    #[test]
+    fn angles_ignore_the_temperature_preference() {
+        for temperature in [Unit::Celsius, Unit::Fahrenheit] {
+            let mut preferences = UnitPreferences::default();
+            preferences.set_temp(temperature);
+            let timing = Scalar::new(12.5, Unit::Degrees, Some(preferences));
+            assert_eq!((timing.value, timing.unit), (12.5, Unit::Degrees));
+        }
+        let mut preferences = UnitPreferences::default();
+        preferences.set_temp(Unit::Fahrenheit);
+        assert_eq!(Scalar::new(100.0, Unit::Celsius, Some(preferences)).unit, Unit::Fahrenheit);
     }
 }

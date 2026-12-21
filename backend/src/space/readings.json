@@ -201,7 +201,7 @@
   "needs": "vehicle",
   "derived": false,
   "low": 0,
-  "high": 20000
+  "high": 250000
  },
  {
   "id": "obd.01.2F",
@@ -1475,7 +1475,7 @@
   "name": "Yaw rate",
   "technical": "Maker",
   "kind": "number",
-  "unit": "°",
+  "unit": "°/s",
   "category": "Vehicle",
   "needs": "vehicle",
   "derived": false,
@@ -1956,7 +1956,7 @@
  },
  {
   "id": "car.dpf_regen_distance",
-  "name": "Distance since DPF regen",
+  "name": "Distance since particulate filter regen",
   "technical": "Maker",
   "kind": "number",
   "unit": "km",
@@ -1968,7 +1968,7 @@
  },
  {
   "id": "car.dpf_soot_load",
-  "name": "DPF soot load",
+  "name": "Particulate filter soot load",
   "technical": "Maker",
   "kind": "number",
   "unit": "g/L",

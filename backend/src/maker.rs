@@ -8,7 +8,7 @@
 
 use serde::Serialize;
 use sqlite::{ConnectionThreadSafe, OpenFlags, State};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::str::FromStr;
 
 use crate::blocks::{self, Field};
@@ -22,6 +22,8 @@ use crate::space::readings;
 const DB_PATH: &str = "./data/maker-readings.sqlite";
 const FIRST_YEAR: i32 = 1996;
 const LAST_YEAR: i32 = 2027;
+/// Bit 0 is 1996.
+const EVERY_YEAR: i64 = (1 << (LAST_YEAR - FIRST_YEAR + 1)) - 1;
 /// What the polling ids of maker requests start with.
 pub const REQUEST: &str = "maker-request.";
 
@@ -319,6 +321,33 @@ pub fn cars() -> sqlite::Result<Vec<Make>> {
     Ok(makes)
 }
 
+/// Which of two ways to work out the same bits to keep, where a car sends
+/// them one way in some model years and another way in others. Less is
+/// better: the car's own, then one meant for its model year, the surest, the
+/// nearest in years. With no year, the newest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Choice {
+    borrowed: bool,
+    other_year: bool,
+    newest: std::cmp::Reverse<u32>,
+    confidence: Confidence,
+    distance: u32,
+}
+
+impl Choice {
+    fn new(borrowed: bool, confidence: Confidence, fits: i64, year_bit: Option<i64>) -> Self {
+        let years = (0..=(LAST_YEAR - FIRST_YEAR) as u32).filter(|bit| fits >> bit & 1 == 1);
+        let (other_year, newest, distance) = match year_bit {
+            Some(bit) => {
+                let year = bit.trailing_zeros();
+                (fits & bit == 0, 0, years.map(|one| one.abs_diff(year)).min().unwrap_or(u32::MAX))
+            }
+            None => (false, years.max().unwrap_or(0), 0),
+        };
+        Choice { borrowed, other_year, newest: std::cmp::Reverse(newest), confidence, distance }
+    }
+}
+
 /// The readings listed for a car. None if its make isn't there at all.
 pub fn find(make: &str, model: &str, year: Option<i32>) -> sqlite::Result<Option<CarReadings>> {
     let db = open()?;
@@ -343,7 +372,8 @@ pub fn find(make: &str, model: &str, year: Option<i32>) -> sqlite::Result<Option
         .map(|y| 1i64 << (y - FIRST_YEAR));
     let mut found = CarReadings { make, model, year, ..Default::default() };
     let mut requests: HashMap<i64, usize> = HashMap::new();
-    let mut ids = HashSet::new();
+    // One reading per id, and the way of working it out that fits best.
+    let mut ids: HashMap<String, (usize, Choice)> = HashMap::new();
     let mut signals: HashMap<i64, usize> = HashMap::new();
     // For a model that isn't listed, also what the make's other models are
     // known to have in that year. The make's own list leaves some of it out.
@@ -356,7 +386,7 @@ pub fn find(make: &str, model: &str, year: Option<i32>) -> sqlite::Result<Option
         "SELECT r.id AS rid, s.id AS sid, r.to_id, r.from_id, r.extended, r.tester, r.code,
                 s.name, s.system, s.first, s.length, s.little, s.signed, s.mul, s.div, s.plus,
                 s.low, s.high, s.null_low, s.null_high, s.unit, s.decimals, s.states,
-                CASE c.car WHEN ?1 THEN c.status ELSE 1 END AS status, c.years,
+                CASE c.car WHEN ?1 THEN c.status ELSE 1 END AS status, c.years, c.fits,
                 CASE WHEN c.car = ?1 OR ?4 = 0 THEN 0 ELSE 1 END AS borrowed
          FROM car_signal c JOIN signal s ON s.id = c.signal JOIN request r ON r.id = s.request
          WHERE c.car = ?1
@@ -391,6 +421,7 @@ pub fn find(make: &str, model: &str, year: Option<i32>) -> sqlite::Result<Option
             null_high: rows.read("null_high")?,
         };
         let years: i64 = rows.read("years")?;
+        let fits = rows.read::<Option<i64>, _>("fits")?.unwrap_or(EVERY_YEAR);
         let confidence = match rows.read::<i64, _>("status")? {
             0 if year_bit.is_none_or(|bit| years & bit != 0) => Confidence::Confirmed,
             0 => Confidence::OtherYears,
@@ -413,11 +444,19 @@ pub fn find(make: &str, model: &str, year: Option<i32>) -> sqlite::Result<Option
             known.push(request);
             known.len() - 1
         });
-        if !ids.insert(id.clone()) {
-            continue;
+        let borrowed = rows.read::<i64, _>("borrowed")? == 1;
+        let choice = Choice::new(borrowed, confidence, fits, year_bit);
+        let place = match ids.get(&id) {
+            Some(&(place, kept)) if choice < kept => place,
+            Some(_) => continue,
+            None => found.readings.len(),
+        };
+        ids.insert(id.clone(), (place, choice));
+        if place < found.readings.len() {
+            signals.retain(|_, reading| *reading != place);
         }
-        signals.insert(rows.read("sid")?, found.readings.len());
-        found.readings.push(Reading {
+        signals.insert(rows.read("sid")?, place);
+        let reading = Reading {
             id,
             name: rows.read("name")?,
             system: rows.read("system")?,
@@ -435,8 +474,12 @@ pub fn find(make: &str, model: &str, year: Option<i32>) -> sqlite::Result<Option
             in_block: false,
             text: None,
             hidden: false,
-            borrowed: rows.read::<i64, _>("borrowed")? == 1,
-        });
+            borrowed,
+        };
+        match found.readings.get_mut(place) {
+            Some(kept) => *kept = reading,
+            None => found.readings.push(reading),
+        }
     }
     found.add_identities();
     if blocks::may_have(&found.make, year) {
@@ -509,7 +552,7 @@ impl CarReadings {
     /// of them is and its faults.
     fn add_blocks(&mut self) {
         for (computer, name) in blocks::COMPUTERS {
-            for block in 1..=blocks::LAST {
+            for block in (1..=blocks::LAST).filter(|&block| !blocks::identifies(computer, block)) {
                 let request = blocks::request(computer, block);
                 for place in 0..blocks::VALUES {
                     let bits = Bits { first: place * 24, length: 24, mul: 1.0, div: 1.0, ..Default::default() };
@@ -691,6 +734,7 @@ impl CarReadings {
 mod tests {
     use super::*;
     use crate::space::source_id::SourceId;
+    use std::collections::HashSet;
 
     fn bits(first: usize, length: usize) -> Bits {
         Bits { first, length, mul: 1.0, div: 1.0, ..Default::default() }
@@ -774,6 +818,10 @@ mod tests {
                 assert!(r.code.len() <= 8 && r.code.bytes().all(|b| b.is_ascii_hexdigit()));
                 // Never the VIN
                 assert!(!["1A90", "1A88", "1A80", "22F190", "0902"].contains(&r.code.as_str()), "{r:?}");
+                // Nor the engine's blocks that hold it, and nothing for TP 2.0
+                // that it would refuse
+                assert!(!(r.from == "201" && ["2150", "2151", "2152"].contains(&r.code.as_str())), "{r:?}");
+                assert!(r.to != crate::tp20::OPEN || r.tp20().is_some(), "{r:?}");
             }
         }
         assert!(checked > 5000, "{checked}");
@@ -849,6 +897,38 @@ mod tests {
         // OBDb's own words, for a car that has them
         assert_eq!(word("Cadillac", "CT4", "14DA18F1 22 1B30", 2), "Park");
         assert_eq!(word("Cadillac", "CT4", "14DA18F1 22 1B30", 4), "Drive, first gear");
+    }
+
+    /// Where a car sends the same bits one way up to some model year and
+    /// another way after, each year gets its own, and with no year the newest.
+    #[test]
+    fn each_model_year_gets_its_own_way() {
+        let reading = |make, model, year, id: &str| {
+            let car = find(make, model, year).unwrap().unwrap();
+            assert_eq!(car.readings.iter().filter(|r| r.id == id).count(), 1, "{id}");
+            car.readings.into_iter().find(|r| r.id == id).unwrap()
+        };
+        let value = |make, model, year, id: &str, data: &[u8]| reading(make, model, year, id).number(data).unwrap();
+        // Tenths of a km/h up to 2020, hundredths after
+        let wheel = "mfr.713-77D.221800.0-16";
+        assert_eq!(value("Volkswagen", "Golf", Some(2018), wheel, &[0x03, 0xE8]), 100.0);
+        assert_eq!(value("Volkswagen", "Golf", Some(2022), wheel, &[0x03, 0xE8]), 10.0);
+        assert_eq!(value("Volkswagen", "Golf", None, wheel, &[0x03, 0xE8]), 10.0);
+        assert_eq!(reading("Volkswagen", "Golf", Some(2022), wheel).confidence, Confidence::Confirmed);
+        // Signed halves, then unsigned halves less 50
+        let outside = "mfr.746-7B0.222609.0-8";
+        assert_eq!(value("Volkswagen", "Golf", Some(2018), outside, &[0xF6]), -5.0);
+        assert_eq!(value("Volkswagen", "Golf", Some(2022), outside, &[0x6E]), 5.0);
+        // Signed tenths of a °C, then tenths of a kelvin
+        let ecm = "mfr.7E0-7E8.22028D.0-16";
+        assert_eq!(value("Audi", "A3", Some(2016), ecm, &[0x01, 0x90]), 40.0);
+        assert!((value("Audi", "A3", Some(2019), ecm, &[0x0C, 0x8B]) - 48.0).abs() < 1e-6);
+        // The same byte is the coolant from 2012, and the air pressure before.
+        for model in ["Camry", "RAV4"] {
+            let byte = "mfr.7E0-7E8.2101.56-8";
+            assert_eq!(reading("Toyota", model, Some(2014), byte).unit, "°C", "{model}");
+            assert_eq!(reading("Toyota", model, Some(2009), byte).unit, "kPa", "{model}");
+        }
     }
 
     /// Plain readings are extra: what they're read from stays on the list.

@@ -6,7 +6,7 @@
 
 import { createStore } from "../lib/store";
 import { emit, listen } from "../tauri";
-import { blockReading, blockReadings, isBlock } from "./blocks";
+import { blockReading, blockReadings, isBlock, setIdents } from "./blocks";
 import { vehicle } from "./connection";
 import { forCar, onNamesChanged, onValues } from "./learn";
 import { onScreen } from "./demand";
@@ -371,6 +371,22 @@ function renameBlocks() {
   maker.set({ car: { ...car, readings } });
 }
 onNamesChanged(renameBlocks);
+// Which published names hold depends on which computers the car has, so
+// they are named again once one says what it is.
+let seenValues: Map<string, MakerValue | null> | null = null;
+let seenTexts = "";
+maker.subscribe(() => {
+  const { values } = maker.get();
+  if (values === seenValues) return;
+  seenValues = values;
+  const texts: Record<string, string> = {};
+  for (const [id, value] of values) if (value?.text && isBlock(id)) texts[id] = value.text;
+  const key = JSON.stringify(texts);
+  if (key === seenTexts) return;
+  seenTexts = key;
+  setIdents(texts);
+  renameBlocks();
+});
 // While learning, the rows show what is being read.
 onValues((latest) => {
   const values = new Map(maker.get().values);

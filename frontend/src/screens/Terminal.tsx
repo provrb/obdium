@@ -34,7 +34,12 @@ export function Terminal() {
   return (
     <Screen id="terminal">
       <div className="screen-label">Terminal</div>
-      <div className="connection-details">Send commands through the serial port</div>
+      <div className="connection-details">Send raw commands to the adapter and the car</div>
+      {/* Nothing is checked before a command goes out, so say what that means.
+          Same look as the caution on the trouble codes screen. */}
+      <p className="dtc-caution terminal-caution" id="terminal-caution">
+        Commands go to the car exactly as typed. Some clear trouble codes or change settings in the car's computers.
+      </p>
       <div className="button-row terminal-toolbar">
         <button className="btn" id="terminal-clear" disabled={output === ""} onClick={clearTerminal}>
           Clear

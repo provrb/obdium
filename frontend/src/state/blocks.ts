@@ -5,7 +5,7 @@
 // what those computers say about themselves and the faults they have stored.
 
 import { NAMED } from "./blockNames";
-import type { MakerReading } from "./maker";
+import type { Confidence, MakerReading } from "./maker";
 
 const ID = /^mfr\.200-2([0-9A-F]{2})\.21([0-9A-F]{2})\.(\d+)-24$/;
 /** Who a computer is (1A 9B, a text at a byte, in bits), and its faults. */
@@ -100,17 +100,52 @@ const TOPICS: [number, number, string][] = [
   [130, 137, "Engine cooling"],
 ];
 
-/** Names learned on this car (state/learn.ts), by reading id. They beat
- *  published ones: they were seen to be right on this very car. */
+/** Names learned on this car (state/learn.ts), by reading id. Learning
+ *  leaves out any a published name overrules, so those left stand. */
 let learned: Record<string, string> = {};
 export function setLearned(names: Record<string, string>) {
   learned = names;
 }
 
+/** What each computer said about itself, by its number: part number (no
+ *  spaces) and component name. */
+let idents: Record<string, { part: string; component: string }> = {};
+/** Takes the texts the computers sent, by reading id. */
+export function setIdents(texts: Record<string, string>) {
+  idents = {};
+  for (const [id, text] of Object.entries(texts)) {
+    const [, computer, code, first] = TEXT.exec(id) ?? [];
+    if (code !== "1A9B") continue;
+    const ident = (idents[computer] ??= { part: "", component: "" });
+    if (first === "0") ident.part = text.replace(/\s+/g, "").toUpperCase();
+    if (first === "208") ident.component = text;
+  }
+}
+
+/** How the part numbers of the group's diesel engine computers start: the
+ *  TDI and SDI engines from the late 1990s on. */
+const DIESEL_PARTS = ["028", "038", "03G", "03L", "03P", "045", "04L", "057", "059", "070", "074"];
+/** What their component names say: Bosch EDC, Siemens PPD, Delphi DCM. */
+const DIESEL_NAME = /\b(EDC|PPD|DCM|TDI|SDI)/i;
+
+/** The engine computer says it runs a diesel. The published engine layout is
+ *  for petrol engines, so it isn't used for one. */
+function diesel() {
+  const engine = idents["01"];
+  if (!engine) return false;
+  return DIESEL_PARTS.some((start) => engine.part.startsWith(start)) || DIESEL_NAME.test(engine.component);
+}
+
+/** The published names for a computer's block, if they hold for it. */
+function named(computer: string, block: number) {
+  if (computer === "01" && diesel()) return undefined;
+  return NAMED[computer]?.[block];
+}
+
 /** A heading for a block: its number, and what its group is about if known. */
 function heading(computer: string, block: number) {
   // Shown under the computer's name, so the number is enough
-  if (computer !== "01") return `Block ${block}`;
+  if (computer !== "01" || diesel()) return `Block ${block}`;
   const topic = TOPICS.find(([first, last]) => block >= first && block <= last)?.[2];
   return topic ? `Block ${block} · ${topic}` : `Block ${block}`;
 }
@@ -118,7 +153,24 @@ function heading(computer: string, block: number) {
 /** The value's published name, if one of its layouts is of this kind. */
 function knownName(computer: string, block: number, place: number, unit: string) {
   const kind = kindOf(unit);
-  return NAMED[computer]?.[block]?.values[place - 1]?.find(([, mustBe]) => mustBe === kind)?.[0] ?? null;
+  return named(computer, block)?.values[place - 1]?.find(([, mustBe]) => mustBe === kind)?.[0] ?? null;
+}
+
+/** How sure a published name is: seen on a computer like this one, only
+ *  published, or published nowhere. */
+function trust(computer: string, block: number, place: number): Confidence {
+  const { sources, seen, family } = named(computer, block)!;
+  if (!sources.length) return "unconfirmed";
+  const part = idents[computer]?.part ?? "";
+  const like = family === null || family.some((start) => part.startsWith(start));
+  return seen.includes(place) && like ? "confirmed" : "other-model";
+}
+
+/** For state/learn.ts: a value's published name of this kind, and whether it
+ *  was seen on a computer like this one. Place counts from 1. */
+export function publishedOf(computer: string, block: number, place: number, kind: string) {
+  const name = named(computer, block)?.values[place - 1]?.find(([, mustBe]) => mustBe === kind)?.[0] ?? null;
+  return { name, seen: name !== null && trust(computer, block, place) === "confirmed" };
 }
 
 /** Its published name, else what kind of value it is. */
@@ -145,8 +197,9 @@ export function blockReading(id: string, unit: string): MakerReading | null {
   const block = parseInt(code, 16);
   const place = Number(first) / 24 + 1;
   // A name from a published layout that nobody checked on a car like this
-  // says so, as a reading from another model does.
-  const doubted = knownName(computer, block, place, unit) !== null && !NAMED[computer][block].seen;
+  // says so, as a reading from another model does. One published nowhere
+  // says it is not confirmed. A name made from the unit is only what it says.
+  const published = knownName(computer, block, place, unit) !== null;
   const mine = learned[id];
   return {
     id,
@@ -157,7 +210,7 @@ export function blockReading(id: string, unit: string): MakerReading | null {
     low: null,
     high: null,
     states: null,
-    confidence: mine ? "learned" : doubted ? "other-model" : "confirmed",
+    confidence: mine ? "learned" : published ? trust(computer, block, place) : "confirmed",
     technical: `${computer} 21 ${code}`,
     request: -1,
   };

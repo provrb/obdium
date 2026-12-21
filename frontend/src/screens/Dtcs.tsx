@@ -11,6 +11,7 @@ import {
   byStatusThenCode,
   carName,
   chooseProvider,
+  codeTitle,
   clearDtcs,
   closeSetup,
   currentProvider,
@@ -21,7 +22,8 @@ import {
   freezeFrameFor,
   hasDescription,
   lookUpCodes,
-  knownMake,
+  makerNote,
+  otherMakersMeaning,
   providerLabel,
   rowId,
   saveKeyAndExplain,
@@ -292,7 +294,7 @@ function DtcRow({ dtc, open, hideAi, popupCode }: { dtc: Dtc; open: boolean; hid
           <CopyButton code={dtc.name} />
         </span>
         <span className="dtc-row-text">
-          <span className="dtc-desc">{hasDescription(dtc) ? dtc.description : "No description available"}</span>
+          <span className="dtc-desc">{codeTitle(dtc)}</span>
           <span className="dtc-meta">{codeMeta(dtc)}</span>
         </span>
         <span className="dtc-tag">{sentence(dtc.status.toLowerCase())}</span>
@@ -328,18 +330,14 @@ function LookupRow({ code, exact }: { code: CodeMatch; exact: boolean }) {
           <CopyButton code={code.name} />
         </span>
         <span className="dtc-row-text">
-          <span className="dtc-desc">{hasDescription(code) ? code.description : "No description available"}</span>
+          <span className="dtc-desc">{codeTitle(code)}</span>
           <span className="dtc-meta">{codeMeta(code)}</span>
         </span>
         <span className="dtc-chevron"></span>
       </div>
       {open && (
         <div className="dtc-detail">
-          {code.offline && !code.offline.generic && (
-            <p className="dtc-facts dtc-facts-note">
-              Each manufacturer defines this code differently. Look it up for your make.
-            </p>
-          )}
+          {makerNote(code, true) && <p className="dtc-facts dtc-facts-note">{makerNote(code, true)}</p>}
           <GmNote code={code} />
           {code.guide && <Guide guide={code.guide} />}
         </div>
@@ -348,18 +346,17 @@ function LookupRow({ code, exact }: { code: CodeMatch; exact: boolean }) {
   );
 }
 
-/** "... (GM: Left Front Wheel Speed Sensor)": GM numbers some codes its own way. */
+/** "... (GM: Left Front Wheel Speed Sensor)": GM numbers some codes its own
+ *  way. Titles that are only GM's meaning start with "GM: " (see makerNote). */
 function GmNote({ code }: { code: CodeMatch }) {
   const onGm = /\(GM: (.+)\)$/.exec(code.description ?? "")?.[1];
   if (!onGm || !code.guide) return null;
-  return (
-    <p className="dtc-facts dtc-facts-note">{`On GM vehicles this code is for the ${onGm.toLowerCase()}. The causes below are for other makes.`}</p>
-  );
+  return <p className="dtc-facts dtc-facts-note">{`On GM vehicles this code means: ${onGm}. The causes below are for other makes.`}</p>;
 }
 
 function DtcDetail({ dtc, hideAi, popupCode }: { dtc: Dtc; hideAi: boolean; popupCode: string | null }) {
   const snapshot = freezeFrameFor(dtc);
-  const manufacturerSpecific = Boolean(dtc.offline && !dtc.offline.generic);
+  const note = makerNote(dtc);
   useStore(dtcs, (s) => s.saved);
   // An AI explanation is about this car, so it replaces the general one.
   const explained = !hideAi && Boolean(explanationFor(dtc.name));
@@ -367,15 +364,13 @@ function DtcDetail({ dtc, hideAi, popupCode }: { dtc: Dtc; hideAi: boolean; popu
   return (
     <div className="dtc-detail">
       {/* What OBDium knows without any AI: plain facts, one short paragraph. */}
-      {(dtc.statusMeaning || manufacturerSpecific) && (
+      {(dtc.statusMeaning || note) && (
         <p className="dtc-facts">
           {dtc.statusMeaning}
-          {manufacturerSpecific && (
+          {note && (
             <>
               {" "}
-              <span className="dtc-facts-note">
-                {`Each manufacturer defines this code differently. The description above may be wrong for ${knownMake() ?? "your car"}.`}
-              </span>
+              <span className="dtc-facts-note">{note}</span>
             </>
           )}
         </p>
@@ -637,7 +632,7 @@ function SetupPopup({ code }: { code: string }) {
       <div className="dtc-modal" role="dialog" aria-modal="true" aria-label={`Explain ${code}`}>
         <div className="dtc-modal-head">
           <div className="dtc-modal-title">{`EXPLAIN ${code}`}</div>
-          {dtc && hasDescription(dtc) && <div className="dtc-modal-sub">{dtc.description}</div>}
+          {dtc && hasDescription(dtc) && !otherMakersMeaning(dtc) && <div className="dtc-modal-sub">{codeTitle(dtc)}</div>}
         </div>
         <KeySetup code={code} />
       </div>

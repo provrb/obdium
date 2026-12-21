@@ -6,7 +6,7 @@ import { Select } from "../../src/components/Select";
 import { scrollFade } from "../../src/lib/scrollFade";
 import { useStore } from "../../src/lib/store";
 import { connection, vehicle } from "../../src/state/connection";
-import { dtcs, scan } from "../../src/state/dtcs";
+import { codeTitle, dtcs, scan } from "../../src/state/dtcs";
 import { inOrder, readiness, readTests, STATUS_TEXT, statusOf } from "../../src/state/readiness";
 import { settings } from "../../src/state/settings";
 import type { WidgetKind } from "../shell/library";
@@ -586,7 +586,7 @@ function CodesWidget({ widget }: { widget: Widget }) {
           {s.codes.map((code) => (
             <div key={code.name + code.status} className="wd-code">
               <b>{code.name}</b>
-              <span>{code.description ?? "No description"}</span>
+              <span>{codeTitle(code)}</span>
               <em className={code.status.toLowerCase()}>{code.status.charAt(0) + code.status.slice(1).toLowerCase()}</em>
             </div>
           ))}

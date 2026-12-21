@@ -267,6 +267,9 @@ pub struct CodeScan {
     pub check_engine_light: Option<bool>,
     /// Each with its status: STORED, PENDING or PERMANENT.
     pub codes: Vec<(&'static str, TroubleCode)>,
+    /// A computer's reply came back broken, also when asked again, so its
+    /// codes are missing from `codes`.
+    pub incomplete: bool,
 }
 
 /// What a freeze frame reading's bytes mean.
@@ -438,15 +441,24 @@ impl OBD {
     /// Permanent DTCs (service 0A). These stay until the car's own
     /// monitors confirm the fault is fixed, even after codes are cleared.
     pub fn get_permanant_trouble_codes(&mut self) -> Vec<TroubleCode> {
-        let raw = self.request_raw("0A");
-        OBD::decode_trouble_codes(&raw, 0x4A, true)
+        self.read_trouble_codes("0A").0
     }
 
     /// Pending DTCs (service 07): faults seen on the current or last drive
     /// cycle that have not been confirmed yet. They do not turn on the MIL.
     pub fn get_pending_trouble_codes(&mut self) -> Vec<TroubleCode> {
-        let raw = self.request_raw("07");
-        OBD::decode_trouble_codes(&raw, 0x47, false)
+        self.read_trouble_codes("07").0
+    }
+
+    /// Codes from service 03, 07 or 0A, and whether a reply came back broken.
+    fn read_trouble_codes(&mut self, service: &str) -> (Vec<TroubleCode>, bool) {
+        let (reply_service, permanant) = match service {
+            "07" => (0x47, false),
+            "0A" => (0x4A, true),
+            _ => (0x43, false),
+        };
+        let raw = self.request_raw(service);
+        OBD::check_trouble_codes(&raw, reply_service, permanant)
     }
 
     /// Which service 01 PIDs the car has, asked range by range. Each range's
@@ -693,23 +705,30 @@ impl OBD {
         };
         let status = status().or_else(status);
 
-        let mut stored = self.get_trouble_codes();
-        // The car counts some, so the answer was lost on the way.
-        if stored.is_empty() && status.is_some_and(|status| status & 0x7F > 0) {
-            stored = self.get_trouble_codes();
-        }
-        let codes: Vec<_> = [
-            ("STORED", stored),
-            ("PENDING", self.get_pending_trouble_codes()),
-            ("PERMANENT", self.get_permanant_trouble_codes()),
-        ]
-        .into_iter()
-        .flat_map(|(status, codes)| codes.into_iter().map(move |code| (status, code)))
-        .collect();
+        let counted = status.is_some_and(|status| status & 0x7F > 0);
+        let mut incomplete = false;
+        let mut read = |obd: &mut Self, service: &str| {
+            let mut read = obd.read_trouble_codes(service);
+            // A reply came back broken, or the car counts codes and none
+            // came: the answer was lost on the way. Ask once more.
+            if read.1 || (service == "03" && counted && read.0.is_empty()) {
+                read = obd.read_trouble_codes(service);
+            }
+            incomplete |= read.1;
+            read.0
+        };
+        let stored = read(self, "03");
+        let pending = read(self, "07");
+        let permanent = read(self, "0A");
+        let codes: Vec<_> = [("STORED", stored), ("PENDING", pending), ("PERMANENT", permanent)]
+            .into_iter()
+            .flat_map(|(status, codes)| codes.into_iter().map(move |code| (status, code)))
+            .collect();
 
-        (status.is_some() || !codes.is_empty()).then(|| CodeScan {
+        (status.is_some() || !codes.is_empty() || incomplete).then(|| CodeScan {
             check_engine_light: status.map(|status| status & 0x80 != 0),
             codes,
+            incomplete,
         })
     }
 
@@ -719,8 +738,7 @@ impl OBD {
     /// Always asks every ECU: the MIL count in PID 0101 only reflects the
     /// first ECU to answer, so gating on it can hide e.g. transmission codes.
     pub fn get_trouble_codes(&mut self) -> Vec<TroubleCode> {
-        let raw = self.request_raw("03");
-        OBD::decode_trouble_codes(&raw, 0x43, false)
+        self.read_trouble_codes("03").0
     }
 
     /// Decodes an ELM327 reply to service 03, 07 or 0A into trouble codes.
@@ -730,6 +748,13 @@ impl OBD {
     /// several ECUs answering at once) and the older J1850/ISO 9141/KWP
     /// format. Codes reported by several ECUs are listed once.
     pub fn decode_trouble_codes(raw: &str, reply_service: u8, permanant: bool) -> Vec<TroubleCode> {
+        Self::check_trouble_codes(raw, reply_service, permanant).0
+    }
+
+    /// The same, and whether a computer's reply came back broken: a piece
+    /// missing, repeated or out of order, or fewer codes than it counted.
+    /// That computer's codes are left out rather than guessed.
+    pub(crate) fn check_trouble_codes(raw: &str, reply_service: u8, permanant: bool) -> (Vec<TroubleCode>, bool) {
         let mut codes: Vec<TroubleCode> = Vec::new();
         let mut push = |a: u8, b: u8| {
             if let Some(code) = TroubleCode::from_bytes(a, b, permanant) {
@@ -739,10 +764,31 @@ impl OBD {
             }
         };
 
-        let messages: Vec<_> = reassemble_iso_tp(raw)
+        let (messages, mut broken) = checked_messages(raw);
+        let mut messages: Vec<_> = messages
             .into_iter()
             .filter(|(_, payload, _)| payload.first() == Some(&reply_service))
             .collect();
+
+        // On CAN the byte after the service is the number of codes. Padding
+        // (00 00) may follow them; anything else means bytes went missing.
+        let count_ok = |p: &[u8]| match p {
+            [_, count, pairs @ ..] => {
+                let count = *count as usize;
+                pairs.len() % 2 == 0
+                    && pairs.len() >= 2 * count
+                    && pairs[2 * count..].iter().all(|b| *b == 0)
+            }
+            _ => false,
+        };
+        for (ecu, payload, framing) in &messages {
+            if *framing == Framing::IsoTp && !count_ok(payload) && !broken.contains(ecu) {
+                broken.push(ecu.clone());
+            }
+        }
+        // A computer with a broken reply has none of its codes shown.
+        messages.retain(|(ecu, _, framing)| !(*framing == Framing::IsoTp && broken.contains(ecu)));
+        let incomplete = !broken.is_empty();
 
         // Header-less lines: a 7 byte line can only be legacy (a CAN single
         // frame holds at most 6), so one is enough to decide the whole reply.
@@ -770,7 +816,7 @@ impl OBD {
             }
         }
 
-        codes
+        (codes, incomplete)
     }
 
     pub fn obd_standards(&mut self) -> OBDStandard {
@@ -957,21 +1003,38 @@ fn parse_hex_tokens(tokens: &[&str]) -> Option<Vec<u8>> {
 /// Lines that are not hex (`SEARCHING...`, `NO DATA`, `STOPPED`) are ignored.
 /// Returns `(ecu, payload, framing)` with the ISO-TP PCI bytes removed.
 pub(crate) fn reassemble_iso_tp(raw: &str) -> Vec<(String, Vec<u8>, Framing)> {
-    join_frames(raw, false)
+    join_frames(raw, false).0
 }
 
 /// The same, without messages that have a piece missing or out of order. For
 /// measurements: after a lost piece, every byte is in the wrong place.
 pub(crate) fn whole_messages(raw: &str) -> Vec<(String, Vec<u8>, Framing)> {
+    join_frames(raw, true).0
+}
+
+/// Whole messages, and the ECUs whose message came back with a piece
+/// missing, repeated, out of order or cut short.
+pub(crate) fn checked_messages(raw: &str) -> (Vec<Message>, Vec<String>) {
     join_frames(raw, true)
 }
 
-fn join_frames(raw: &str, whole: bool) -> Vec<(String, Vec<u8>, Framing)> {
+/// (ecu, payload, framing)
+pub(crate) type Message = (String, Vec<u8>, Framing);
+
+fn join_frames(raw: &str, whole: bool) -> (Vec<Message>, Vec<String>) {
     // ecu -> the number its next piece must have
     let mut next: std::collections::HashMap<String, u8> = Default::default();
     // ecu -> (expected length, bytes so far)
     let mut partial: Vec<(String, usize, Vec<u8>)> = Vec::new();
     let mut done: Vec<(String, Vec<u8>, Framing)> = Vec::new();
+    // ECUs with a message that had to be dropped
+    let mut broken: Vec<String> = Vec::new();
+    let mut drop_partial = |partial: &mut Vec<(String, usize, Vec<u8>)>, ecu: &str| {
+        partial.retain(|(e, _, _)| e != ecu);
+        if !broken.iter().any(|e| e == ecu) {
+            broken.push(ecu.to_string());
+        }
+    };
 
     let finish_if_complete = |partial: &mut Vec<(String, usize, Vec<u8>)>,
                               done: &mut Vec<(String, Vec<u8>, Framing)>,
@@ -994,13 +1057,25 @@ fn join_frames(raw: &str, whole: bool) -> Vec<(String, Vec<u8>, Framing)> {
         // Headers off, multi-frame: "00A" then "0: 43 ..." "1: ..."
         if tokens.len() == 1 && tokens[0].len() == 3 {
             if let Ok(len) = usize::from_str_radix(tokens[0], 16) {
-                partial.retain(|(e, _, _)| !e.is_empty());
+                if partial.iter().any(|(e, _, _)| e.is_empty()) {
+                    drop_partial(&mut partial, "");
+                }
+                next.insert(String::new(), 0);
                 partial.push((String::new(), len, Vec::new()));
             }
             continue;
         }
-        if tokens[0].ends_with(':') {
+        if let Some(index) = tokens[0].strip_suffix(':') {
             if let Some(bytes) = parse_hex_tokens(&tokens[1..]) {
+                // The line numbers count 0 to F and around again.
+                let expected = next.entry(String::new()).or_default();
+                let in_order = u8::from_str_radix(index, 16).ok() == Some(*expected);
+                *expected = (*expected + 1) & 0x0F;
+                let open = partial.iter().any(|(e, _, _)| e.is_empty());
+                if whole && (!in_order || !open) {
+                    drop_partial(&mut partial, "");
+                    continue;
+                }
                 if let Some(p) = partial.iter_mut().find(|(e, _, _)| e.is_empty()) {
                     p.2.extend(bytes);
                 }
@@ -1046,6 +1121,7 @@ fn join_frames(raw: &str, whole: bool) -> Vec<(String, Vec<u8>, Framing)> {
             0x0 => {
                 let len = (pci & 0x0F) as usize;
                 if whole && bytes.len() < 1 + len {
+                    drop_partial(&mut partial, &ecu);
                     continue;
                 }
                 let end = (1 + len).min(bytes.len());
@@ -1054,7 +1130,10 @@ fn join_frames(raw: &str, whole: bool) -> Vec<(String, Vec<u8>, Framing)> {
             // first frame
             0x1 if bytes.len() >= 2 => {
                 let len = (((pci & 0x0F) as usize) << 8) | bytes[1] as usize;
-                partial.retain(|(e, _, _)| *e != ecu);
+                // A new message before the last one ended: that one lost its end.
+                if partial.iter().any(|(e, _, _)| *e == ecu) {
+                    drop_partial(&mut partial, &ecu);
+                }
                 next.insert(ecu.clone(), 1);
                 partial.push((ecu.clone(), len, bytes[2..].to_vec()));
                 finish_if_complete(&mut partial, &mut done, &ecu);
@@ -1062,10 +1141,15 @@ fn join_frames(raw: &str, whole: bool) -> Vec<(String, Vec<u8>, Framing)> {
             // consecutive frame
             0x2 => {
                 let expected = next.entry(ecu.clone()).or_default();
-                if whole && *expected != pci & 0x0F {
-                    partial.retain(|(e, _, _)| *e != ecu);
-                }
+                let in_order = *expected == pci & 0x0F;
                 *expected = (*expected + 1) & 0x0F;
+                let open = partial.iter().any(|(e, _, _)| *e == ecu);
+                // Out of order, repeated, or with no first frame: the bytes
+                // can't be placed.
+                if whole && (!in_order || !open) {
+                    drop_partial(&mut partial, &ecu);
+                    continue;
+                }
                 if let Some(p) = partial.iter_mut().find(|(e, _, _)| *e == ecu) {
                     p.2.extend_from_slice(&bytes[1..]);
                 }
@@ -1075,11 +1159,16 @@ fn join_frames(raw: &str, whole: bool) -> Vec<(String, Vec<u8>, Framing)> {
         }
     }
 
-    // Keep whatever arrived of messages that were cut short.
-    if !whole {
+    if whole {
+        // Cut short: the end never came.
+        for (ecu, _, _) in std::mem::take(&mut partial) {
+            drop_partial(&mut partial, &ecu);
+        }
+    } else {
+        // Keep whatever arrived of messages that were cut short.
         done.extend(partial.into_iter().map(|(e, _, b)| (e, b, Framing::IsoTp)));
     }
-    done
+    (done, broken)
 }
 
 #[cfg(test)]

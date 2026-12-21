@@ -92,6 +92,10 @@ impl OBD {
         self.reading(percent(&d, 0), Unit::Percent)
     }
 
+    /// Traction battery state of health: one byte, 100% at 255. A newer PID
+    /// than most public lists, which stop at A9. Its row is in SAE J1979-DA
+    /// Annex B (2024-04), as copied in
+    /// https://github.com/OBDb/SAEJ1979/blob/main/signalsets/v3/default.json
     pub fn hybrid_battery_health(&mut self) -> Scalar {
         let d = self.standard_bytes(0xB2);
         self.reading(percent(&d, 0), Unit::Percent)

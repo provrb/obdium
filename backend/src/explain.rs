@@ -176,6 +176,37 @@ pub fn offline_explanation(code: &str) -> Option<OfflineExplanation> {
     })
 }
 
+/// The brands of each maker whose meaning a title can be labelled with.
+/// Keep in step with `MAKER_BRANDS` in frontend/src/state/dtcs.ts.
+const MAKER_BRANDS: [(&str, &[&str]); 2] = [
+    ("Ford", &["FORD", "LINCOLN", "MERCURY"]),
+    (
+        "GM",
+        &["CHEVROLET", "GMC", "BUICK", "CADILLAC", "PONTIAC", "OLDSMOBILE", "SATURN", "HUMMER", "HOLDEN", "OPEL", "VAUXHALL"],
+    ),
+];
+
+/// A description like "Ford: SCP (J1850) Invalid or Missing Data for Engine
+/// RPM" is one maker's meaning of a code that means something else on other
+/// makes. Returns the maker and the meaning.
+pub fn maker_meaning(description: &str) -> Option<(&'static str, &str)> {
+    MAKER_BRANDS.iter().find_map(|(maker, _)| {
+        let meaning = description.strip_prefix(maker)?.strip_prefix(": ")?;
+        Some((*maker, meaning))
+    })
+}
+
+/// Whether a make from the VIN ("LINCOLN", "Vauxhall / Opel") is one of the
+/// maker's brands.
+pub fn is_makers_car(maker: &str, make: &str) -> bool {
+    let Some((_, brands)) = MAKER_BRANDS.iter().find(|(name, _)| *name == maker) else {
+        return false;
+    };
+    make.to_ascii_uppercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|word| brands.contains(&word))
+}
+
 /// How likely a cause is: "high", "medium" or "low".
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct KnownCause {
@@ -300,7 +331,7 @@ pub const INSTRUCTIONS: &str = "\
 You explain OBD-II diagnostic trouble codes to a car owner who is reading them in OBDium, a scan tool app.
 
 - Explain the code for this specific vehicle. Use what is known about this make, model and engine; if you know nothing specific, give the generic explanation and leave vehicle_notes empty.
-- Manufacturer-specific codes mean different things on different makes. If the description given may not match what this code means on this make, use the meaning for this make and say so in the summary. If you are unsure what the code means on this vehicle, say that and set confidence to low.
+- Manufacturer-specific codes mean different things on different makes. If the description given may not match what this code means on this make, use the meaning for this make and say so in the summary. A description given as one maker's meaning is that maker's only. If you are unsure what the code means on this vehicle, say that and set confidence to low.
 - Consider the other current codes: say when they point to a shared cause.
 - Plain language, short sentences, no filler. Don't invent part numbers, service bulletin numbers or prices.
 - For brakes, airbags, steering, or anything that could make the car unsafe, say to get it checked by a professional.";
@@ -315,11 +346,23 @@ impl ExplanationRequest {
         )];
 
         let description = self.description.trim();
-        if !description.is_empty() && !description.eq_ignore_ascii_case("none") {
-            lines.push(format!("Description from OBDium's offline database: {description}"));
-        } else {
-            lines.push("Description from OBDium's offline database: not found".into());
-        }
+        let make = self.vehicle.as_ref().and_then(|v| v.make.as_deref());
+        lines.push(match (maker_meaning(description), make) {
+            // Another maker's meaning is not a description of this car's code.
+            (Some((maker, meaning)), Some(make)) if !is_makers_car(maker, make) => format!(
+                "Description from OBDium's offline database: none for this make. It only has {maker}'s meaning, which may not apply to this {make}: {meaning}"
+            ),
+            (Some((maker, meaning)), Some(_)) => {
+                format!("Description from OBDium's offline database ({maker}'s meaning): {meaning}")
+            }
+            (Some((maker, meaning)), None) => format!(
+                "Description from OBDium's offline database ({maker}'s meaning, may not apply to this vehicle): {meaning}"
+            ),
+            _ if !description.is_empty() && !description.eq_ignore_ascii_case("none") => {
+                format!("Description from OBDium's offline database: {description}")
+            }
+            _ => "Description from OBDium's offline database: not found".into(),
+        });
 
         if let Some(offline) = offline_explanation(&self.code) {
             let kind = if offline.generic {
@@ -634,6 +677,89 @@ mod tests {
             assert!(description.contains(part), "{code}: {description}");
         }
         assert_eq!(offline_description("P0000"), "none");
+    }
+
+    #[test]
+    fn maker_titles_are_labelled() {
+        assert_eq!(
+            maker_meaning("Ford: ABS Inlet Valve Coil LF Circuit Short To Ground"),
+            Some(("Ford", "ABS Inlet Valve Coil LF Circuit Short To Ground"))
+        );
+        assert_eq!(maker_meaning("GM: Rear Speed Sensor"), Some(("GM", "Rear Speed Sensor")));
+        assert_eq!(maker_meaning("Right Front Wheel Speed Sensor Supply (GM: Left Front Wheel Speed Sensor)"), None);
+        assert_eq!(maker_meaning("Fordable: x"), None);
+        assert!(is_makers_car("Ford", "LINCOLN"));
+        assert!(is_makers_car("GM", "Vauxhall / Opel"));
+        assert!(is_makers_car("GM", "CHEVROLET"));
+        assert!(!is_makers_car("Ford", "NISSAN"));
+        assert!(!is_makers_car("GM", "GMCX"));
+        assert!(!is_makers_car("Toyota", "TOYOTA"), "no titles are labelled Toyota");
+    }
+
+    #[test]
+    fn database_titles_say_whose_meaning_they_are() {
+        // Ford's network and chassis lists, not what these codes mean on every make.
+        assert!(offline_description("U1026").starts_with("Ford: SCP (J1850) Invalid or Missing Data"));
+        assert!(offline_description("C1201").starts_with("Ford: ABS Inlet Valve"));
+        assert!(offline_description("P1135").starts_with("Ford: Lack Of HO2S"));
+        // P1 titles that aren't in Ford's own terms, or join two meanings, aren't labelled.
+        for code in ["P1100", "P1111", "P1880"] {
+            assert!(!offline_description(code).starts_with("Ford: "), "{code}");
+        }
+        // Placeholders and fragments are gone: no title rather than a wrong one.
+        for code in ["U1000", "U1001", "P1615", "B1992", "B1996", "B1232"] {
+            assert_eq!(offline_description(code), "none", "{code}");
+        }
+        // GM's numbers in the generic range say so; C0050 means the same on all.
+        assert_eq!(offline_description("C0300"), "GM: Rear Speed Sensor");
+        assert_eq!(offline_description("C0110"), "GM: ABS Pump Motor Circuit");
+        assert!(offline_description("C0561").ends_with("(GM: Stability System Disabled)"));
+        assert_eq!(offline_description("C0050"), "Right Rear Wheel Speed Sensor Circuit");
+        let c0300 = code_guide("C0300").unwrap();
+        assert!(c0300.causes.iter().all(|c| !c.cause.contains("valve")) && !c0300.summary.contains("valve"));
+
+        let con = crate::diagnostics::open_code_database().unwrap();
+        let mut statement = con
+            .prepare("SELECT count(*) FROM codes WHERE desc LIKE '%  %' OR desc LIKE '%Primary Id%' OR desc LIKE '%lntake%' OR desc != trim(desc)")
+            .unwrap();
+        statement.next().unwrap();
+        assert_eq!(statement.read::<i64, _>(0).unwrap(), 0);
+        assert!(offline_description("P3401").contains("Deactivation/Intake Valve"));
+    }
+
+    #[test]
+    fn ignoring_a_code_is_one_makers_advice() {
+        for (code, who) in [("P2539", "Ford says"), ("U031B", "Audi says"), ("P0CA4", "Audi's bulletin"), ("U0663", "GM says")] {
+            let summary = code_guide(code).unwrap().summary;
+            let advice = summary.split(". ").find(|s| s.contains("ignored")).unwrap_or_else(|| panic!("{code}"));
+            assert!(advice.contains(who), "{code}: {advice}");
+        }
+        assert!(!code_guide("P0801").unwrap().summary.contains("The title"));
+    }
+
+    #[test]
+    fn another_makers_meaning_is_not_the_description() {
+        let car = |make: &str| {
+            Some(VehicleContext {
+                make: Some(make.into()),
+                ..Default::default()
+            })
+        };
+        let mut request = ExplanationRequest {
+            code: "U1026".into(),
+            status: "STORED".into(),
+            description: "Ford: SCP (J1850) Invalid or Missing Data for Engine RPM".into(),
+            vehicle: car("NISSAN"),
+            ..Default::default()
+        };
+        let context = request.context();
+        assert!(context.contains("database: none for this make"), "{context}");
+        assert!(context.contains("Ford's meaning, which may not apply to this NISSAN: SCP"));
+
+        request.vehicle = car("LINCOLN");
+        assert!(request.context().contains("database (Ford's meaning): SCP"));
+        request.vehicle = None;
+        assert!(request.context().contains("(Ford's meaning, may not apply to this vehicle): SCP"));
     }
 
     #[test]

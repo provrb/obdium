@@ -397,7 +397,7 @@ impl ObdMcp {
     )]
     async fn read_trouble_codes(&self) -> Result<String, String> {
         self.with_obd(|obd| {
-            let CodeScan { check_engine_light, codes } = scan_codes(obd)?;
+            let CodeScan { check_engine_light, codes, incomplete } = scan_codes(obd)?;
 
             let codes: Vec<Value> = codes
                 .into_iter()
@@ -414,11 +414,15 @@ impl ObdMcp {
                 })
                 .collect();
 
-            Ok(pretty(json!({
+            let mut reply = json!({
                 "check_engine_light": check_engine_light,
                 "count": codes.len(),
                 "codes": codes,
-            })))
+            });
+            if incomplete {
+                reply["note"] = json!("A computer's answer came back broken, so its codes are missing from this list. Read the codes again.");
+            }
+            Ok(pretty(reply))
         })
         .await
     }

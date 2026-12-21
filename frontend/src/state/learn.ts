@@ -2,50 +2,114 @@
 // standard readings (backend/src/bridge/learn.rs). A block value that keeps
 // to one standard reading while that reading changes is the same thing, and
 // takes its name. Names learned are kept for the car, and only ever named
-// from what that car did.
+// from what that car did. A published name still wins, unless nobody checked
+// it on a car like this one.
 
 import { createStore } from "../lib/store";
 import { emit, listen } from "../tauri";
-import { isMeasured as isBlock, kindOf, setLearned } from "./blocks";
+import { isMeasured as isBlock, kindOf, publishedOf, setLearned } from "./blocks";
 
 // ------------------------------------------------------------ the twins
 
-/** What a standard reading is called once it names a block value, and so
- *  what kind of value it must be. Keyed by the card name the backend sends. */
-const TWINS: Record<string, string> = {
-  "Engine Speed": "Engine speed",
-  "Vehicle Speed": "Road speed",
-  "Throttle Pos.": "Throttle position",
-  "Engine Load": "Engine load",
-  "Coolant Temp.": "Coolant temperature",
-  "Intake Air Temp.": "Intake air temperature",
-  "MAF Airflow Rate": "Air mass",
-  "Timing Advance": "Ignition timing",
-  "Short Term Fuel Trim (Bank 1)": "Short-term fuel trim",
-  "Long Term Fuel Trim (Bank 1)": "Long-term fuel trim",
-  "Control Module Voltage": "Supply voltage",
-  "Intake Manifold Abs. Pressure": "Intake manifold pressure",
-  "Absolute Barometric Pressure": "Barometric pressure",
-  "O2 Sensor (1) Voltage (1)": "Oxygen sensor, upstream",
-  "O2 Sensor (2) Voltage (1)": "Oxygen sensor, downstream",
-  "O2 Sensor (1) Lambda": "Oxygen sensor lambda, upstream",
-  "Wideband O2 Sensor (1) Lambda": "Oxygen sensor lambda, upstream",
-  "Commanded Lambda": "Lambda, wanted",
-  "Absolute Load": "Absolute load",
-  "Relative Throttle Pos.": "Throttle position (relative)",
-  "Abs. Throttle Pos. (B)": "Throttle position, sensor 2",
-  "Accelerator Pedal Pos. (D)": "Accelerator pedal, sensor 1",
-  "Accelerator Pedal Pos. (E)": "Accelerator pedal, sensor 2",
-  "Ambient Air Temp.": "Outside temperature",
-  "Fuel Tank Level": "Fuel level",
-  "Engine Oil Temp. (Mode 01)": "Oil temperature",
-  "Commanded EVAP Purge": "EVAP purge",
-  "Catalyst Temp. (Bank 1: Sensor 1)": "Catalytic converter temperature",
+/** What a standard reading is called once it names a block value, and what
+ *  kind of value that is. Keyed by the card name the backend sends. */
+const TWINS: Record<string, [string, string]> = {
+  "Engine Speed": ["Engine speed", "Speed"],
+  "Vehicle Speed": ["Road speed", "Road speed"],
+  "Throttle Pos.": ["Throttle position", "Percentage"],
+  "Engine Load": ["Engine load", "Percentage"],
+  "Coolant Temp.": ["Coolant temperature", "Temperature"],
+  "Intake Air Temp.": ["Intake air temperature", "Temperature"],
+  "MAF Airflow Rate": ["Air mass", "Air flow"],
+  "Timing Advance": ["Ignition timing", "Angle"],
+  "Short Term Fuel Trim (Bank 1)": ["Short-term fuel trim", "Percentage"],
+  "Long Term Fuel Trim (Bank 1)": ["Long-term fuel trim", "Percentage"],
+  "Control Module Voltage": ["Supply voltage", "Voltage"],
+  "Intake Manifold Abs. Pressure": ["Intake manifold pressure", "Pressure"],
+  "Absolute Barometric Pressure": ["Barometric pressure", "Pressure"],
+  "O2 Sensor (1) Voltage (1)": ["Oxygen sensor, upstream", "Voltage"],
+  "O2 Sensor (2) Voltage (1)": ["Oxygen sensor, downstream", "Voltage"],
+  "O2 Sensor (1) Lambda": ["Oxygen sensor lambda, upstream", "Plain"],
+  "Wideband O2 Sensor (1) Lambda": ["Oxygen sensor lambda, upstream", "Plain"],
+  "Commanded Lambda": ["Lambda, wanted", "Plain"],
+  "Absolute Load": ["Absolute load", "Percentage"],
+  "Relative Throttle Pos.": ["Throttle position (relative)", "Percentage"],
+  "Abs. Throttle Pos. (B)": ["Throttle position, sensor 2", "Percentage"],
+  "Accelerator Pedal Pos. (D)": ["Accelerator pedal, sensor 1", "Percentage"],
+  "Accelerator Pedal Pos. (E)": ["Accelerator pedal, sensor 2", "Percentage"],
+  "Ambient Air Temp.": ["Outside temperature", "Temperature"],
+  "Fuel Tank Level": ["Fuel level", "Percentage"],
+  "Engine Oil Temp. (Mode 01)": ["Oil temperature", "Temperature"],
+  "Commanded EVAP Purge": ["EVAP purge", "Percentage"],
+  "Catalyst Temp. (Bank 1: Sensor 1)": ["Catalytic converter temperature", "Temperature"],
 };
+const KIND_OF_TWIN = Object.fromEntries(Object.values(TWINS));
 
 /** Those that hardly change, so a match counts without them changing. Only
- *  if nothing else matches as well. */
+ *  if nothing else matches as well, and the value has no published name. */
 const STEADY = new Set(["Barometric pressure", "Outside temperature", "Supply voltage"]);
+
+// ------------------------------------------------- the published names
+
+const PLACE = /^mfr\.200-2([0-9A-F]{2})\.21([0-9A-F]{2})\.(\d+)-24$/;
+
+interface Published {
+  computer: string;
+  /** Its published name, if one of its layouts is of this kind */
+  name: string | null;
+  /** Seen on a car like this one, not only published */
+  seen: boolean;
+}
+
+function published(id: string, kind: string): Published | null {
+  const [, computer, code, first] = PLACE.exec(id) ?? [];
+  if (!computer) return null;
+  // Seen at this place, on a computer like this one (see blocks.ts)
+  return { computer, ...publishedOf(computer, parseInt(code, 16), Number(first) / 24 + 1, kind) };
+}
+
+/** Names a published list may use for what a standard reading is. */
+const SAME: string[][] = [
+  ["engine speed", "vehicle engine speed"],
+  ["road speed", "vehicle speed", "speed"],
+  ["barometric pressure", "air pressure"],
+  ["supply voltage", "battery voltage", "voltage supply", "voltage"],
+  ["throttle position", "throttle angle"],
+  ["air mass", "intake air mass", "engine air mass"],
+  ["intake air temperature", "intake temperature"],
+  ["outside temperature", "ambient temperature"],
+  ["accelerator pedal, sensor 1", "accelerator pedal", "accelerator pedal position"],
+];
+
+const plain = (name: string) => name.toLowerCase().replace(/\(.*?\)/g, "").replace(/\s+/g, " ").trim();
+
+/** Whether a published name and a learned one say the same thing. */
+function agrees(publishedName: string, learned: string) {
+  const [a, b] = [plain(publishedName), plain(learned)];
+  return a === b || SAME.some((group) => group.includes(a) && group.includes(b));
+}
+
+/** How a value may be named after a standard reading: not at all, only if
+ *  it keeps close, or as usual. With no id, as usual. */
+function allowed(id: string | undefined, twin: string): "no" | "close" | "yes" {
+  const kind = KIND_OF_TWIN[twin];
+  const mine = id && kind ? published(id, kind) : null;
+  if (!mine) return "yes";
+  if (mine.name && agrees(mine.name, twin)) return "yes";
+  // A published name that was seen on such a car stands.
+  if (mine.seen) return "no";
+  // One that hardly changes proves little: boost pressure at idle is the
+  // air pressure, and so is anything else open to the air.
+  if (mine.name && STEADY.has(twin)) return "no";
+  // Each wheel turns about as fast as the car goes.
+  if (twin === "Road speed" && (mine.computer === "03" || /wheel/i.test(mine.name ?? ""))) return "no";
+  if (twin === "Engine speed" && mine.computer !== "01") {
+    // In Park the gearbox's turbine turns almost as fast as the engine.
+    if (mine.computer === "02") return "no";
+    return "close";
+  }
+  return "yes";
+}
 
 /** How close counts as the same, in the unit shown. Some in proportion. */
 function tolerance(kind: string, unit: string, value: number): number {
@@ -136,8 +200,10 @@ interface Fit {
   swung: boolean;
 }
 
-function fit(block: Series, twin: Twin, kindOfBoth: string): Fit {
+function fit(block: Series, twin: Twin, kindOfBoth: string, close = false): Fit {
   const gap = gapFor(kindOfBoth);
+  // Close: a quarter of the usual room.
+  const room = (value: number) => tolerance(kindOfBoth, block.unit, value) * (close ? 0.25 : 1);
   let pairs = 0;
   let hits = 0;
   // Over the pairs that agreed: a value that only agrees at idle hasn't
@@ -148,9 +214,9 @@ function fit(block: Series, twin: Twin, kindOfBoth: string): Fit {
   let everLow = Infinity;
   let everHigh = -Infinity;
   block.at.forEach((at, index) => {
-    const theirs = valueAt(twin.series, at, gap, (value) => tolerance(kindOfBoth, block.unit, value));
+    const theirs = valueAt(twin.series, at, gap, room);
     if (theirs === null) return;
-    const allowed = tolerance(kindOfBoth, block.unit, theirs);
+    const allowed = room(theirs);
     pairs++;
     everLow = Math.min(everLow, theirs);
     everHigh = Math.max(everHigh, theirs);
@@ -160,7 +226,7 @@ function fit(block: Series, twin: Twin, kindOfBoth: string): Fit {
     high = Math.max(high, theirs);
     widest = Math.max(widest, allowed);
   });
-  const least = tolerance(kindOfBoth, block.unit, everLow);
+  const least = room(everLow);
   return {
     twin,
     pairs,
@@ -178,13 +244,16 @@ function spread(series: Series) {
   return series.value.length ? Math.max(...series.value) - Math.min(...series.value) : 0;
 }
 
-/** What a block value is, from what it and the standard readings did. */
-export function judge(block: Series, twins: Twin[]): Verdict {
+/** What a block value is, from what it and the standard readings did. Its
+ *  id says what was published for it, which some names can't replace. */
+export function judge(block: Series, twins: Twin[], id?: string): Verdict {
   const mine = kind(block.unit);
   if (!mine) return { state: "none" };
   const fits = twins
     .filter((twin) => kind(twin.series.unit) === mine)
-    .map((twin) => fit(block, twin, mine))
+    .map((twin) => [twin, allowed(id, twin.name)] as const)
+    .filter(([, may]) => may !== "no")
+    .map(([twin, may]) => fit(block, twin, mine, may === "close"))
     .filter((one) => one.pairs > 0);
   const agree = fits.filter((one) => one.pairs >= ENOUGH && one.hits >= AGREES);
   const moved = agree.filter((one) => one.moved).sort((a, b) => b.hits - a.hits);
@@ -291,9 +360,17 @@ function keep() {
 export function forCar(key: string) {
   if (key === car) return;
   car = key;
-  const learned = stored()[key] ?? {};
+  const all = stored()[key] ?? {};
+  const learned = notOverruled(all);
   learning.set({ learned, verdicts: new Map(), last: null });
+  // Kept by an older version that let a published name be replaced.
+  if (Object.keys(learned).length !== Object.keys(all).length) keep();
   setLearned(nameMap(learned));
+}
+
+/** Without names a published one now stands against. */
+export function notOverruled(learned: Record<string, Learned>): Record<string, Learned> {
+  return Object.fromEntries(Object.entries(learned).filter(([id, one]) => allowed(id, one.name) !== "no"));
 }
 
 const nameMap = (learned: Record<string, Learned>) => Object.fromEntries(Object.entries(learned).map(([id, one]) => [id, one.name]));
@@ -390,7 +467,7 @@ listen<Progress>("learn-progress", ({ samples, rounds, names: told, finished, pr
   const { session } = learning.get();
   if (!session) return;
   heard = true;
-  for (const [id, card] of told) if (TWINS[card]) names.set(id, TWINS[card]);
+  for (const [id, card] of told) if (TWINS[card]) names.set(id, TWINS[card][0]);
   for (const { id, value, unit, at } of samples) {
     if (isBlock(id)) {
       units.set(id, unit);
@@ -433,17 +510,17 @@ function judgeAll() {
   let renamed = false;
   const next = { ...learned };
   for (const [id, series] of blocks) {
-    const verdict = judge(series, all);
+    const verdict = judge(series, all, id);
     verdicts.set(id, verdict);
-    if (verdict.state === "named" && next[id]?.name !== verdict.name) {
-      next[id] = { name: verdict.name, twin: verdict.twin };
+    const now = revise(next[id], verdict, series, all);
+    if (now === next[id]) continue;
+    renamed = true;
+    if (now) {
+      next[id] = now;
       thisSession.add(id);
-      renamed = true;
-    } else if (verdict.state === "none" && thisSession.has(id) && contradicts(series, all, next[id].twin)) {
-      // Learned earlier this session, then the car clearly showed otherwise.
+    } else {
       delete next[id];
       thisSession.delete(id);
-      renamed = true;
     }
   }
   // Settled ones aren't read again, so each round is quicker. A block stays
@@ -468,6 +545,14 @@ function judgeAll() {
     setLearned(nameMap(next));
     changed?.();
   }
+}
+
+/** A value's learned name after this verdict: a new one, the one it had, or
+ *  none once the car clearly showed otherwise, whichever session named it. */
+export function revise(was: Learned | undefined, verdict: Verdict, block: Series, all: Twin[]): Learned | undefined {
+  if (verdict.state === "named") return was?.name === verdict.name ? was : { name: verdict.name, twin: verdict.twin };
+  if (verdict.state === "none" && was && contradicts(block, all, was.twin)) return undefined;
+  return was;
 }
 
 /** Whether a value has mostly stopped agreeing with the twin it was named

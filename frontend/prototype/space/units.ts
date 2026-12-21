@@ -43,11 +43,14 @@ export function preferredUnit(standard: string, chosen: UnitPreferences): string
   return PREFERRED[by[standard]] ?? standard;
 }
 
+/** The international mile, exactly. */
+const KM_PER_MILE = 1.609344;
+
 const FROM_STANDARD: Record<string, [factor: number, offset: number]> = {
-  "km/h>mph": [1 / 1.609, 0],
+  "km/h>mph": [1 / KM_PER_MILE, 0],
   "km>m": [1000, 0],
-  "km>mi": [1 / 1.609, 0],
-  "km>ft": [3280.84, 0],
+  "km>mi": [1 / KM_PER_MILE, 0],
+  "km>ft": [1000 / 0.3048, 0],
   "°C>°F": [1.8, 32],
   "Nm>ft-lb": [0.73756, 0],
   "kPa>psi": [1 / 6.895, 0],

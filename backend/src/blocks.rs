@@ -46,6 +46,9 @@ pub const COMPUTERS: [(&str, &str); 28] = [
 ];
 /// Blocks are numbered from 1 in one byte.
 pub const LAST: u8 = 255;
+/// The engine's blocks 80 to 82 say who the car is, not how it runs: 81 is
+/// the VIN. They are never asked for (`Request::tp20`).
+const ENGINE_IDENTITY: std::ops::RangeInclusive<u8> = 80..=82;
 pub const VALUES: usize = 8;
 /// The model years in which these computers were built.
 const YEARS: std::ops::RangeInclusive<i32> = 2003..=2015;
@@ -57,6 +60,11 @@ pub fn may_have(make: &str, year: Option<i32>) -> bool {
 
 pub fn request(computer: &str, block: u8) -> Request {
     ask(computer, &format!("21{block:02X}"))
+}
+
+/// Whether a block says who the car is, so is never asked for.
+pub fn identifies(computer: &str, block: u8) -> bool {
+    computer == "01" && ENGINE_IDENTITY.contains(&block)
 }
 
 /// Any other request to a computer of these, over VW TP 2.0.
@@ -231,6 +239,19 @@ mod tests {
         // Past the end, or a length longer than what came
         assert_eq!(value(&data, 8), None);
         assert_eq!(value(&[95, 20, b'a'], 0), None);
+    }
+
+    #[test]
+    fn the_engine_blocks_with_the_vin_are_never_asked_for() {
+        for block in 80..=82 {
+            assert!(identifies("01", block));
+            assert_eq!(request("01", block).tp20(), None, "{block}");
+        }
+        assert_eq!(request("01", 81).code, "2151");
+        assert_eq!(request("01", 79).tp20(), Some("01"));
+        assert_eq!(request("01", 83).tp20(), Some("01"));
+        // Other computers' blocks of the same number are values.
+        assert_eq!(request("02", 81).tp20(), Some("02"));
     }
 
     #[test]

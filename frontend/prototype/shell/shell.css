@@ -1547,6 +1547,11 @@ body {
   color: var(--faint);
 }
 
+/* Terminal: the caution under the subtitle keeps the subtitle's gap to the
+   toolbar. */
+#terminal .terminal-caution {
+  margin: -4px 0 14px;
+}
 /* Terminal: output and input are two boxes, so they need a gap; the input
    is a field like the others. */
 #terminal .terminal-output {

@@ -5,7 +5,7 @@ import { CornerDownLeft, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "../../src/lib/store";
 import { connection, connectWithChoices, disconnectElm, portLabel } from "../../src/state/connection";
-import { hasDescription, lookUpCodes, scan as scanDtcs } from "../../src/state/dtcs";
+import { codeTitle, hasDescription, lookUpCodes, otherMakersMeaning, scan as scanDtcs } from "../../src/state/dtcs";
 import { dashboard } from "../../src/state/readings";
 import { settings, updateSettings } from "../../src/state/settings";
 import { ui } from "../../src/state/ui";
@@ -264,7 +264,7 @@ function useCodeItems(query: string): Item[] {
           id: `code:${code.name}`,
           kind: "Code",
           title: code.name,
-          hint: hasDescription(code) ? code.description! : "Look up this code",
+          hint: hasDescription(code) && !otherMakersMeaning(code) ? codeTitle(code) : "Look up this code",
           run: () => {
             openPage("view-dtcs");
             ui.set({ searchText: code.name });

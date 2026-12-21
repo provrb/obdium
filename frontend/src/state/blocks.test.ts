@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { blockReading, blockReadings, isBlock } from "./blocks";
+import { blockReading, blockReadings, isBlock, setIdents } from "./blocks";
 
 it("reads a block's id the way the backend writes it", () => {
   expect(blockReading("mfr.200-201.2103.24-24", "°C")).toMatchObject({ unit: "°C", technical: "01 21 03" });
@@ -24,9 +24,47 @@ it("names what's published, and only when the value is that kind", () => {
 });
 
 it("says when a name is only the usual layout", () => {
+  setIdents({ "mfr.200-201.1A9B.0-0": "07K 906 055 CL" });
   expect(blockReading("mfr.200-201.2101.0-24", "RPM")?.confidence).toBe("confirmed");
   expect(blockReading("mfr.200-201.2104.24-24", "V")?.confidence).toBe("other-model");
   expect(blockReading("mfr.200-201.2128.0-24", "V")?.confidence).toBe("confirmed");
+  setIdents({});
+});
+
+it("counts a name as seen only on engines like the one it was seen on", () => {
+  const id = "mfr.200-201.215D.48-24";
+  expect(blockReading(id, "°")?.confidence).toBe("other-model");
+  setIdents({ "mfr.200-201.1A9B.0-0": "07K906032T" });
+  expect(blockReading(id, "°")).toMatchObject({ name: "Cam adaptation angle, lowest", confidence: "confirmed" });
+  setIdents({ "mfr.200-201.1A9B.0-0": "022 906 032 KS" });
+  expect(blockReading(id, "°")?.confidence).toBe("other-model");
+  setIdents({});
+});
+
+it("doesn't use the petrol layout on a diesel", () => {
+  setIdents({ "mfr.200-201.1A9B.0-0": "03G 906 021 AB" });
+  expect(blockReading("mfr.200-201.2101.24-24", "°C")).toMatchObject({ name: "Temperature, value 2", system: "Block 1" });
+  setIdents({ "mfr.200-201.1A9B.0-0": "", "mfr.200-201.1A9B.208-0": "R4 2,0L EDC G000SG" });
+  expect(blockReading("mfr.200-201.2101.24-24", "°C")?.name).toBe("Temperature, value 2");
+  setIdents({});
+  expect(blockReading("mfr.200-201.2101.24-24", "°C")?.name).toBe("Coolant temperature");
+});
+
+it("says a name published nowhere is not confirmed", () => {
+  expect(blockReading("mfr.200-217.2101.0-24", "km/h")).toMatchObject({ name: "Vehicle speed", confidence: "unconfirmed" });
+  expect(blockReading("mfr.200-208.2101.0-24", "")).toMatchObject({ name: "Compressor Shut-Off Code", confidence: "unconfirmed" });
+  expect(blockReading("mfr.200-202.2106.0-24", "°C")?.confidence).toBe("confirmed");
+  expect(blockReading("mfr.200-202.2102.0-24", "RPM")?.confidence).toBe("unconfirmed");
+});
+
+it("marks only the values seen", () => {
+  expect(blockReading("mfr.200-203.2104.0-24", "°")?.confidence).toBe("confirmed");
+  expect(blockReading("mfr.200-203.2104.48-24", "°/s")).toMatchObject({ name: "Turn rate (yaw)", confidence: "other-model" });
+  expect(blockReading("mfr.200-203.2105.24-24", "")?.confidence).toBe("other-model");
+});
+
+it("leaves the engine's own identification blocks unnamed", () => {
+  expect(blockReading("mfr.200-201.2151.0-24", "")?.name).toBe("Value 1");
 });
 
 it("sorts computers by their number, which can have letters", () => {
