@@ -161,8 +161,20 @@ const ENGINE = `
 // in park, the output still.
 const GEARBOX = `
 1 -|Engine speed|Turbine speed:Speed|Output speed:Speed
+2 -|Transmission RPM (from G182):Speed|G182 Voltage Transmission RPM:Voltage|Transmission output RPM from G195:Speed|G195 Voltage Transmission RPM Output:Voltage
+3 -|Driving Manner:Plain|Accelerator pedal position:Percentage|Vehicle Speed:Road speed|Driving Mode:Plain
+4 -|Selector Lever Position:Plain|Accelerator pedal position:Percentage|Declination Recognition:Plain|Driving Mode:Plain
 5 AT|Gearbox fluid temperature:Temperature
 6 AT6 !|Gearbox fluid temperature:Temperature
+7 -|Solenoid Valve 5 (N92):Current|Solenoid Valve 9 (N282):Current|Solenoid Valve 3 (N90):Current|Solenoid Valve 10 (N283):Current
+8 -|Solenoid Valve 6 (N93):Current|Solenoid Valve 4 (N91):Current|Solenoid Valve 1 Solenoid Valve 2 N88/N89:Plain|Battery Voltage:Voltage
+9 -|Brake Pedal Switch:Plain|Kick-Down Switch:Plain|Selector Lever Position:Plain|Multi-Function Switch:Plain
+10 -|ATF Temperature:Temperature|ATF Temperature Sensor Voltage:Voltage|Transmission Condition:Plain|Voltage Supply:Voltage
+11 -|Brake Pedal Switch Condition (F47):Plain|Locking in P/N Condition:Plain|Speed:Road speed|Selector Lever Position:Plain
+12 -|Selector Lever Position:Plain|Tiptronic Recognition:Plain|Driving Mode:Plain|Transferrable Torque:Torque
+13 -|Selector Lever Position:Plain|Multi-Function Switch Position:Plain|Tiptronic Recognition:Plain|Transferrable Torque:Torque
+14 -|Accelerator pedal position:Percentage||Idle Switch Condition:Plain|Accelerator Pedal Condition:Plain
+125 -|Engine:Plain|Brake Electronics:Plain|Instrument Cluster:Plain|All-Wheel-Drive:Plain
 `;
 
 const BRAKES = `
@@ -180,8 +192,14 @@ const BRAKES = `
 
 const STEERING = `
 1 EPS !||Steering torque:Torque;Steering torque:Plain
+2 -|Relay Voltage:Voltage|Battery Voltage (Terminal 30):Voltage|Sensor Supply (G269):Plain|Battery since Term. 30 Recogn.:Plain
+3 -|Vehicle Engine Speed:Speed|Vehicle Speed:Plain|Engine running:Plain
 4 EPS !||Ignition on:Plain
+5 -|Torque Assistance:Torque|Limited Torque Assistance:Torque|Torque Engine:Torque|Torque Stabilizer:Torque
+6 -|Temperature Output Stage:Temperature|Actuator:Plain|End Impact:Plain|Angle Straight Ahead:Plain
 7 EPS !|Steering angle:Angle
+125 -|Brake Electronics (J104):Plain|Engine:Plain|Central Electronics (J519):Plain
+126 -|Instrument Cluster (J285):Plain|CAN-Gateway (J533):Plain|Steering Angle Sensor (G85):Plain
 `;
 
 // Instrument cluster (address 17). From the Golf-family cluster layout; the
@@ -195,6 +213,11 @@ const INSTRUMENTS = `
 5 IC|Service, distance timeout:Plain|Service, time timeout:Plain|Remaining distance to service:Distance|Remaining time to service:Plain
 6 IC|Min. oil level last interval:Plain|Max. oil level last interval:Plain|Long-term oil level average:Plain
 7 IC|Fuel gauge 1 resistance:Resistance|Fuel gauge 1 pad resistance:Resistance|Fuel gauge 2 resistance:Resistance|Fuel gauge 2 pad resistance:Resistance
+12 IC|Adaptation channel:Plain|Mileage since service:Plain|Adaptation channel:Plain|Days since service:Plain
+13 IC|Adaptation channel:Plain|Mileage minimum:Plain|Adaptation channel:Plain|Mileage maximum:Plain
+14 IC|Adaptation channel:Plain|Maximum in days:Plain|Adaptation channel:Plain|Minimum in days:Plain
+15 IC|Adaptation channel:Plain|Oil quality:Plain
+16 IC|Adaptation channel:Plain|Soot quantity:Plain|Adaptation channel:Plain|Thermal load:Plain
 50 IC|Odometer:Distance|Engine speed:Speed|Oil temperature:Temperature|Coolant temperature:Temperature
 61 IC|MFA/MFD buttons:Plain
 125 IC|Engine electronics:Plain||Brake electronics:Plain
@@ -288,6 +311,9 @@ const MORE = `
 22 80|Identification:Plain|Revision:Plain|Production Date:Plain|Manufacturer & Test Stand Number:Plain
 22 125|Engine:Plain|Brake Electronics:Plain
 25 1|Number of adapted Keys:Plain|Reader Coil Status:Plain|Key Status:Plain|Key authorized:Plain
+25 2|Authentification:Plain|Key/Transponder Status:Plain|Fixed Code allowed:Plain|Immobilizer Status:Plain
+25 3|Login-Lock Tester wrong Login:Plain|Login-Lock CAN-Bus wrong PIN:Plain|Lock Scan Protection Key:Plain|Status Immo-LED:Plain
+25 7|Brand (Key) Recognition:Plain
 36 1|Longitudinal Seat Adjustment Button:Plain|Longitudinal Seat Adjustment:Plain|Backrest Rake Adjustment Button:Plain|Backrest Rake Adjustment:Plain
 36 2|Seat Height Adjustment Button:Plain|Seat Height Adjustment:Plain|Seat Rake Adjustment Button:Plain|Seat Rake Adjustment:Plain
 36 3|Lumbar Height Adjustment Button:Plain|Lumbar Height Adjustment:Plain|Lumbar Fore/Aft Adjustment Button:Plain|Lumbar Fore/Aft Adjustment:Plain
@@ -342,6 +368,11 @@ const MORE = `
 46 13|Permanent code known:Plain|Code within:Plain|Algorithm:Plain
 46 14|Key number:Plain
 46 15|Last source:Plain|2nd last source:Plain|3rd last source:Plain|4th last source:Plain
+46 16|Sounder Status:Plain|Sounder Alarm recognized:Plain|Sounder Output active:Plain
+46 17|X-Reference Angle:Angle|Current X-Delta Angle:Angle|Y-Reference Angle:Angle|Current Y-Delta Angle:Angle
+46 18|1st Alarm Trigger:Plain|2nd Alarm Trigger:Plain|3rd Alarm Trigger:Plain|Alarm Trigger Counter:Plain
+46 19|1st Alarm Trigger:Plain|2nd Alarm Trigger:Plain|3rd Alarm Trigger:Plain|4th Alarm Trigger:Plain
+46 20|1st Alarm Source:Plain|2nd Alarm Source:Plain|3rd Alarm Source:Plain|4th Alarm Source:Plain
 52 1|WR-Button Passenger Door:Plain|WR-Button Driver Door:Plain|Window Regulator:Plain|Thermal Protection:Plain
 52 2|Window Regulator Comfort Control:Plain|Window Regulator Enabling:Plain|Dimming:Percentage|Vehicle Speed:Road speed
 52 3|Voltage:Voltage|Databus Condition:Plain|Ignition:Plain|S-Contact:Plain
