@@ -304,6 +304,21 @@ const MORE = `
 16 9|Steering Wheel Buttons:Plain
 16 10|Steering Wheel Heater:Plain|Temperature:Temperature|Steering Wheel Heater Output:Plain|Heated Seats:Plain
 16 11|Dimming:Percentage|Dimming:Percentage
+19 1|Wake-Up Line:Plain|CAN-Comfort Static:Plain|CAN-Infotainment Static:Plain|CAN-Powertrain Static:Plain
+19 2|Unlearn Counter:Plain|Transport Mode:Plain
+19 10|CAN-Gateway Status:Plain
+19 125|Engine Electronics:Plain|Transmission Electronics:Plain|Brake Electronics (J104):Plain|Instrument Cluster (J285):Plain
+19 126|Steering Angle Sensor (G85):Plain|Airbag System (J255):Plain|Steering Aid (J500):Plain|Headlight Range (J431):Plain
+19 127|All-Wheel-Drive Electronics (J492):Plain||Immobilizer:Plain
+19 130|CAN-Comfort Status:Plain|Central Electronics (J519):Plain|Comfort System (J393):Plain|Door Electronics Driver (J386):Plain
+19 131|Door Electronics Passenger (J387):Plain|Door Electronics Rear Left (J388):Plain|Door Electronics Rear Right (J389):Plain|Seat Memory Driver (J521):Plain
+19 132|Tire Pressure Monitoring (J502):Plain|Steering Wheel Electronics (J527):Plain|Heating/Air Condition (J255):Plain|Parking Aid Electronics (J446):Plain
+19 133|Auxiliary Heating (J604):Plain|Convertible Top:Plain|Trailer Electronics (J345):Plain|Seat Memory Passenger (J136):Plain
+19 134|Special Vehicle Electronics (J608):Plain
+19 140|CAN-Infotainment Status:Plain|Digital Soundsystem:Plain|Telematic:Plain|Navigation:Plain
+19 141|TV-Tuner (J415):Plain|Digital Radio:Plain|Analog Radio:Plain|Telephone Electronics:Plain
+19 142|Auxiliary Heater (J364):Plain
+19 200||Voltage (Terminal 30):Voltage|Voltage (Terminal 15):Voltage
 22 1|Brake Light:Plain|Parking Brake:Plain
 22 2|Voltage Supply:Voltage|Haldex Oil Temperature:Temperature
 22 50|Haldex Oil Temperature:Temperature
