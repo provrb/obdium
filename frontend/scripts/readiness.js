@@ -17,6 +17,15 @@ const exportButton = document.getElementById("readiness-test-export");
 
 // Tests as last reported: { name, available, complete }
 let tests = [];
+let connectionActive = false;
+
+const DEFAULT_EMPTY_MESSAGE = "CONNECT TO A VEHICLE FIRST, THEN REFRESH.";
+
+function clearReadinessTests() {
+  tests = [];
+  emptyMessage.textContent = DEFAULT_EMPTY_MESSAGE;
+  render();
+}
 
 // A monitor the vehicle has is either ready (its self-test has finished) or
 // not ready yet. One it does not have is not supported.
@@ -66,6 +75,7 @@ function render() {
   progress.style.display = supported.length === 0 ? "none" : "";
 
   if (tests.length === 0) {
+    progressFill.style.width = "0%";
     summary.textContent = "VIEW STATUS OF INSPECTION/MAINTENANCE TESTS";
     return;
   }
@@ -96,7 +106,18 @@ registerSearch("readiness-tests", {
   },
 });
 
+listen("connection-status", (event) => {
+  connectionActive = !!event.payload?.connected;
+  if (!connectionActive) clearReadinessTests();
+});
+
 listen("update-readiness-tests", (event) => {
+  // Ignore a delayed response that arrives after the adapter disconnects.
+  if (!connectionActive) {
+    clearReadinessTests();
+    return;
+  }
+
   // The backend sends placeholders named "Unknown" when the vehicle gave
   // no answer; those are not tests.
   tests = (event.payload ?? []).filter((test) => test.name && test.name !== "Unknown");
@@ -106,8 +127,8 @@ listen("update-readiness-tests", (event) => {
 });
 
 refreshButton.addEventListener("click", () => {
-  if (!window.connected) {
-    emptyMessage.textContent = "CONNECT TO A VEHICLE FIRST, THEN REFRESH.";
+  if (!connectionActive || !window.connected) {
+    clearReadinessTests();
     return;
   }
   emit("get-readiness-tests");
