@@ -10,8 +10,10 @@
 // picks. An empty value has no published name. A kind left out is the one in
 // USUAL. "Plain" is a value with no unit: a count, a state or a text.
 //
-// Sources, all public; nothing is taken from Ross-Tech's label files:
+// Where the values in each computer's blocks are named, by computer and block.
+// Drawn from published VAG measuring-block references.
 const SOURCES: Record<string, string> = {
+  IC: "",
   R0: "https://www.ross-tech.com/vag-com/m_blocks/001-009.html",
   R1: "https://www.ross-tech.com/vag-com/m_blocks/010-019.html",
   R2: "https://www.ross-tech.com/vag-com/m_blocks/020-029.html",
@@ -133,6 +135,25 @@ const ENGINE = `
 125 R12|Hears the gearbox:Plain|Hears the brakes:Plain|Hears the instruments:Plain|Hears the climate control:Plain
 126 R12|Hears the cruise control:Plain|Hears the steering angle sensor:Plain|Hears the airbag:Plain|Hears the body electrics:Plain
 127 R12|Hears the all-wheel drive:Plain|Hears the level control:Plain|Hears the steering wheel:Plain
+# Further engine blocks, published for the group's petrol engines and not yet
+# seen on a 2.5, so none is marked "!". Second bank and sixth-cylinder-plus
+# values are left out, as above.
+7 R0|Engine speed|Engine load|Intake manifold pressure:Pressure|Brake booster pressure:Pressure
+12 R1|Engine speed|Engine load|Camshaft-to-crankshaft offset 1:Plain|Camshaft-to-crankshaft offset 2:Plain
+49 R3|Catalytic converter thermal test mode:Plain|Thermal test steps:Plain|Exothermic temperature rise:Temperature|Catalytic converter thermal test:Plain
+58 R5|Engine speed|Engine load|Engine mount, right:Plain|Engine mount, left:Plain
+75 R7|Engine speed|EGR temperature sensor:Temperature|EGR temperature difference:Temperature|EGR test:Plain
+76 R7|Engine speed|Intake manifold pressure:Pressure|EGR valve position:Percentage|EGR valve duty cycle:Percentage
+78 R7|Engine speed|Engine air mass:Air flow|Secondary air mass:Air flow|Secondary air injection test:Plain
+98 R9|Engine speed|Exhaust camshaft valve:Percentage|Exhaust cam advance, target:Angle|Exhaust cam advance, actual:Angle
+103 R10|Engine speed|Idle air mass:Air flow|Idle air control offset adaptation:Plain|Idle air control test:Plain
+105 R10|Engine speed|Engine load|Coolant temperature|Cylinder shut-off:Plain
+111 R11|Boost pressure adaptation, speed range 1:Percentage|Boost pressure adaptation, speed range 2:Percentage|Boost pressure adaptation, speed range 3:Percentage|Boost pressure adaptation, speed range 4:Percentage
+112 R11|Exhaust gas temperature:Temperature|Exhaust temperature enrichment:Percentage
+115 R11|Engine speed|Engine load|Boost pressure, target:Pressure|Boost pressure, actual:Pressure
+117 R11|Engine speed|Accelerator pedal:Percentage|Throttle angle|Boost pressure, target:Pressure
+118 R11|Engine speed|Intake air temperature|Boost control valve duty cycle:Percentage|Boost pressure before throttle:Pressure
+119 R11|Engine speed|Boost control valve adaptation:Percentage|Boost control valve duty cycle:Percentage|Boost pressure before throttle:Pressure
 `;
 
 // Block 1's speeds are in a 09G overhaul manual seen only in part, and fit
@@ -163,6 +184,260 @@ const STEERING = `
 7 EPS !|Steering angle:Angle
 `;
 
+// Instrument cluster (address 17). From the Golf-family cluster layout; the
+// Mk6 facelift's own cluster differs, so these are marked as seen on another
+// model, not on this car.
+const INSTRUMENTS = `
+1 IC|Vehicle speed:Road speed|Engine speed:Speed|Oil pressure switch:Plain|Time of day:Plain
+2 IC|Odometer:Distance|Fuel level:Volume|Fuel sender resistance:Resistance|Ambient temperature:Temperature
+3 IC|Coolant temperature:Temperature|Oil level:Plain|Oil temperature:Temperature
+4 IC|Supply voltage:Voltage
+5 IC|Service, distance timeout:Plain|Service, time timeout:Plain|Remaining distance to service:Distance|Remaining time to service:Plain
+6 IC|Min. oil level last interval:Plain|Max. oil level last interval:Plain|Long-term oil level average:Plain
+7 IC|Fuel gauge 1 resistance:Resistance|Fuel gauge 1 pad resistance:Resistance|Fuel gauge 2 resistance:Resistance|Fuel gauge 2 pad resistance:Resistance
+50 IC|Odometer:Distance|Engine speed:Speed|Oil temperature:Temperature|Coolant temperature:Temperature
+61 IC|MFA/MFD buttons:Plain
+125 IC|Engine electronics:Plain||Brake electronics:Plain
+126 IC|CAN gateway:Plain|Airbag:Plain|Steering assist:Plain
+201 IC|Distance pulse count:Plain
+202 IC||Wheel circumference:Plain
+205 IC|Fuel gauge 1 resistance:Resistance|Fuel gauge 2 resistance:Resistance
+221 IC|Service interval, nominal:Plain|Years of driving:Plain|Short-term oil level difference:Plain|Total fuel used:Plain
+`;
+
+// Other computers, by address then block. These layouts come from a car of the
+// same family, not this one, so each is marked as seen elsewhere, not here.
+const MORE = `
+08 1|Compressor Shut-Off Code:Temperature|Engine Speed:Speed|Vehicle Speed:Road speed|Standing Time:Plain
+08 2|Compressor:Plain|Compressor:Plain|Compressor Rotations:Plain|Compressor Load:Plain
+08 3|Refrigerant Pressure:Pressure|Radiator Fan:Plain|Radiator Fan:Plain|Engine Speed:Speed
+08 4|Outside Temp. Unfiltered:Temperature|Outside Temp. Regulation:Temperature|Fresh Air Intake Temperature:Temperature|Coolant Temperature:Temperature
+08 5|Left Outlet Blower Temperature:Temperature|Right Outlet Blower Temperature:Temperature|Left Footwell Blower Temp.:Temperature|Right Footwell Blower Temp.:Temperature
+08 6|Evaporator Temperature:Temperature|Interior Temperature:Temperature|Left Sunlight:Plain|Right Sunlight:Plain
+08 7|Turbine Voltage:Voltage|Turbine Voltage:Voltage|Turbine Load:Percentage|Voltage:Voltage
+08 8|Voltage:Voltage||Dimming:Percentage|Country:Plain
+08 9|Rear Window:Plain|Rear Window:Plain|Aux. Heater Status:Plain|Aux. Heater Current:Current
+08 10|Aux. Heater Request:Plain|Heater OFF:Plain|Back-Up Lights:Plain|Front Wiper:Plain
+08 11|Potentiom. Current Value:Current|Potentiom.:Plain|Min. Position:Plain|Max. Position:Plain
+08 12|Potentiom. Current Value:Current|Potentiom.:Plain|Min. Position:Plain|Max. Position:Plain
+08 13|Potentiom. Current Value:Current|Potentiom.:Plain|Min. Position:Plain|Max. Position:Plain
+08 14|Potentiom. Current Value:Current|Potentiom.:Plain|Min. Position:Plain|Max. Position:Plain
+08 15|Potentiom. Current Value:Current|Potentiom.:Plain|Min. Position:Plain|Max. Position:Plain
+08 16|Potentiom. Current Value:Current|Potentiom.:Plain|Min. Position:Plain|Max. Position:Plain
+08 17|Vehicle Derivate:Plain|Convertible Top Status:Plain
+08 80|Identification:Plain|Revision:Plain|Production Date:Plain|Manufacturer & Test Stand Number:Plain
+09 1|Left Front Parking Light:Percentage|Right Front Parking Light:Percentage|Left Rear Parking Light:Percentage|Right Rear Parking Light:Percentage
+09 2|Left Low Beam Headlight:Percentage|Right Low Beam Headlight:Percentage|Left Fog Light:Percentage|Right Fog Light:Percentage
+09 3|Left Front Turn Signal:Percentage|Right Front Turn Signal:Percentage|Left Rear Turn Signal:Percentage|Right Rear Turn Signal:Percentage
+09 4|Left Side Turn Signal:Percentage|Right Side Turn Signal:Percentage|Left/Right High Beam:Percentage|Xenon-Shutter:Plain
+09 5|Left Brake Light:Percentage|Right Brake Light:Percentage|Center Brake Light:Percentage|License Plate Illumination:Percentage
+09 6|Instrument Illumination:Percentage|Left Back-Up Light:Percentage|Right Back-Up Light:Percentage|Left Rear Fog Light:Percentage
+09 7|Activation Relay:Plain|Activation Relay:Plain|Activation Relay:Plain|Enabling SAD:Plain
+09 8|Brightness:Plain|Rain Quantity:Plain|Right Rear Fog Light:Percentage|Footwell Lighting:Percentage
+09 9|Terminal 30g Relay:Plain|Dual Washer Pump +:Plain|Dual Washer Pump -:Plain|Heated Rear Windshield:Plain
+09 10|Horn:Plain|Enabling of Seat Heating:Plain|Electric Fuel:Plain|Headlight Washer System Relay:Plain
+09 11|LED Heated Rear Windshield:Plain|LED Emergency Flasher Button:Percentage|LED Heated Outside Mirror:Plain|Interior Light Dimmed:Percentage
+09 12|Coming Home LED:Plain|Heated Outside Mirror:Plain|Rate Action 1:Plain|Rate Action 2:Plain
+09 13|Terminal 30:Voltage|Terminal 30:Voltage|Terminal 30:Voltage|Terminal 31:Voltage
+09 14|Dimming Potentiometer:Percentage|Coming Home Potentiometer:Percentage
+09 15|Terminal 15:Plain|Terminal 50:Plain|Enabling P/N:Plain|Terminal L:Plain
+09 16|Light dark:Plain|Lights on:Plain|Front Wiper on:Plain|Wiper turn-around Position Signal:Plain
+09 17|Light Switch:Plain|Parking Light Switch:Plain|Low Beam Headlight Switch:Plain|AFL Light Switch:Plain
+09 18|Fog Light Switch:Plain|Light Switch Rear Fog Light:Plain|Brake Light Switch:Plain|Back-Up Light Switch:Plain
+09 19|Emergency Flasher Button:Plain|Engine Hood:Plain|Heated Rear Windshield Button:Plain|Heated Outside Mirror:Plain
+09 20|||Backrest Left:Plain|Backrest Right:Plain
+09 21|Rotary Trap LF:Plain|Rotary Trap RF:Plain|Rotary Trap LR:Plain|Rotary Trap RR:Plain
+09 22|Rear Lid Main Catch:Plain
+09 23|Rotary Light Switch Position:Plain|Coming Home Condition:Plain|Leaving Home Condition:Plain|AFL Condition:Plain
+09 24|Steering Column Switch Information via L:Plain|Terminal 15:Plain|Terminal 50:Plain|Wiper Cycle:Plain
+09 30|Load Management:Plain|Short-Distance Operations:Plain|Critical Time Fraction:Plain
+15 1|Airbag Driver Side:Plain|Airbag Passenger Side:Plain|Belt Tensioner Front Driver Side:Plain|Belt Tensioner Front Pass. Side:Plain
+15 2|Belt Tensioner Rear Driver Side:Plain|Belt Tensioner Rear Pass. Side:Plain|Belt Tensioner Rear Center:Plain|Pyrotechnic Igniter Battery Separating:Plain
+15 3|Voltage Supply:Voltage|Occupied Seat Sensor Pass. Side:Plain|Belt Inquiry Front Driver Side:Plain|Belt Inquiry Front Pass. Side:Plain
+15 4|Belt Inquiry Rear Driver Side:Plain|Belt Inquiry Rear Pass. Side:Plain|Belt Inquiry Rear Center:Plain
+15 5|Side Airbag Front Driver Side:Plain|Side Airbag Front Pass. Side:Plain|Side Airbag Rear Driver Side:Plain|Side Airbag Rear Pass. Side:Plain
+15 6|Seat Occupation Rear Driver Side:Plain|Seat Occupation Rear Pass. Side:Plain
+15 7|Head-Level Airbag Driver Side:Plain|Head-Level Airbag Passenger Side:Plain
+15 10|Passenger Airbag Status:Plain|Key Switch:Plain|Key Switch:Plain
+15 11|Airbag Front Driver Side:Plain|Airbag Front Pass. Side:Plain|Knee Airbag Driver Side:Plain|Knee Airbag Passenger Side:Plain
+15 16|Serial Number:Plain|Serial Number:Plain|Serial Number:Plain|Calibration Status:Plain
+15 18|Pressure Sensor:Pressure|Belt Force Sensor:Plain|Acceleration Sensor:Plain
+15 19|Workshop Code:Plain|Workshop Code:Plain
+15 21|Airbag Driver Side:Plain|Airbag Passenger Side:Plain|Belt Tensioner Driver Side:Plain|Belt Tensioner Passenger Side:Plain
+15 22|Belt Tensioner Rear Left:Plain|Belt Tensioner Rear Right:Plain|Belt Tensioner Rear Center:Plain|Pyrotechnic Igniter Battery Separating:Plain
+15 25|Side Airbag Driver Side:Plain|Side Airbag Passenger Side:Plain|Side Airbag Rear Left:Plain|Side Airbag Rear Right:Plain
+15 27|Head-Level Airbag Driver Side:Plain|Head-Level Airbag Passenger Side:Plain
+15 31|Airbag Driver Side:Plain|Airbag Passenger Side:Plain|Knee Airbag Driver's Side:Plain|Knee Airbag Passenger Side:Plain
+15 125|Instrument Cluster:Plain|Brake Electronics:Plain
+15 225|Instrument Cluster:Plain|Brake Electronics:Plain
+16 1|Blinker:Plain|Headlamp Flasher:Plain|High Beam:Plain|Front Wiper:Plain
+16 2|Interval Stages:Plain|Wash Front:Plain|Wiping Rear:Plain|Washing Rear:Plain
+16 3|Terminal Status:Plain|Horn:Plain|Board Computer:Plain
+16 4|Main Switch:Plain|CCS/ACC-Set:Plain|CCS/ACC-Status:Plain
+16 5|Selector Lever P Lock Switch:Plain|Selector Lever:Plain|CCS Soleniod:Plain|Ignition Key Removal Lock:Plain
+16 6|Communication:Plain|Software Version:Plain|Hardware Version:Plain|Malfunction recognized:Plain
+16 7|Vehicle Type:Plain|Vehicle Version:Plain
+16 8|Thumb Wheel:Plain|Thumb Wheel:Plain|Tiptronic:Plain|Tiptronic:Plain
+16 9|Steering Wheel Buttons:Plain
+16 10|Steering Wheel Heater:Plain|Temperature:Temperature|Steering Wheel Heater Output:Plain|Heated Seats:Plain
+16 11|Dimming:Percentage|Dimming:Percentage
+22 1|Brake Light:Plain|Parking Brake:Plain
+22 2|Voltage Supply:Voltage|Haldex Oil Temperature:Temperature
+22 50|Haldex Oil Temperature:Temperature
+22 51|Haldex Clutch Pump:Plain
+22 80|Identification:Plain|Revision:Plain|Production Date:Plain|Manufacturer & Test Stand Number:Plain
+22 125|Engine:Plain|Brake Electronics:Plain
+25 1|Number of adapted Keys:Plain|Reader Coil Status:Plain|Key Status:Plain|Key authorized:Plain
+36 1|Longitudinal Seat Adjustment Button:Plain|Longitudinal Seat Adjustment:Plain|Backrest Rake Adjustment Button:Plain|Backrest Rake Adjustment:Plain
+36 2|Seat Height Adjustment Button:Plain|Seat Height Adjustment:Plain|Seat Rake Adjustment Button:Plain|Seat Rake Adjustment:Plain
+36 3|Lumbar Height Adjustment Button:Plain|Lumbar Height Adjustment:Plain|Lumbar Fore/Aft Adjustment Button:Plain|Lumbar Fore/Aft Adjustment:Plain
+36 6|Easy Entry Switch:Plain|Easy Entry Function:Plain
+36 7|Memory Position:Plain|Memory Position:Plain|Memory Position:Plain|Memory Position:Plain
+36 8|Memory Set-Button:Plain|Memory Function:Plain||Initialisation:Plain
+36 9|Voltage:Voltage|Status Terminal X:Plain|Status:Plain|Status Terminal S:Plain
+36 10|Driver Door:Plain|Key Number:Plain|Steering Type:Plain|Vehicle Speed:Road speed
+36 11|Seat Depth Adjustment Button:Plain|Seat Depth Adjustment:Plain
+36 12|Massage Button:Plain|Massage Function:Plain
+36 80|Identification:Plain|Revision:Plain|Production Date:Plain|Manufacturer & Test Stand Number:Plain
+37 1|Supply Voltage:Voltage||Dimming:Percentage|Status:Plain
+37 2|Component:Plain|Mute Status:Plain||Mute Status:Plain
+37 3|Location/Type:Plain|Status:Plain
+37 4|Location/Type:Plain|Status:Plain
+37 5|Location/Type:Plain|Status:Plain
+37 6|Location/Type:Plain|Status:Plain
+37 7|Type Antenna I:Plain|Component:Plain|Status Antenna I:Plain
+37 8|Signal Strength:Plain|Signal Strength Tuner:Plain
+37 9|Wake Up Reason:Plain
+37 11|Component:Plain|Status CD-Changer:Plain
+37 16|Component:Plain|Status GPS-Antenna:Plain
+37 17|Component:Plain|Used Satellites:Plain|Visible Satellites:Plain
+37 19|Status:Plain|Status Reverse Gear:Plain|Speed Signal:Road speed|Speed Signal:Road speed
+37 25|Control Module Status:Plain
+37 30|Device Temperature:Temperature|Temperature Status:Temperature|Device Temperature:Temperature
+37 33|Location Longitude:Plain
+37 34|Location Latitude:Plain
+42 1|WR-Button Driver Door:Plain|WR-Button Driver Door:Plain|Window Regulator:Plain|Thermal Protection:Plain
+42 2|Window Regulator Comfort Control:Plain|Window Regulator Enabling:Plain|Dimming:Percentage|Vehicle Speed:Road speed
+42 3|Voltage:Voltage|Databus Condition:Plain|Ignition:Plain|S-Contact:Plain
+42 4|Dimming:Percentage|Interior Door Handle Illumination:Percentage|Ambient Illumination:Percentage|Internal Illumination:Plain
+42 5|Locking Unit Driver Door:Plain|Contact Switch Driver Door:Plain|Interior Locking:Plain|Key Switch Driver Door:Plain
+42 6|Mirror Selector:Plain|Mirror Turn Signal:Plain|Mirror folded in:Plain|Mirror Request:Plain
+42 7|Mirror Adjustment:Plain|Mirror Status Position X:Percentage|Mirror Status Position Y:Percentage|Mirror Supply Potentiometer:Plain
+42 8|Inside Door Handle Button:Plain|Outside Door Handle Button:Plain|Mirror Heater:Plain|Mirror Heater Switch:Plain
+42 9|Window Regulator:Percentage|Rear Lid Remote:Plain|Fuel Tank Lid:Plain|Child Safety Lock:Plain
+42 10|WR-Button Driver Door:Plain|WR-Button Passenger Door:Plain|WR-Button Rear Left Door:Plain|WR-Button Rear Right Door:Plain
+42 80|Identification:Plain|Revision:Plain|Production Date:Plain|Manufacturer & Test Stand Number:Plain
+46 1|Child Safety:Plain|Interior Locking:Plain|Electric Window Hall Signal:Air flow
+46 2|WR-Button Drivers Side:Plain|WR-Button Passenger Side:Plain|WR-Button Rear Left:Plain|WR-Button Rear Right:Plain
+46 3|Driver Door Key Switch:Plain|Driver Door Rotary Switch:Plain|CL-Feedback Drivers Side:Plain|Safe-Feedback Drivers Side:Plain
+46 4|Mirror adjustment:Plain|Mirror selection:Plain|Mirror folding:Plain
+46 5|WR-Button Passenger Side:Plain|Interior locking passenger switch:Plain|Mirror folding:Plain
+46 6|Central Locking Key Switch Pass.:Plain|Thermal-Protection Rotary Latch:Plain|CL-Feedback Passenger Side:Plain|Safe-Feedback Passenger Side:Plain
+46 7|WR-Button Rear Right:Plain|Thermal-Protection Rotary Latch:Plain|CL-Feedback Rear Right:Plain|Safe-Feedback Rear Right:Plain
+46 8|WR-Button Rear Left:Plain|Thermal-Protection Rotary Latch:Plain|CL-Feedback Rear Left:Plain|Safe-Feedback Rear Left:Plain
+46 9|Instrument illumination:Percentage|Speed Signal:Road speed|Remote control button:Plain|Interior monitor:Plain
+46 10|S-Terminal:Plain|Mirror heating:Plain|Rear lid/tailgate:Plain|Ignition:Plain
+46 11|Hood contact:Plain|Rear lid/tailgate:Plain|Sliding/tilting sunroof released:Plain|Central Locking Thermal Prot.:Plain
+46 12|Status CAN-Databus:Plain|Door Control:Plain|Door Control:Plain|Additional Equipment:Plain
+46 13|Permanent code known:Plain|Code within:Plain|Algorithm:Plain
+46 14|Key number:Plain
+46 15|Last source:Plain|2nd last source:Plain|3rd last source:Plain|4th last source:Plain
+52 1|WR-Button Passenger Door:Plain|WR-Button Driver Door:Plain|Window Regulator:Plain|Thermal Protection:Plain
+52 2|Window Regulator Comfort Control:Plain|Window Regulator Enabling:Plain|Dimming:Percentage|Vehicle Speed:Road speed
+52 3|Voltage:Voltage|Databus Condition:Plain|Ignition:Plain|S-Contact:Plain
+52 4|Dimming:Percentage|Interior Door Handle Illumination:Percentage|Ambient Illumination:Percentage|Internal Illumination:Plain
+52 5|Locking Unit Passenger Door:Plain|Contact Switch Passenger Door:Plain|Interior Locking:Plain|Key Switch Passenger Door:Plain
+52 6|Mirror Selector:Plain|Mirror Turn Signal:Plain|Mirror folded in:Plain|Mirror Request:Plain
+52 7|Mirror Adjustment:Plain|Mirror Status Position X:Percentage|Mirror Status Position Y:Percentage|Mirror Supply Potentiometer:Plain
+52 8|Inside Door Handle Button:Plain|Outside Door Handle Button:Plain|Mirror Heater Switch:Plain
+52 9|Window Regulator:Percentage
+55 1|Voltage:Voltage|Light:Plain|Vehicle Speed:Road speed|Acceleration:Plain
+55 2|Front Sensor:Percentage|Rear Sensor:Percentage|Actuator Motor Activation:Plain|Time Constant:Plain
+55 3|Brake:Plain|Brake Status:Plain|Engine:Plain|Engine Status:Plain
+55 4|Voltage at Light Input:Voltage|Sensor Voltage Supply:Voltage|Basic Frequency:Plain|Basic Frequency:Plain
+55 5|Front Sensor:Plain|Rear Sensor:Plain|Movement Front Suspension:Plain|Movement Rear Suspension:Plain
+55 125|Brake Electronics:Plain|CAN-Gateway:Plain|Power Steering:Plain|Engine Electronics:Plain
+55 126|Instrument Cluster:Plain|Level Control:Plain
+55 225|Brake Electronics:Plain|CAN-Gateway:Plain|Power Steering:Plain|Engine Electronics:Plain
+55 226|Instrument Cluster:Plain|Level Control:Plain
+56 1|Supply Voltage:Voltage||Dimming:Percentage|Status:Plain
+56 2|Component:Plain|Mute Status:Plain||Mute Status:Plain
+56 3|Location/Type:Plain|Status:Plain
+56 4|Location/Type:Plain|Status:Plain
+56 5|Location/Type:Plain|Status:Plain
+56 6|Location/Type:Plain|Status:Plain
+56 7|Type Antenna I:Plain|Component:Plain|Status Antenna I:Plain
+56 8|Signal Strength:Plain|Signal Strength Tuner:Plain
+56 9|Wake Up Reason:Plain
+56 11|Component:Plain|Status CD-Changer:Plain
+56 16|Component:Plain|Status GPS-Antenna:Plain
+56 17|Component:Plain|Used Satellites:Plain|Visible Satellites:Plain
+56 19|Status:Plain|Status Reverse Gear:Plain|Speed Signal:Road speed|Speed Signal:Road speed
+56 25|Control Module Status:Plain
+56 30|Device Temperature:Temperature|Temperature Status:Temperature|Device Temperature:Temperature
+56 33|Location Longitude:Plain
+56 34|Location Latitude:Plain
+62 1|WR-Button Rear Left Door:Plain|WR-Button Driver Door:Plain|Window Regulator:Plain|Thermal Protection Rear Left:Plain
+62 2|Window Regulator Comfort Control:Plain|Window Regulator Enabling:Plain|Dimming:Percentage|Vehicle Speed:Road speed
+62 3|Voltage:Voltage|Databus Condition:Plain|Ignition:Plain|S-Contact:Plain
+62 4|Dimming:Percentage|Internal Illumination:Plain|Window Regulator:Percentage|Interior Door Handle Illumination:Percentage
+62 5|Interior Locking:Plain|Central Locking Button:Plain
+65 1|Wheel Sensor Position:Plain|Wheel Temperature:Temperature|Wheel Pressure:Pressure|Wheel Pressure:Pressure
+65 2|Wheel Sensor Position:Plain|Remaining:Plain
+65 3|Transmitter Status:Plain
+65 4|Wheel Sensor Position:Plain|Wheel Temperature:Temperature|Wheel Pressure:Pressure|Wheel Pressure:Pressure
+65 5|Wheel Sensor Position:Plain|Remaining:Plain
+65 6|Transmitter Status:Plain
+65 7|Wheel Sensor Position:Plain|Wheel Temperature:Temperature|Wheel Pressure:Pressure|Wheel Pressure:Pressure
+65 8|Wheel Sensor Position:Plain|Remaining:Plain
+65 9|Transmitter Status:Plain
+65 10|Wheel Sensor Position:Plain|Wheel Temperature:Temperature|Wheel Pressure:Pressure|Wheel Pressure:Pressure
+65 11|Wheel Sensor Position:Plain|Remaining:Plain
+65 12|Transmitter Status:Plain
+65 16|Wheel Sensor Identification:Plain|Wheel Sensor Status:Plain|Wheel Sensor Battery Status:Plain|Wheel Pressure:Pressure
+65 17|Wheel Temperature:Temperature|Wheel Pressure:Pressure|Wheel Acceleration:Plain
+65 20|Voltage Supply:Voltage|Vehicle Speed:Road speed|Outside Temperature:Temperature
+65 21|Wheel 1:Plain|Wheel 2:Plain|Wheel 3:Plain|Wheel 4:Plain
+65 22|Current Load:Current
+65 23|Wheel 1:Plain|Wheel 2:Plain|Wheel 3:Plain|Wheel 4:Plain
+65 24|Wheel 1:Plain|Wheel 2:Plain|Wheel 3:Plain|Wheel 4:Plain
+65 25|Current Tire Set:Current
+69 1|Voltage:Voltage|Status Term. 30:Plain
+69 2||Brake Light Switch:Plain
+69 3|Turn Signal Rear Left:Plain|Turn Signal Rear Right:Plain|Tail Light Rear Left:Plain|Tail Light Rear Right:Plain
+69 4|Brake Lights Rear:Plain|Back-Up Lights Rear:Plain|Rear Fog Lights:Plain
+69 5|Swivel Motor deploy:Plain|Swivel Motor retract:Plain
+69 6|Status Term. 30:Plain|Max. Current Swivel Motor:Current|Current Swivel Motor:Current|Sensor Swivel Motor:Plain
+69 8|Status:Plain|Status Terminal X:Plain||Trailer recognized:Plain
+69 9|Turn Signal Left:Plain|Turn Signal Right:Plain|Emergency Flasher Warning Lights:Plain
+69 10|Brake Light Switch:Plain
+69 11|Side Marking Lights:Plain|Parking Light Left:Plain|Parking Light Right:Plain
+69 12|Rear Fog Light:Plain|Back-Up Light:Plain
+69 13|Swivel Motor initialised:Plain|Operating Button Search Light:Plain|Operating Button:Plain|Operating Button:Plain
+69 14|Voltage Swivel Motor:Voltage|Current Swivel Motor:Current|Current Swivel Motor:Current
+72 1|WR-Button Rear Right Door:Plain|WR-Button Driver Door:Plain|Window Regulator:Plain|Thermal Protection Rear Right:Plain
+72 2|Window Regulator Comfort Control:Plain|Window Regulator Enabling:Plain|Dimming:Percentage|Vehicle Speed:Road speed
+72 3|Voltage:Voltage|Databus Condition:Plain|Ignition:Plain|S-Contact:Plain
+72 4|Dimming:Percentage|Internal Illumination:Plain|Window Regulator:Percentage|Interior Door Handle Illumination:Percentage
+72 5|Interior Locking:Plain|Central Locking Button:Plain
+76 1|Left:Plain|Left Center:Plain|Right Center:Plain|Right:Plain
+76 2|Left:Plain|Left Center:Plain|Right Cent.:Plain
+76 3|Distance Rear Right:Plain|Distance Rear Left:Plain|Distance:Plain
+76 4|Voltage:Voltage|Voltage Status:Voltage|Voltage Supply Sensors:Voltage|Voltage Supply Buzzer:Voltage
+76 5|Transmission:Plain|Selected Gear:Plain|Brake Electronics:Plain
+76 6|Trailer Recognition:Plain|Trailer Control Module:Plain|Vehicle Speed:Road speed|Speed Shut-Off:Road speed
+76 7|Ignition:Plain|System Status Parking Aid:Plain|Acoustical Warning:Plain
+77 1|Microphone Voltage:Voltage|Microphone:Plain|Status Microphone:Plain|Status Microphone:Plain
+77 2|Mute Voltage:Voltage|Mute Button Voltage:Voltage|Mute Status:Plain|Mute Status:Plain
+77 3|Voltage Audio:Voltage|Audio Output:Plain|Status Audio:Plain|Status Audio:Plain
+77 4|Voltage Audio:Voltage|Audio Output:Plain|Status Audio:Plain|Status Audio:Plain
+77 5|Voltage:Voltage|Supply Voltage:Voltage|Status Voltage Supply:Voltage|Status Voltage Supply:Voltage
+77 6|Roadside Assistance Button:Plain|Roadside Assistance Button:Plain
+77 7|Emergency Call Button:Plain|Emergency Call Button Status:Plain
+77 8|Telephone:Plain|Telephone Status:Plain
+77 80|Identification:Plain|Revision:Plain|Production Date:Plain|Manufacturer & Test Stand Number:Plain
+`;
+
 export interface Named {
   /** Name and kind, one of each layout it may have. */
   values: ([string, string][] | null)[];
@@ -174,6 +449,7 @@ export interface Named {
 function parse(table: string): Record<number, Named> {
   const blocks: Record<number, Named> = {};
   for (const line of table.trim().split("\n")) {
+    if (!line.trim() || line.trim().startsWith("#")) continue;
     const [head, ...values] = line.split("|");
     const [block, source, mark] = head.trim().split(" ");
     blocks[Number(block)] = {
@@ -192,10 +468,35 @@ function parse(table: string): Record<number, Named> {
   return blocks;
 }
 
+/** Many computers at once: each line is "address block|values". */
+function parseModules(table: string): Record<string, Record<number, Named>> {
+  const out: Record<string, Record<number, Named>> = {};
+  for (const line of table.trim().split("\n")) {
+    if (!line.trim() || line.trim().startsWith("#")) continue;
+    const [head, ...values] = line.split("|");
+    const [addr, block] = head.trim().split(" ");
+    (out[addr] ??= {})[Number(block)] = {
+      source: null,
+      seen: false,
+      values: values.map((value) =>
+        value.trim()
+          ? value.split(";").map((one) => {
+              const [name, kind] = one.split(":");
+              return [name.trim(), (kind ?? USUAL[name.trim()] ?? "").trim()] as [string, string];
+            })
+          : null,
+      ),
+    };
+  }
+  return out;
+}
+
 /** By computer number, then block. */
 export const NAMED: Record<string, Record<number, Named>> = {
   "01": parse(ENGINE),
   "02": parse(GEARBOX),
   "03": parse(BRAKES),
+  "17": parse(INSTRUMENTS),
   "44": parse(STEERING),
+  ...parseModules(MORE),
 };

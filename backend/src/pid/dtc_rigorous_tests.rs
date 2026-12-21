@@ -735,7 +735,7 @@ fn demo_mode_never_simulates_adapter_voltage() {
 }
 
 /// How many readings a second one adapter can give, for the performance
-/// baseline (docs/performance-baseline.md). Timing, so it isn't part of the
+/// baseline. Timing, so it isn't part of the
 /// normal run: cargo test --release adapter_rate -- --ignored --nocapture
 #[test]
 #[ignore]

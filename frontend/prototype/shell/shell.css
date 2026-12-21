@@ -2377,3 +2377,150 @@ body {
   display: block;
   color: var(--quiet);
 }
+
+/* ---------------------------------------------------------- learning names */
+.btn.learn-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.learn-bar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--raised);
+  font: 13px var(--ui);
+  color: var(--quiet);
+  animation: learn-in 0.25s ease;
+}
+.learn-bar.over {
+  padding: 9px 14px;
+}
+.learn-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.learn-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-weight: 500;
+}
+.learn-clock,
+.learn-round {
+  color: var(--faint);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.learn-pulse {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--good);
+  box-shadow: 0 0 0 0 rgb(111 207 151 / 50%);
+  animation: learn-pulse 1.6s ease-out infinite;
+}
+.learn-meter {
+  display: flex;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--line);
+}
+.learn-fill {
+  height: 100%;
+  transition: width 0.5s ease;
+}
+.learn-fill.named,
+.learn-key.named { background: var(--good); }
+.learn-fill.maybe,
+.learn-key.maybe { background: var(--warn); }
+.learn-fill.none,
+.learn-key.none { background: var(--line-2); }
+.learn-key.waiting { background: var(--line); }
+.learn-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-variant-numeric: tabular-nums;
+}
+.learn-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: opacity 0.3s ease;
+}
+.learn-legend > span.zero {
+  opacity: 0.45;
+}
+.learn-legend b {
+  color: var(--text);
+  font-weight: 500;
+}
+.learn-key {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+.learn-tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  color: var(--text);
+}
+.learn-tip svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--warn);
+}
+.learn-kept {
+  color: var(--faint);
+}
+.learn-forget {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--quiet);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.learn-forget:hover {
+  color: var(--text);
+}
+.maker-name span.learned {
+  animation: learn-flash 1.4s ease;
+}
+.maker-name small.learned {
+  color: var(--good);
+}
+.maker-name small.maker-maybe {
+  color: var(--warn);
+}
+@keyframes learn-in {
+  from { opacity: 0; transform: translateY(-4px); }
+}
+@keyframes learn-pulse {
+  to { box-shadow: 0 0 0 7px rgb(111 207 151 / 0%); }
+}
+@keyframes learn-flash {
+  from { color: var(--good); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .learn-bar,
+  .learn-pulse,
+  .maker-name span.learned { animation: none; }
+  .learn-fill { transition: none; }
+}

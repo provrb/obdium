@@ -327,6 +327,7 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
             listen_send_readiness_test(&window_arc, &obd);
             listen_send_monitor_tests(&window_arc, &obd);
             super::maker::listen_check(&window_arc, &obd);
+            super::learn::listen(&window_arc, &obd);
             listen_send_dtcs(&window_arc, &obd);
             listen_clear_dtcs(&window_arc, &obd);
             listen_run_user_command(&window_arc);

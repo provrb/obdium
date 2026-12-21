@@ -407,7 +407,7 @@ mod tests {
         assert!(missing.is_empty());
     }
 
-    /// Figures for docs/performance-baseline.md:
+    /// Figures for the performance baseline:
     /// `cargo test --lib polling_baseline -- --ignored --nocapture`
     #[test]
     #[ignore]

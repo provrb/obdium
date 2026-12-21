@@ -3,13 +3,16 @@
 // Maker readings uses. One click or an arrow key changes computer; there is
 // nothing to open and close.
 
-import { Plug } from "lucide-react";
+import { Plug, Sparkles } from "lucide-react";
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { CheckProgress } from "../components/CheckProgress";
+import { LearnBar } from "../components/LearnBar";
 import { scrollFade } from "../lib/scrollFade";
 import { useStore } from "../lib/store";
 import { computersOf, type Computer } from "../state/computers";
 import { connection } from "../state/connection";
+import { isMeasured } from "../state/blocks";
+import { learning, startLearning, stopLearning, type Verdict } from "../state/learn";
 import { checkCar, maker, stopCheck, type MakerReading } from "../state/maker";
 import { reportMatches, useSearchQuery } from "../state/ui";
 import { carName, Row, valueText } from "./MakerReadings";
@@ -41,8 +44,17 @@ function statusText(computer: Computer, checked: boolean, checking: boolean) {
   return `Not checked yet · ${total} reading${total === 1 ? "" : "s"} to try`;
 }
 
+/** While learning, what an unnamed value seems to be so far. */
+function hintFor(verdict: Verdict | undefined, reading: MakerReading) {
+  if (!verdict || reading.confidence === "learned") return undefined;
+  if (verdict.state === "maybe") return `Could be ${verdict.names.slice(0, 2).join(" or ")}`;
+  return undefined;
+}
+
 export function Computers() {
   const { car, answered, values, live, check, tried } = useStore(maker, (s) => s);
+  const session = useStore(learning, (s) => s.session);
+  const verdicts = useStore(learning, (s) => s.verdicts);
   const connected = useStore(connection, (s) => s.connected);
   const demo = useStore(connection, (s) => s.demo);
   const quiet = useStore(connection, (s) => s.vehicleQuiet);
@@ -112,6 +124,8 @@ export function Computers() {
   }
 
   const cannot = !car || !connected || quiet || demo;
+  // Blocks the car answered: the values there are to learn.
+  const learnable = [...(answered ?? [])].filter(isMeasured);
   let empty = "";
   if (!car) empty = "No car yet. Connect to read its VIN, or choose it on Maker readings.";
   else if (computers.length === 0) empty = "There are no readings for this make yet.";
@@ -125,7 +139,7 @@ export function Computers() {
 
       {car && (
         <div className="pid-toolbar">
-          {check ? (
+          {session ? null : check ? (
             <button className="btn" onClick={stopCheck}>
               Stop
             </button>
@@ -135,14 +149,33 @@ export function Computers() {
             </button>
           )}
           {/* Check again only asks what answered before. */}
-          {!check && tried.length > 0 && (
+          {!check && !session && tried.length > 0 && (
             <button className="btn" disabled={cannot} title="Also asks for what your car didn't answer before" onClick={() => checkCar(true)}>
               Check everything
             </button>
           )}
+          {session ? (
+            <button className="btn" onClick={stopLearning}>
+              Stop learning
+            </button>
+          ) : (
+            !check &&
+            learnable.length > 0 && (
+              <button
+                className="btn learn-start"
+                disabled={cannot}
+                title="Reads your car's blocks next to the standard readings, and names the values that match one. Best with the engine running."
+                onClick={() => startLearning(learnable)}
+              >
+                <Sparkles size={14} strokeWidth={2} />
+                Learn names
+              </button>
+            )
+          )}
         </div>
       )}
-      <CheckProgress />
+      {session ? <LearnBar /> : <CheckProgress />}
+      {!session && !check && <LearnBar />}
 
       {empty ? (
         <div className="monitor-empty">{empty}</div>
@@ -247,7 +280,13 @@ export function Computers() {
                     {systems.size > 1 && <div className="agent-heading">{system}</div>}
                     <div className="maker-rows">
                       {readings.map((reading) => (
-                        <Row key={reading.id} reading={reading} value={valueText(values.get(reading.id))} live={live.includes(reading.id)} />
+                        <Row
+                          key={reading.id}
+                          reading={reading}
+                          value={valueText(values.get(reading.id))}
+                          live={live.includes(reading.id)}
+                          hint={hintFor(verdicts.get(reading.id), reading)}
+                        />
                       ))}
                     </div>
                   </section>

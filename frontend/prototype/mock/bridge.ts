@@ -22,6 +22,7 @@ import {
 import { sourceForLegacy } from "../space/sources";
 import { createMockRecordings } from "./recordings";
 import { createMockSpaces } from "./spaces";
+import { blockAnswers, learnHandlers } from "./learn";
 
 /** How the prototype starts: picked in the viewer (prototype/index.html). */
 export type LinkState = "not-connected" | "adapter-only" | "connected" | "demo";
@@ -114,6 +115,7 @@ function enter(state: LinkState, message: string) {
 }
 
 const handlers: Record<string, (payload: unknown) => void> = {
+  ...learnHandlers(send),
   "get-serial-ports": () => send("update-serial-ports", SERIAL_PORTS, 200),
   "get-connection-status": () => {
     if (link !== "not-connected") enter(link, "Prototype: example connection");
@@ -164,7 +166,7 @@ const handlers: Record<string, (payload: unknown) => void> = {
       // The older computers answer at the end.
       if (done + 1 === total) answers.push(...MAKER_HIDDEN);
       if (done + 1 < total) setTimeout(() => step(done + 1), 150 + Math.random() * 350);
-      else send("maker-check", { done: total, total, first, answers: [], finished: true, stopped: false, problem: null, computers: { answered: 2, refused: 1, silent: 3 }, reached: "alone", tried: makerTried }, 50);
+      else send("maker-check", { done: total, total, first, answers: blockAnswers(), finished: true, stopped: false, problem: null, computers: { answered: 2, refused: 1, silent: 3 }, reached: "alone", tried: makerTried }, 50);
     };
     setTimeout(() => step(0), 300);
   },

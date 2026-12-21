@@ -1,5 +1,6 @@
 pub mod ai;
 pub mod events;
+pub mod learn;
 pub mod maker;
 pub mod mcp;
 pub mod mcp_clients;

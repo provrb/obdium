@@ -6,8 +6,9 @@
 
 import { createStore } from "../lib/store";
 import { emit, listen } from "../tauri";
-import { blockReadings, isBlock } from "./blocks";
+import { blockReading, blockReadings, isBlock } from "./blocks";
 import { vehicle } from "./connection";
+import { forCar, onNamesChanged, onValues } from "./learn";
 import { onScreen } from "./demand";
 import { notify } from "./notifications";
 import { removeCard } from "./readings";
@@ -19,7 +20,7 @@ export interface WhichCar {
   year: number | null;
 }
 
-export type Confidence = "confirmed" | "other-years" | "other-model" | "related-make" | "unconfirmed";
+export type Confidence = "learned" | "confirmed" | "other-years" | "other-model" | "related-make" | "unconfirmed";
 
 export interface MakerReading {
   id: string;
@@ -200,6 +201,7 @@ vehicle.subscribe(() => {
   if (now === seen) return;
   seen = now;
   key = details.vin || NO_VIN;
+  forCar(key);
   const saved = load().cars[key] ?? null;
   if (saved && (saved.picked || !car)) ask(saved.car, saved.picked, saved);
   else if (car) ask(car, false, saved);
@@ -212,6 +214,7 @@ setTimeout(() => {
   const { last, cars } = load();
   if (maker.get().car || !cars[last]) return;
   key = last;
+  forCar(key);
   ask(cars[last].car, cars[last].picked, cars[last]);
 }, 800);
 
@@ -357,6 +360,21 @@ listen<{ source?: string; value: number; unit: string; text?: string }>("update-
   if (!source || !(common || (source.startsWith("mfr.") && maker.get().values.has(source)))) return;
   const values = new Map(maker.get().values);
   values.set(source, unit.toUpperCase() === "NO DATA" ? null : { value, unit, text: text ?? null });
+  maker.set({ values });
+});
+
+/** Names block readings again, after names were learned or forgotten. */
+function renameBlocks() {
+  const { car } = maker.get();
+  if (!car) return;
+  const readings = car.readings.map((reading) => (isBlock(reading.id) ? (blockReading(reading.id, reading.unit) ?? reading) : reading));
+  maker.set({ car: { ...car, readings } });
+}
+onNamesChanged(renameBlocks);
+// While learning, the rows show what is being read.
+onValues((latest) => {
+  const values = new Map(maker.get().values);
+  for (const [id, { value, unit }] of latest) values.set(id, { value, unit, text: null });
   maker.set({ values });
 });
 

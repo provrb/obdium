@@ -41,6 +41,7 @@ const FILTERS: { filter: Filter; label: string }[] = [
 
 /** Said only where there is a reason to doubt the number. */
 const DOUBT: Record<Confidence, string> = {
+  learned: "Learned on this car",
   confirmed: "",
   "other-years": "Confirmed on other model years",
   "other-model": "Confirmed on another model",
@@ -227,12 +228,17 @@ export function MakerReadings() {
 }
 
 /** One reading, as Maker readings and Computers show it. */
-export function Row({ reading, value, live }: { reading: MakerReading; value: string; live: boolean }) {
+export function Row({ reading, value, live, hint }: { reading: MakerReading; value: string; live: boolean; hint?: string }) {
+  const learned = reading.confidence === "learned";
   return (
     <div className="maker-row">
       <div className="maker-name">
-        <span>{reading.name}</span>
-        {DOUBT[reading.confidence] && <small>{DOUBT[reading.confidence]}</small>}
+        {/* Keyed by name, so a name just learned comes in with a flash. */}
+        <span key={reading.name} className={learned ? "learned" : undefined}>
+          {reading.name}
+        </span>
+        {DOUBT[reading.confidence] && <small className={learned ? "learned" : undefined}>{DOUBT[reading.confidence]}</small>}
+        {hint && <small className="maker-maybe">{hint}</small>}
       </div>
       <span className="maker-value" title={value.length > 14 ? value : undefined}>
         {value}

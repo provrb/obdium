@@ -52,6 +52,8 @@ export const BLOCK_COMPUTERS: Record<string, string> = {
 };
 
 export const isBlock = (id: string) => ID.test(id) || TEXT.test(id);
+/** A value in a measuring block, not who a computer is or its faults. */
+export const isMeasured = (id: string) => ID.test(id);
 
 /** What kind of value a unit says it is. Units in either system, since the
  *  values come converted to the reader's. */
@@ -78,7 +80,7 @@ const KINDS: [string, string[]][] = [
   ["Acceleration", ["m/s²"]],
 ];
 /** "Plain" for a value with no unit: a count, a state or a text. */
-const kindOf = (unit: string) => (unit ? KINDS.find(([, units]) => units.includes(unit))?.[0] ?? null : "Plain");
+export const kindOf = (unit: string) => (unit ? KINDS.find(([, units]) => units.includes(unit))?.[0] ?? null : "Plain");
 
 /** What the groups of an engine's blocks are about, as Ross-Tech lists them
  *  for the group's petrol engines (ross-tech.com/vag-com/m_blocks). */
@@ -97,6 +99,13 @@ const TOPICS: [number, number, string][] = [
   [120, 129, "Talking to other computers"],
   [130, 137, "Engine cooling"],
 ];
+
+/** Names learned on this car (state/learn.ts), by reading id. They beat
+ *  published ones: they were seen to be right on this very car. */
+let learned: Record<string, string> = {};
+export function setLearned(names: Record<string, string>) {
+  learned = names;
+}
 
 /** A heading for a block: its number, and what its group is about if known. */
 function heading(computer: string, block: number) {
@@ -138,16 +147,17 @@ export function blockReading(id: string, unit: string): MakerReading | null {
   // A name from a published layout that nobody checked on a car like this
   // says so, as a reading from another model does.
   const doubted = knownName(computer, block, place, unit) !== null && !NAMED[computer][block].seen;
+  const mine = learned[id];
   return {
     id,
-    name: nameOf(computer, block, place, unit),
+    name: mine ?? nameOf(computer, block, place, unit),
     system: heading(computer, block),
     unit,
     decimals: 2,
     low: null,
     high: null,
     states: null,
-    confidence: doubted ? "other-model" : "confirmed",
+    confidence: mine ? "learned" : doubted ? "other-model" : "confirmed",
     technical: `${computer} 21 ${code}`,
     request: -1,
   };
