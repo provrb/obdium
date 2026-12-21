@@ -173,7 +173,8 @@ pub struct OBD {
     connection: Option<Box<dyn Link>>,
     elm_version: Option<String>,
     freeze_frame_query: bool,
-    protocol: u8,
+    /// The protocol the user chose; 0 is Automatic.
+    pub(crate) protocol: u8,
 
     pub(crate) requests_path: String,
     pub(crate) record_requests: bool,
@@ -194,6 +195,68 @@ pub struct OBD {
     pub(crate) aim: crate::computers::Aim,
     /// A conversation with a Volkswagen computer (see `tp20.rs`).
     pub(crate) channel: Option<crate::tp20::Channel>,
+
+    /// The protocol the adapter is set to now. On Automatic this moves to
+    /// the K-line protocols while the car is silent (see `try_next_protocol`).
+    adapter_protocol: u8,
+    /// Why the car last stayed silent, as far as the adapter said.
+    silence: Option<Silence>,
+    /// How long to wait for a reply, and how long once the adapter says it
+    /// is searching for the car or waking it up.
+    pub(crate) reply_deadline: Duration,
+    pub(crate) search_deadline: Duration,
+}
+
+/// The order Automatic tries while the car is silent: the adapter's own
+/// search, then each K-line wake-up, fast first. Some adapters' own search
+/// misses K-line cars that answer when asked on their protocol directly.
+const FALLBACK_PROTOCOLS: [u8; 4] = [0, 5, 4, 3];
+
+/// Why the car didn't answer, going by what the adapter replied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Silence {
+    /// The adapter tried to wake the car on the one-wire K-line.
+    KLine,
+    /// The adapter tried every protocol it has.
+    NoProtocol,
+    /// The adapter couldn't use the two CAN wires.
+    Can,
+    /// The adapter saw a fault on the wires.
+    Wiring,
+    /// The adapter reached the car, but nothing answered the request.
+    NoData,
+    /// The adapter gave no reason.
+    Unknown,
+}
+
+impl Silence {
+    pub(crate) fn of(reply: &str) -> Self {
+        let reply = reply.to_uppercase();
+        if reply.contains("BUS INIT") && reply.contains("ERROR") {
+            Self::KLine
+        } else if reply.contains("UNABLE TO CONNECT") {
+            Self::NoProtocol
+        } else if reply.contains("CAN ERROR") {
+            Self::Can
+        } else if reply.contains("BUS ERROR") || reply.contains("FB ERROR") {
+            Self::Wiring
+        } else if reply.contains("NO DATA") {
+            Self::NoData
+        } else {
+            Self::Unknown
+        }
+    }
+
+    pub fn explain(self) -> Option<&'static str> {
+        Some(match self {
+            Self::KLine => "Your adapter tried the older one-wire connection (K-line) and the car didn't answer.",
+            Self::NoProtocol => "Your adapter tried every connection type it has and the car didn't answer.",
+            Self::Can => "Your adapter couldn't talk on the newer two-wire connection (CAN).",
+            Self::Wiring => "Your adapter saw a fault on the car's diagnostic wires. Check that it's pushed fully into the port.",
+            Self::NoData => "Your adapter reached the car, but nothing answered.",
+            Self::Unknown => return None,
+        })
+    }
 }
 
 /// True if an ELM327 reply contains at least one line of vehicle data
@@ -279,6 +342,10 @@ impl OBD {
         Self {
             requests_path: crate::logs::DEMO_RECORDING.to_string(),
             vehicle_responding: true,
+            reply_deadline: Duration::from_secs(10),
+            // Enough for a full search, K-line wake-ups included. The lock
+            // on the connection is held meanwhile, so no longer.
+            search_deadline: Duration::from_secs(20),
             ..Default::default()
         }
     }
@@ -288,6 +355,7 @@ impl OBD {
             self.last_vehicle_reply = None;
             self.last_vehicle_probe = None;
             self.vehicle_responding = true;
+            self.silence = None;
         }
         if port == "DEMO MODE" {
             // No connection required
@@ -333,6 +401,7 @@ impl OBD {
             // Consume the "OK>" so it does not leak into the next response.
             let _ = self.get_at_response();
             self.protocol = protocol;
+            self.adapter_protocol = protocol;
 
             // Make sure the vehicle actually answers before reporting success.
             // This also lets the ELM finish its protocol search once, up front,
@@ -345,8 +414,7 @@ impl OBD {
 
     // A silent ECU does not invalidate a successfully initialized adapter.
     pub(crate) fn verify_vehicle_responds(&mut self) -> Result<(), Error> {
-        self.send_command(&mut Command::new_pid(b"0100"))?;
-        let reply = self.read_until(b'>');
+        let reply = self.probe();
         if !self.is_connected() {
             return Err(Error::NoConnection);
         }
@@ -378,12 +446,59 @@ impl OBD {
         self.vehicle_responding
     }
 
+    /// Why the car isn't answering, in plain words, if the adapter said.
+    pub fn silence_reason(&self) -> Option<String> {
+        if self.vehicle_responding {
+            return None;
+        }
+        let reason = self.silence.and_then(Silence::explain);
+        // Automatic tries the others itself (see `try_next_protocol`).
+        let advice = (self.protocol != 0)
+            .then_some("If the ignition is on, try setting the protocol to Automatic.");
+        let words: Vec<&str> = reason.into_iter().chain(advice).collect();
+        (!words.is_empty()).then(|| words.join(" "))
+    }
+
+    /// Sends `0100`, which every OBD-II car answers, and returns the reply.
+    /// Notes why if the car stayed silent.
+    fn probe(&mut self) -> Result<String, Error> {
+        self.send_command(&mut Command::new_pid(b"0100"))?;
+        let reply = self.read_reply(b'>')?;
+        self.silence = (!has_vehicle_data(&reply)).then(|| Silence::of(&reply));
+        Ok(reply)
+    }
+
+    /// On Automatic, moves the adapter to the next protocol to try (see
+    /// [`FALLBACK_PROTOCOLS`]). A protocol the user chose is left alone.
+    fn try_next_protocol(&mut self) {
+        if self.protocol != 0 || self.is_aimed() {
+            return;
+        }
+        let at = FALLBACK_PROTOCOLS.iter().position(|&p| p == self.adapter_protocol).unwrap_or(0);
+        let next = FALLBACK_PROTOCOLS[(at + 1) % FALLBACK_PROTOCOLS.len()];
+        if self.adapter_command(&format!("ATSP{next}")) {
+            self.adapter_protocol = next;
+            // What `computers.rs` learned on the old protocol. Nothing is
+            // set while aimed is false, so nothing needs undoing.
+            self.aim = Default::default();
+        }
+    }
+
+    /// The protocol the adapter is set to now.
+    pub fn adapter_protocol(&self) -> u8 {
+        self.adapter_protocol
+    }
+
     /// Re-checks whether the vehicle is answering and returns the result.
     ///
     /// Cheap when live data is flowing: any ECU reply in the last
     /// `quiet_after` counts. Otherwise sends `0100` (supported by every
     /// OBD-II vehicle), at most once per `quiet_after`, so a car that was
     /// turned off is noticed, and one turned back on is picked up again.
+    ///
+    /// On Automatic, each check while the car stays silent tries the next
+    /// protocol, K-line included, and stays on the one that answers. When
+    /// the car stops answering, its protocol is asked once more first.
     pub fn check_vehicle_responding(&mut self, quiet_after: Duration) -> bool {
         if self.replay_requests {
             return true;
@@ -393,9 +508,12 @@ impl OBD {
         if recent(self.last_vehicle_reply) {
             self.vehicle_responding = true;
         } else if !recent(self.last_vehicle_probe) {
+            if !self.vehicle_responding {
+                self.try_next_protocol();
+            }
+            let answered = self.probe().is_ok_and(|reply| has_vehicle_data(&reply));
+            // After the probe: a slow K-line wake-up shouldn't use up the wait.
             self.last_vehicle_probe = Some(std::time::Instant::now());
-            let answered = self.send_command(&mut Command::new_pid(b"0100")).is_ok()
-                && self.read_until(b'>').is_ok_and(|reply| has_vehicle_data(&reply));
             self.vehicle_responding = answered;
         }
 
@@ -758,6 +876,18 @@ impl OBD {
     }
 
     pub(crate) fn read_until(&mut self, until: u8) -> Result<String, Error> {
+        let response = self.read_reply(until)?;
+        if response.contains("UNABLE TO CONNECT") {
+            println!("unable to connect");
+            Err(Error::NoConnection)
+        } else {
+            Ok(response)
+        }
+    }
+
+    /// Like `read_until`, but gives back the adapter's words when the car
+    /// can't be reached, rather than an error.
+    fn read_reply(&mut self, until: u8) -> Result<String, Error> {
         if self.replay_requests {
             return Ok(String::new());
         }
@@ -774,8 +904,12 @@ impl OBD {
         // The ELM327 can go quiet for several seconds while it is
         // "SEARCHING..." for the vehicle's protocol, so a single read timeout
         // must not end the response. Keep reading until the prompt arrives or
-        // an overall deadline passes.
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        // an overall deadline passes. Once it says it is searching, or waking
+        // a K-line car ("BUS INIT"), wait longer: anything sent before it
+        // finishes would cancel the search, and it would never find the car.
+        let started = std::time::Instant::now();
+        let mut deadline = started + self.reply_deadline;
+        let mut searching = false;
         let mut buffer = [0u8; 64];
         let mut response = String::new();
 
@@ -788,6 +922,10 @@ impl OBD {
                             break 'outer;
                         }
                         response.push(byte as char);
+                    }
+                    if !searching && (response.contains("SEARCHING") || response.contains("BUS INIT")) {
+                        searching = true;
+                        deadline = deadline.max(started + self.search_deadline);
                     }
                 }
                 Err(e)
@@ -814,12 +952,7 @@ impl OBD {
             self.last_vehicle_reply = Some(std::time::Instant::now());
         }
 
-        if response.contains("UNABLE TO CONNECT") {
-            println!("unable to connect");
-            Err(Error::NoConnection)
-        } else {
-            Ok(response)
-        }
+        Ok(response)
     }
 
     pub fn get_vin(&mut self) -> Option<VIN> {

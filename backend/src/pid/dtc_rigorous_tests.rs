@@ -497,8 +497,13 @@ fn new_decoder_vs_old_on_app_format() {
 
 /// Fake ELM327: answers scripted requests, delivering replies a few bytes
 /// at a time with read timeouts in between, like a slow real adapter.
+///
+/// It keeps the protocol `ATSPn` set (`0` at first), and a reply scripted
+/// as `"n:REQUEST"` is given only on protocol n, before one scripted for
+/// any protocol. A [`PAUSE`] byte in a reply holds it up for a moment.
 struct FakeElm {
     replies: HashMap<String, String>,
+    protocol: String,
     written: Vec<u8>,
     pending: VecDeque<u8>,
     tick: u32,
@@ -510,10 +515,15 @@ struct FakeElm {
 impl Read for FakeElm {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         self.tick += 1;
+        if self.pending.front() == Some(&PAUSE) {
+            self.pending.pop_front();
+            std::thread::sleep(PAUSE_FOR);
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "timeout"));
+        }
         if self.pending.is_empty() || self.tick % 3 == 0 {
             return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "timeout"));
         }
-        let n = buf.len().min(5).min(self.pending.len());
+        let n = buf.len().min(5).min(self.pending.iter().take_while(|&&b| b != PAUSE).count());
         for b in buf.iter_mut().take(n) {
             *b = self.pending.pop_front().unwrap();
         }
@@ -528,11 +538,16 @@ impl Write for FakeElm {
                 let cmd = String::from_utf8_lossy(&self.written).to_string();
                 self.log.lock().unwrap().push(cmd.clone());
                 std::thread::sleep(self.latency);
+                let set_protocol = cmd.strip_prefix("ATSP").filter(|p| p.len() == 1);
+                if let Some(protocol) = set_protocol {
+                    self.protocol = protocol.to_string();
+                }
                 let reply = self
                     .replies
-                    .get(&cmd)
+                    .get(&format!("{}:{cmd}", self.protocol))
+                    .or_else(|| self.replies.get(&cmd))
                     .cloned()
-                    .unwrap_or_else(|| "?\r\r".into());
+                    .unwrap_or_else(|| if set_protocol.is_some() { "OK\r" } else { "?\r\r" }.into());
                 self.pending.extend(reply.bytes());
                 self.pending.push_back(b'>');
                 self.written.clear();
@@ -642,6 +657,7 @@ fn slow_fake_obd(
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect(),
+        protocol: "0".into(),
         written: Vec::new(),
         pending: VecDeque::new(),
         tick: 0,
@@ -730,6 +746,129 @@ fn adapter_survives_a_silent_ecu_and_recovers() {
     obd.disconnect();
     assert_eq!(obd.adapter_voltage(), None);
     assert_eq!(*log.lock().unwrap(), ["0100", "ATI", "ATRV", "010C"]);
+}
+
+/// Holds up a [`FakeElm`] reply for [`PAUSE_FOR`].
+const PAUSE: u8 = 0x01;
+const PAUSE_FOR: Duration = Duration::from_millis(100);
+
+/// What a car that is off, or on another protocol, makes the adapter say.
+const SILENT: [(&str, &str); 5] = [
+    ("0:0100", "SEARCHING...\rUNABLE TO CONNECT\r"),
+    ("5:0100", "BUS INIT: ...ERROR\r"),
+    ("4:0100", "BUS INIT: ...ERROR\r"),
+    ("3:0100", "BUS INIT: ...ERROR\r"),
+    ("ATI", "ELM327 v1.5\r"),
+];
+
+/// A fake adapter on Automatic, with a car that answers `answer` to 0100
+/// on `protocol` and nothing on the others.
+fn car_on(protocol: &str, answer: &str) -> (OBD, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    let key = format!("{protocol}:0100");
+    let mut script: Vec<(&str, &str)> = SILENT.into_iter().filter(|(k, _)| *k != key).collect();
+    script.push((&key, answer));
+    fake_obd(&script)
+}
+
+/// Checks until the car answers, at most `tries` times, and says how many it took.
+fn checks_until_found(obd: &mut OBD, tries: usize) -> Option<usize> {
+    (1..=tries).find(|_| obd.check_vehicle_responding(Duration::ZERO))
+}
+
+fn protocols_set(log: &[String]) -> Vec<&str> {
+    log.iter().filter_map(|c| c.strip_prefix("ATSP")).collect()
+}
+
+#[test]
+fn a_can_car_stays_on_automatic() {
+    let (mut obd, log) = car_on("0", "SEARCHING...\r7E8 06 41 00 BE 3F A8 13 \r");
+    obd.verify_vehicle_responds().unwrap();
+    assert!(obd.vehicle_responding());
+    for _ in 0..3 {
+        assert!(obd.check_vehicle_responding(Duration::ZERO));
+    }
+    assert_eq!(*log.lock().unwrap(), ["0100"; 4]);
+    assert_eq!(obd.adapter_protocol(), 0);
+    assert_eq!(obd.silence_reason(), None);
+}
+
+#[test]
+fn a_k_line_car_is_found_on_its_own_protocol() {
+    // KWP replies come from 10 to F1; ISO 9141 ones in 48 6B frames.
+    for (protocol, answer, wanted) in [
+        ("5", "BUS INIT: ...OK\r86 F1 10 41 00 BE 1F B8 10 AA \r", vec!["5"]),
+        ("4", "BUS INIT: ...OK\r86 F1 10 41 00 BE 1F B8 10 AA \r", vec!["5", "4"]),
+        ("3", "BUS INIT: ...OK\r48 6B 10 41 00 BE 1F B8 10 AA \r", vec!["5", "4", "3"]),
+    ] {
+        let (mut obd, log) = car_on(protocol, answer);
+        obd.verify_vehicle_responds().unwrap();
+        assert!(!obd.vehicle_responding(), "{protocol}");
+        assert_eq!(checks_until_found(&mut obd, 4), Some(wanted.len()), "{protocol}");
+        assert_eq!(obd.adapter_protocol().to_string(), protocol);
+
+        // It stays there: no more searching while the car answers.
+        assert!(obd.check_vehicle_responding(Duration::ZERO));
+        let log = log.lock().unwrap();
+        assert_eq!(protocols_set(&log), wanted, "{protocol}");
+        assert_eq!(obd.silence_reason(), None);
+        // And the next request goes out on it.
+        assert_eq!(log.last().map(String::as_str), Some("0100"));
+    }
+}
+
+#[test]
+fn a_silent_car_is_asked_on_every_protocol_in_turn() {
+    let (mut obd, log) = fake_obd(&SILENT);
+    obd.verify_vehicle_responds().unwrap();
+    assert_eq!(
+        obd.silence_reason().as_deref(),
+        Some("Your adapter tried every connection type it has and the car didn't answer.")
+    );
+    for _ in 0..5 {
+        assert!(!obd.check_vehicle_responding(Duration::ZERO));
+    }
+    assert_eq!(protocols_set(&log.lock().unwrap()), ["5", "4", "3", "0", "5"]);
+    assert_eq!(
+        obd.silence_reason().as_deref(),
+        Some("Your adapter tried the older one-wire connection (K-line) and the car didn't answer.")
+    );
+}
+
+#[test]
+fn a_chosen_protocol_is_kept_and_automatic_suggested() {
+    let (mut obd, log) = fake_obd(&[("0100", "CAN ERROR\r"), ("ATI", "ELM327 v1.5\r")]);
+    obd.protocol = 6;
+    obd.verify_vehicle_responds().unwrap();
+    for _ in 0..3 {
+        assert!(!obd.check_vehicle_responding(Duration::ZERO));
+    }
+    assert!(protocols_set(&log.lock().unwrap()).is_empty());
+    assert_eq!(
+        obd.silence_reason().as_deref(),
+        Some("Your adapter couldn't talk on the newer two-wire connection (CAN). If the ignition is on, try setting the protocol to Automatic.")
+    );
+}
+
+#[test]
+fn a_slow_search_is_not_cut_off() {
+    let slow = |before: &str, after: &str| {
+        let pauses = String::from_utf8(vec![PAUSE; 4]).unwrap();
+        format!("{before}{pauses}{after}7E8 06 41 00 BE 3F A8 13 \r")
+    };
+    // Four pauses outlast a reply's wait, but not a search's.
+    for (reply, found) in [
+        (slow("SEARCHING...\r", ""), true),
+        (slow("BUS INIT: ...", "OK\r"), true),
+        (slow("", ""), false),
+    ] {
+        let (mut obd, _) = fake_obd(&[("0100", &reply), ("ATI", "ELM327 v1.5\r")]);
+        obd.reply_deadline = PAUSE_FOR * 2;
+        obd.search_deadline = PAUSE_FOR * 20;
+        // Cut off, the rest of the reply is still coming when ATI goes out,
+        // and the adapter can seem gone. Only whether the car answered matters.
+        let _ = obd.verify_vehicle_responds();
+        assert_eq!(obd.vehicle_responding(), found, "{reply:?}");
+    }
 }
 
 #[test]

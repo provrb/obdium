@@ -130,6 +130,8 @@ struct ConnectionStatus {
     serial_port: String,
     baud_rate: u32,
     protocol: u8,
+    /// Why the vehicle isn't answering, from what the adapter said.
+    reason: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]

@@ -145,7 +145,7 @@ fn read_reply(raw: &str, request: &Request) -> Reply {
 
 impl OBD {
     /// Sends one adapter command as it is. Whether the adapter took it.
-    fn adapter_command(&mut self, command: &str) -> bool {
+    pub(crate) fn adapter_command(&mut self, command: &str) -> bool {
         self.write_line(command.as_bytes()).is_ok()
             && self.read_until(b'>').is_ok_and(|reply| reply.contains("OK"))
     }

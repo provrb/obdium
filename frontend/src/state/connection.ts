@@ -4,7 +4,7 @@
 
 import { createStore } from "../lib/store";
 import { emit, listen, sleep } from "../tauri";
-import { endNotice, notify } from "./notifications";
+import { endNotice, notifications, notify } from "./notifications";
 import { settings, updateSettings } from "./settings";
 import { showScreen, ui } from "./ui";
 
@@ -72,6 +72,8 @@ interface ConnectionStatus {
   protocol?: number | string;
   message?: string;
   vehicleResponding?: boolean;
+  /** Why the vehicle isn't answering, from what the adapter said. */
+  reason?: string | null;
 }
 
 export const connection = createStore({
@@ -160,9 +162,12 @@ function showVehicleState(payload: ConnectionStatus) {
   const label = portLabel(port);
 
   if (payload.vehicleResponding === false) {
-    // Once per silence: closing the notice doesn't bring it back.
-    if (!connection.get().vehicleQuiet) {
-      notify({ key: "car", kind: "ongoing", text: "Your car isn't responding.", why: "Check that the ignition is on. Still trying." });
+    // Once per silence: closing the notice doesn't bring it back. A new
+    // reason from the adapter updates it while it's showing.
+    const showing = notifications.get().items.some((n) => n.key === "car" && !n.removing);
+    if (!connection.get().vehicleQuiet || showing) {
+      const why = ["Check that the ignition is on.", payload.reason, "Still trying."].filter(Boolean).join(" ");
+      notify({ key: "car", kind: "ongoing", text: "Your car isn't responding.", why });
     }
     connection.set({
       headerLabel: "ELM327 CONNECTED · VEHICLE NOT RESPONDING",

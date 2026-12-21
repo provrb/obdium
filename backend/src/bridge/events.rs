@@ -359,6 +359,7 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
             let obd_clone = Arc::clone(&obd);
             std::thread::spawn(move || {
                 let mut was_responding = initially_ready;
+                let mut last_reason = obd_clone.lock().unwrap_or_else(|p| p.into_inner()).silence_reason();
                 loop {
                     std::thread::sleep(Duration::from_secs(1));
                     let mut obd = obd_clone.lock().unwrap_or_else(|p| p.into_inner());
@@ -396,7 +397,15 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
                         continue;
                     }
                     let responding = obd.check_vehicle_responding(Duration::from_secs(4));
-                    if responding != was_responding {
+                    let reason = obd.silence_reason();
+                    if responding == was_responding && reason != last_reason {
+                        // Still silent, but on Automatic each check tries
+                        // another protocol, and the adapter says why it failed.
+                        last_reason = reason;
+                        let message = "The vehicle is still not answering.".to_string();
+                        do_send_connection_status(&window_arc_clone, &obd, message, true);
+                    } else if responding != was_responding {
+                        last_reason = reason;
                         was_responding = responding;
                         let message = if responding {
                             "The vehicle is answering again.".to_string()
@@ -702,6 +711,7 @@ pub fn do_send_connection_status(
         serial_port: port,
         baud_rate: baud,
         protocol: obd.get_protocol_number(),
+        reason: obd.silence_reason(),
     };
 
     println!("connection status: {conn_status:?}");
