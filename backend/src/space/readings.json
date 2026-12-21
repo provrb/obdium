@@ -1447,6 +1447,778 @@
   "high": 80
  },
  {
+  "id": "car.lateral_g",
+  "name": "Lateral g-force",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "G",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": -5,
+  "high": 5
+ },
+ {
+  "id": "car.longitudinal_g",
+  "name": "Longitudinal g-force",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "G",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": -5,
+  "high": 5
+ },
+ {
+  "id": "car.yaw_rate",
+  "name": "Yaw rate",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "°",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": -300,
+  "high": 300
+ },
+ {
+  "id": "car.cell_voltage_min",
+  "name": "Lowest cell voltage",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "V",
+  "category": "Electrical",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 1,
+  "high": 6
+ },
+ {
+  "id": "car.cell_voltage_max",
+  "name": "Highest cell voltage",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "V",
+  "category": "Electrical",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 1,
+  "high": 6
+ },
+ {
+  "id": "car.cell_voltage_avg",
+  "name": "Average cell voltage",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "V",
+  "category": "Electrical",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 1,
+  "high": 6
+ },
+ {
+  "id": "car.crashes_front",
+  "name": "Front crashes",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 255
+ },
+ {
+  "id": "car.crashes_rear",
+  "name": "Rear crashes",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 255
+ },
+ {
+  "id": "car.crashes_driver",
+  "name": "Driver-side crashes",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 255
+ },
+ {
+  "id": "car.crashes_passenger",
+  "name": "Passenger-side crashes",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 255
+ },
+ {
+  "id": "car.rollovers",
+  "name": "Rollovers",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 255
+ },
+ {
+  "id": "car.launch_count",
+  "name": "Launch control count",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1000000
+ },
+ {
+  "id": "car.seatbelt_driver",
+  "name": "Driver seatbelt",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1,
+  "states": {
+   "0": "Unbuckled",
+   "1": "Buckled"
+  }
+ },
+ {
+  "id": "car.seatbelt_passenger",
+  "name": "Passenger seatbelt",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1,
+  "states": {
+   "0": "Unbuckled",
+   "1": "Buckled"
+  }
+ },
+ {
+  "id": "car.seatbelt_rear_left",
+  "name": "Rear left seatbelt",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1,
+  "states": {
+   "0": "Unbuckled",
+   "1": "Buckled"
+  }
+ },
+ {
+  "id": "car.seatbelt_rear_right",
+  "name": "Rear right seatbelt",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1,
+  "states": {
+   "0": "Unbuckled",
+   "1": "Buckled"
+  }
+ },
+ {
+  "id": "car.seatbelt_rear_centre",
+  "name": "Rear centre seatbelt",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1,
+  "states": {
+   "0": "Unbuckled",
+   "1": "Buckled"
+  }
+ },
+ {
+  "id": "car.door_driver",
+  "name": "Driver door",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1,
+  "states": {
+   "0": "Closed",
+   "1": "Open"
+  }
+ },
+ {
+  "id": "car.door_passenger",
+  "name": "Passenger door",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1,
+  "states": {
+   "0": "Closed",
+   "1": "Open"
+  }
+ },
+ {
+  "id": "car.door_rear_left",
+  "name": "Rear left door",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1,
+  "states": {
+   "0": "Closed",
+   "1": "Open"
+  }
+ },
+ {
+  "id": "car.door_rear_right",
+  "name": "Rear right door",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1,
+  "states": {
+   "0": "Closed",
+   "1": "Open"
+  }
+ },
+ {
+  "id": "car.high_beam",
+  "name": "High beam",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1,
+  "states": {
+   "0": "Off",
+   "1": "On"
+  }
+ },
+ {
+  "id": "car.defog",
+  "name": "Rear defogger",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1,
+  "states": {
+   "0": "Off",
+   "1": "On"
+  }
+ },
+ {
+  "id": "car.cruise_set_speed",
+  "name": "Cruise set speed",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "km/h",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 400
+ },
+ {
+  "id": "car.oil_distance",
+  "name": "Distance since oil change",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "km",
+  "category": "Engine",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 100000
+ },
+ {
+  "id": "car.distance_to_service",
+  "name": "Distance to next service",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "km",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 100000
+ },
+ {
+  "id": "car.oil_life",
+  "name": "Oil life remaining",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "%",
+  "category": "Engine",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 100
+ },
+ {
+  "id": "car.days_to_service",
+  "name": "Days to next service",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 3650
+ },
+ {
+  "id": "car.ac",
+  "name": "Air conditioning",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1,
+  "states": {
+   "0": "Off",
+   "1": "On"
+  }
+ },
+ {
+  "id": "car.cruise_on",
+  "name": "Cruise control",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1,
+  "states": {
+   "0": "Off",
+   "1": "On"
+  }
+ },
+ {
+  "id": "car.turn_left",
+  "name": "Left turn signal",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1,
+  "states": {
+   "0": "Off",
+   "1": "On"
+  }
+ },
+ {
+  "id": "car.turn_right",
+  "name": "Right turn signal",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1,
+  "states": {
+   "0": "Off",
+   "1": "On"
+  }
+ },
+ {
+  "id": "car.hazards",
+  "name": "Hazard lights",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1,
+  "states": {
+   "0": "Off",
+   "1": "On"
+  }
+ },
+ {
+  "id": "car.brake_lights",
+  "name": "Brake lights",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1,
+  "states": {
+   "0": "Off",
+   "1": "On"
+  }
+ },
+ {
+  "id": "car.fog_rear",
+  "name": "Rear fog light",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1,
+  "states": {
+   "0": "Off",
+   "1": "On"
+  }
+ },
+ {
+  "id": "car.low_beam",
+  "name": "Low beam",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1,
+  "states": {
+   "0": "Off",
+   "1": "On"
+  }
+ },
+ {
+  "id": "car.dpf_regen_distance",
+  "name": "Distance since DPF regen",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "km",
+  "category": "Engine",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 100000
+ },
+ {
+  "id": "car.dpf_soot_load",
+  "name": "DPF soot load",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "g/L",
+  "category": "Engine",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 100
+ },
+ {
+  "id": "car.dpf_soot_level",
+  "name": "DPF soot level",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "%",
+  "category": "Engine",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 100
+ },
+ {
+  "id": "car.def_level",
+  "name": "DEF (AdBlue) level",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "%",
+  "category": "Engine",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 100
+ },
+ {
+  "id": "car.drive_motor_temperature",
+  "name": "Drive motor temperature",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "°C",
+  "category": "Temperatures",
+  "needs": "vehicle",
+  "derived": false,
+  "low": -40,
+  "high": 200
+ },
+ {
+  "id": "car.inverter_temperature",
+  "name": "Inverter temperature",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "°C",
+  "category": "Temperatures",
+  "needs": "vehicle",
+  "derived": false,
+  "low": -40,
+  "high": 200
+ },
+ {
+  "id": "car.awd_duty",
+  "name": "AWD engagement",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "%",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 100
+ },
+ {
+  "id": "car.trunk",
+  "name": "Trunk",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1,
+  "states": {
+   "0": "Closed",
+   "1": "Open"
+  }
+ },
+ {
+  "id": "car.hood",
+  "name": "Hood",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1,
+  "states": {
+   "0": "Closed",
+   "1": "Open"
+  }
+ },
+ {
+  "id": "car.rear_window",
+  "name": "Rear window",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1,
+  "states": {
+   "0": "Closed",
+   "1": "Open"
+  }
+ },
+ {
+  "id": "car.hill_descent",
+  "name": "Hill descent control",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1,
+  "states": {
+   "0": "Off",
+   "1": "On"
+  }
+ },
+ {
+  "id": "car.charge_port",
+  "name": "Charge port",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1,
+  "states": {
+   "0": "Closed",
+   "1": "Open"
+  }
+ },
+ {
+  "id": "car.egt",
+  "name": "Exhaust gas temperature",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "°C",
+  "category": "Temperatures",
+  "needs": "vehicle",
+  "derived": false,
+  "low": -40,
+  "high": 1000
+ },
+ {
+  "id": "car.clutch1_temperature",
+  "name": "Clutch 1 temperature",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "°C",
+  "category": "Temperatures",
+  "needs": "vehicle",
+  "derived": false,
+  "low": -40,
+  "high": 400
+ },
+ {
+  "id": "car.clutch2_temperature",
+  "name": "Clutch 2 temperature",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "°C",
+  "category": "Temperatures",
+  "needs": "vehicle",
+  "derived": false,
+  "low": -40,
+  "high": 400
+ },
+ {
+  "id": "car.brake_pressure",
+  "name": "Brake pressure",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "kPa",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 25000
+ },
+ {
+  "id": "car.aux_battery_soh",
+  "name": "12V battery health",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "%",
+  "category": "Electrical",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 100
+ },
+ {
+  "id": "car.drive_time_total",
+  "name": "Total drive time",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "h",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1000000
+ },
+ {
+  "id": "car.ready_on_time",
+  "name": "Ready-on time",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "h",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1000000
+ },
+ {
+  "id": "car.reverse_lights",
+  "name": "Reverse lights",
+  "technical": "Maker",
+  "kind": "number",
+  "unit": "",
+  "category": "Vehicle",
+  "needs": "vehicle",
+  "derived": false,
+  "low": 0,
+  "high": 1,
+  "states": {
+   "0": "Off",
+   "1": "On"
+  }
+ },
+ {
   "id": "adapter.connection",
   "name": "Connection",
   "technical": "Adapter and vehicle",
