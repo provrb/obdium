@@ -1,6 +1,4 @@
-/* The search box in the app's header (scripts/search.js). It searches the
-   screen that is open, and steps out of the way on screens with nothing to
-   search. */
+/* The search box in the app's header. */
 
 .search-container {
   width: 50%;
@@ -54,7 +52,6 @@
   opacity: 1;
 }
 
-/* How many items match, shown while there is something typed */
 .search-count {
   flex: 0 0 auto;
   text-transform: uppercase;

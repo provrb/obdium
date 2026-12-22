@@ -1,10 +1,6 @@
-//! Recordings of readings over time, for playing back later.
-//!
-//! Each is two files in OBDium's app folder: `<id>.json` says what it is (car,
-//! date, length, markers) and `<id>.jsonl` holds the readings, one line each,
-//! added as they come in. A crash costs the last line at most.
-//!
-//! They never hold the VIN, and nothing here is ever part of a Space.
+//! Recordings of readings over time, for playing back later. Each is two files:
+//! `<id>.json` says what it is, and `<id>.jsonl` holds the readings, one line each, added
+//! as they come in. A crash costs the last line at most. They never hold the VIN.
 //! (`replay.rs` is something else: the adapter's raw replies, and Demo mode.)
 
 use std::{
@@ -32,7 +28,6 @@ pub struct Car {
     pub year: Option<i32>,
 }
 
-/// A moment the user marked, or an alert did.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Marker {
     pub id: String,
@@ -75,7 +70,6 @@ struct Line {
     t: u64,
     r: usize,
     v: Option<f32>,
-    /// The value in words
     #[serde(default, skip_serializing_if = "Option::is_none")]
     x: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -152,7 +146,6 @@ fn read_series(path: &Path) -> io::Result<Vec<Series>> {
         return Err(invalid("the recording is too big"));
     }
     let mut series: Vec<Series> = Vec::new();
-    // By the line's number: which series, and its unit.
     let mut numbers: HashMap<usize, (usize, String)> = HashMap::new();
     let mut at: HashMap<(String, String), usize> = HashMap::new();
     for bytes in BufReader::new(File::open(path)?).split(b'\n') {
@@ -256,21 +249,18 @@ pub fn delete(dir: &Path, id: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// Why a recording can't take another reading.
 #[derive(Debug)]
 pub enum Full {
     TooLong,
     Io(io::Error),
 }
 
-/// A recording being made.
 pub struct Recorder {
     dir: PathBuf,
     recording: Recording,
     file: File,
     started: Instant,
     bytes: u64,
-    /// Source, name and unit to the number it's written as
     numbers: HashMap<(String, String, String), usize>,
     /// Each reading's last number, and whether its last value was missing
     last: HashMap<(String, String), (usize, bool)>,
@@ -387,7 +377,6 @@ mod tests {
         let dir = Dir::new("round-trip");
         let mut recorder = Recorder::start(&dir.0, None, None, false).unwrap();
         let id = recorder.recording().id.clone();
-        // Never answered: not in the recording at all.
         recorder.add("obd.01.5C", "Oil", "NO DATA", None, None).unwrap();
         recorder.add(RPM.0, RPM.1, "RPM", Some(790.0), None).unwrap();
         recorder.add(RPM.0, RPM.1, "NO DATA", None, None).unwrap();

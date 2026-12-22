@@ -70,7 +70,6 @@ const KNOWN: [(Uuid, Uuid, Uuid); 5] = [
     ),
 ];
 
-/// Parts of the names OBD adapters give themselves.
 const NAMES: [&str; 14] = [
     "OBD", "ELM327", "VLINK", "V-LINK", "VEEPEAK", "VGATE", "ICAR", "VIECAR", "KONNWEI", "LELINK",
     "CARISTA", "THINKCAR", "UNICARSCAN", "PANLONG",
@@ -85,7 +84,6 @@ fn failed(err: btleplug::Error) -> std::io::Error {
     std::io::Error::other(err.to_string())
 }
 
-/// Whether this program is inside a macOS app bundle.
 fn in_app_bundle(exe: &Path) -> bool {
     exe.parent().is_some_and(|folder| folder.ends_with("Contents/MacOS"))
 }
@@ -145,7 +143,6 @@ pub fn scan() -> Vec<(String, String)> {
     .unwrap_or_default()
 }
 
-/// The characteristics for replies and commands, out of those a device has.
 fn choose(all: &[Characteristic]) -> Option<(Characteristic, Characteristic)> {
     let hears = CharPropFlags::NOTIFY | CharPropFlags::INDICATE;
     let speaks = CharPropFlags::WRITE | CharPropFlags::WRITE_WITHOUT_RESPONSE;

@@ -1,8 +1,5 @@
-// The Space grid: 12 columns, 40 px rows, 8 px gaps. Pure functions, so
-// they can be tested and mirrored in Rust's validation.
-//
-// Moves swap compatible slots or land on free cells. Resizes push
-// collisions down. Neither operation compacts intentional empty space.
+// The Space grid: 12 columns, 40 px rows, 8 px gaps. Moves swap compatible slots or land on
+// free cells. Resizes push collisions down. Neither closes up space left empty on purpose.
 
 import type { WidgetKind } from "../shell/library";
 import type { Widget } from "./document";
@@ -38,7 +35,6 @@ type Rect = Pick<Widget, "x" | "y" | "w" | "h">;
 
 export const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
-/** Keeps a rectangle on the grid and within its kind's size limits. */
 export function clampRect<T extends Rect & { kind: WidgetKind }>(item: T): T {
   const min = SIZES[item.kind].min;
   const w = Math.max(min.w, Math.min(COLUMNS, Math.round(item.w)));
@@ -48,9 +44,10 @@ export function clampRect<T extends Rect & { kind: WidgetKind }>(item: T): T {
   return { ...item, x, y, w, h };
 }
 
-/** The layout with one widget moved or resized to `change`. It goes
- *  exactly there. Whatever it now covers moves down just far enough, and
- *  so does anything those land on; nothing else moves. */
+/**
+ * The widget goes exactly to `change`. Whatever it now covers moves down just far enough, and
+ * so does anything those land on; nothing else moves.
+ */
 export function arrange(items: Widget[], id: string, change: Partial<Rect>): Widget[] {
   const target = items.find((item) => item.id === id);
   if (!target) return items;
@@ -68,8 +65,7 @@ export function arrange(items: Widget[], id: string, change: Partial<Rect>): Wid
   return items.map((item) => byId.get(item.id)!);
 }
 
-/** Find the closest open slot without shifting unrelated widgets. At each
- *  column the closest valid row is the requested row or a blocker edge. */
+/** At each column the closest valid row is the requested row or a blocker edge. */
 function nearestOpen(items: Widget[], dragged: Widget, moved: Widget, pitch: number) {
   const distance = (x: number, y: number) =>
     ((x - moved.x) * pitch) ** 2 + ((y - moved.y) * (ROW_HEIGHT + GAP)) ** 2;
@@ -94,7 +90,6 @@ function nearestOpen(items: Widget[], dragged: Widget, moved: Widget, pitch: num
   return best === dragged ? items : items.map(item => item === dragged ? best : item);
 }
 
-/** Prefer the snapped rectangle, then a compatible swap or nearby free slot. */
 export function place(items: Widget[], id: string, to: { x: number; y: number }, pitch = ROW_HEIGHT + GAP): Widget[] {
   const dragged = items.find((item) => item.id === id);
   if (!dragged) return items;

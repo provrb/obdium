@@ -1,20 +1,13 @@
-// What the values in a computer's blocks are, where that is published. The
-// car only sends each value's formula, so a name is only used when the value
-// is of the kind it says (see blocks.ts). That catches most of what a list
-// made for a slightly different computer gets wrong, but not all: two
-// percentages look alike. Names not seen on such a car are marked for it, and
-// names with no published source say they are not confirmed on any car.
+// What the values in a computer's blocks are, where that is published. The car only sends each
+// value's formula, so a name is only used when the value is of the kind it says (see
+// blocks.ts). That catches most of what a list made for a different computer gets wrong, but
+// not all. Names not seen on such a car, or with no published source, are marked so.
 //
-// Each line is one block: its number, where it's from ("-" for nowhere, or
-// several split by ","), then its values in order, split by "|". A "!" after
-// the source marks values seen on a car: "!" for all of them, "!1,2" for those
-// places only. A value is "Name:Kind", or several of those split by ";" when
-// the computer may have one of a few layouts; the unit the car sends picks.
-// An empty value has no published name. A kind left out is the one in USUAL.
-// "Plain" is a value with no unit: a count, a state or a text.
-//
-// Where the values in each computer's blocks are named, by computer and block.
-// Drawn from published VAG measuring-block references.
+// Each line is one block: its number, where it's from ("-" for nowhere, or several split by
+// ","), then its values in order, split by "|". A "!" after the source marks values seen on a
+// car: "!" for all of them, "!1,2" for those places only. A value is "Name:Kind", or several
+// of those split by ";" when the computer may have one of a few layouts; the unit the car
+// sends picks. A kind left out is the one in USUAL. "Plain" is a value with no unit.
 const SOURCES: Record<string, string> = {
   R0: "https://www.ross-tech.com/vag-com/m_blocks/001-009.html",
   R1: "https://www.ross-tech.com/vag-com/m_blocks/010-019.html",
@@ -544,7 +537,6 @@ function parseModules(table: string): Record<string, Record<number, Named>> {
   return out;
 }
 
-/** By computer number, then block. */
 export const NAMED: Record<string, Record<number, Named>> = {
   "01": parse(ENGINE, ENGINE_FAMILY),
   "02": parse(GEARBOX),

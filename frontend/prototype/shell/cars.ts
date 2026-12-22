@@ -1,6 +1,5 @@
-// The cars OBDium has been connected to: what you call each one and which
-// Space it opens. Kept on this computer only, found again by VIN. Alerts and
-// recordings point at a car by an id of its own, never by the VIN.
+// The cars OBDium has been connected to. Kept on this computer only, found again by VIN.
+// Alerts and recordings point at a car by an id of its own, never by the VIN.
 
 import { createStore } from "../../src/lib/store";
 import { forgetCarCheck } from "../../src/state/carCheck";
@@ -20,7 +19,6 @@ export interface Car {
   year: number | null;
   /** What the user calls it. Empty: its year, make and model. */
   name: string;
-  /** The Space to open when it connects. */
   openSpace: string | null;
   lastSeen: number;
 }
@@ -52,7 +50,6 @@ export function carName(details: Pick<VehicleDetails, "make" | "model" | "year">
   return [details.year, titleCase(details.make), model].filter(Boolean).join(" ");
 }
 
-/** What the user calls it, or year, make and model. */
 export const carTitle = (car: Car) => car.name || carName(car);
 
 /** Follows the "Show partial VIN" preference: the serial part is hidden. */
@@ -75,7 +72,6 @@ export function changeCar(id: string, change: Partial<Pick<Car, "name" | "openSp
   save(cars.get().list.map((car) => (car.id === id ? { ...car, ...change } : car)));
 }
 
-/** Forgets one, its scans and the maker readings found for it. */
 export function forgetCar(id: string) {
   const car = cars.get().list.find((one) => one.id === id);
   if (!car) return;

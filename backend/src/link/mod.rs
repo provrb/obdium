@@ -18,18 +18,15 @@ pub use wifi::scan as scan_wifi;
 /// `read` returns `TimedOut` when nothing arrived in time and `BrokenPipe`
 /// once the adapter is gone.
 pub trait Link: Read + Write + Send {
-    /// The address it was opened with, as [`Address`] prints it.
     fn name(&self) -> Option<String>;
     /// 0 where there is no such thing.
     fn baud_rate(&self) -> u32 {
         0
     }
     fn set_timeout(&mut self, timeout: Duration);
-    /// Throws away anything received but not read yet.
     fn clear(&mut self);
 }
 
-/// A serial port as a link.
 pub struct SerialLink(pub Box<dyn SerialPort>);
 
 impl Read for SerialLink {
@@ -97,7 +94,6 @@ pub enum Address {
     Bluetooth(String),
 }
 
-/// The port nearly every Wi-Fi ELM327 listens on.
 pub const WIFI_PORT: u16 = 35000;
 
 impl Address {
@@ -147,7 +143,6 @@ impl std::fmt::Display for Address {
     }
 }
 
-/// What every link reports once the adapter is gone.
 fn gone() -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::BrokenPipe, "the adapter is gone")
 }

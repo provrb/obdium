@@ -1,6 +1,3 @@
-// What can be changed about one widget: its title, what it reads, and the
-// few settings its kind has. Opened from a widget while editing the layout.
-
 import { useState, type ReactNode } from "react";
 import { Select } from "../../src/components/Select";
 import { Switch } from "../../src/components/Switch";

@@ -4,7 +4,6 @@ use crate::{
 };
 
 impl OBD {
-    // Commanded exhaust gas recirculation
     pub fn commanded_egr(&mut self) -> Scalar {
         self.query(Command::new_pid(b"012C")).map_no_data(|r| {
             Scalar::new(
@@ -15,7 +14,6 @@ impl OBD {
         })
     }
 
-    // Exhaust gas recirculation error
     pub fn egr_error(&mut self) -> Scalar {
         self.query(Command::new_pid(b"012D")).map_no_data(|r| {
             Scalar::new(
@@ -51,8 +49,7 @@ impl OBD {
         let map = self.intake_manifold_abs_pressure();
         let baro = self.abs_barometric_pressure();
 
-        // result in kPa, gets converted to PSI. if conversion fails, do no data
-        // conversion never fail. map and baro will always be Unit::Kilopascal
+        // Both are always kPa, so this can't fail.
         (map - baro).convert(Unit::PSI).unwrap_or(Scalar::no_data())
     }
 
@@ -78,7 +75,7 @@ impl OBD {
         )
     }
 
-    // TODO!
+    // TODO
     pub fn exhaust_gas_temp(&self) -> Scalar {
         Scalar::no_data()
     }

@@ -12,7 +12,6 @@ interface Props {
   /** Unique across the app: only one menu is open at a time. */
   menuKey: string;
   items: DropdownItem[];
-  /** What the toggle shows. */
   text: string;
   onSelect: (value: string, label: string) => void;
   className?: string;
@@ -26,11 +25,9 @@ interface Props {
   extra?: ReactNode;
   stopMenuClicks?: boolean;
   disabled?: boolean;
-  /** A line under the toggle. */
   hint?: ReactNode;
 }
 
-/** The app's dropdown: a toggle button over a list (styles in buttons.css). */
 export function Dropdown(props: Props) {
   const open = useStore(ui, (s) => s.openDropdown === props.menuKey);
   const root = useRef<HTMLDivElement>(null);

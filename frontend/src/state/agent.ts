@@ -1,5 +1,4 @@
-// The MCP server that lets AI agents read the vehicle: its status, the
-// agents OBDium can set up, and what connected agents have done.
+// The MCP server that lets AI agents read the vehicle.
 
 import { createStore } from "../lib/store";
 import { emit, listen } from "../tauri";
@@ -43,24 +42,20 @@ export const agent = createStore({
   allowSpaces: false,
   clients: [] as McpClient[],
   statusLine: "SERVER STOPPED",
-  /** START SERVER is disabled while starting. */
   starting: false,
   stopping: false,
-  // The agent the backend is currently connecting or disconnecting, and the
-  // state it should end up in.
+  // The agent being connected or disconnected, and the state it should end up in.
   pendingClient: null as { id: string; enabled: boolean } | null,
   /** By tool call id, oldest first, so "finished" updates its "started" row. */
   activity: new Map<string | number, Activity>(),
 });
 
-// The address the server uses unless that port is taken, in which case the
-// backend picks a free one and reports it in its status.
+// Used unless that port is taken, in which case the backend picks a free one and reports it in
+// its status.
 const DEFAULT_URL = "http://127.0.0.1:8765/mcp";
 
-/** The URL an agent should use: the live one while running, otherwise the usual one. */
 export const serverUrl = () => agent.get().runningUrl ?? DEFAULT_URL;
 
-// The backend chooses the port, so starting needs nothing from the user.
 export function startServer() {
   agent.set({ starting: true, statusLine: "STARTING SERVER..." });
   emit("mcp-start", { allowWrites: agent.get().allowWrites, allowSpaces: agent.get().allowSpaces });
@@ -81,9 +76,8 @@ export function setAllowSpaces(allowSpaces: boolean) {
   emit("mcp-set-allow-spaces", allowSpaces);
 }
 
-// Flipping the switch does the whole job: the backend writes OBDium into (or
-// removes it from) that agent's own settings, and starts the server first if
-// it is not running so the agent has something to talk to.
+// The backend writes OBDium into (or removes it from) that agent's own settings, and starts
+// the server first if needed.
 export function setClient(id: string, enabled: boolean) {
   agent.set({ pendingClient: { id, enabled } });
   emit("mcp-set-client", { client: id, enabled });
@@ -128,7 +122,6 @@ listen<McpStatus>("mcp-status", (status) => {
     stopping: false,
     pendingClient,
     statusLine,
-    // Agents stay listed once seen, as before; a status only updates them.
     clients: mergeClients(agent.get().clients, clients),
   });
 });

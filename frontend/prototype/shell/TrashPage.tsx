@@ -1,5 +1,4 @@
-// Deleted Spaces: put one back, or delete it for good. The backend clears
-// out anything older than 30 days when OBDium starts.
+// The backend clears out anything older than 30 days when OBDium starts.
 
 import { ArrowLeft, RotateCcw, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -25,7 +24,6 @@ async function restore({ id, name }: TrashEntry) {
   notify({ key: `restored-${id}`, kind: "done", text: `${name} is back in your Spaces.`, action: { label: "View", run: () => openSpace(id) } });
 }
 
-/** Asks first, since nothing brings these back. */
 function Erase({ spaces, close }: { spaces: TrashEntry[]; close: () => void }) {
   const [busy, setBusy] = useState(false);
   const one = spaces.length === 1;

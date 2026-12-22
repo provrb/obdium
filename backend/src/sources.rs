@@ -1,7 +1,5 @@
-//! Every live reading the app knows how to ask for, and which of them to ask
-//! for given what is on screen.
-//!
-//! The window only ever names readings by id. The requests stay in here.
+//! Every live reading the app knows how to ask for. The window only ever names readings
+//! by id; the requests stay in here.
 
 use crate::polling::{Pace, Place, SupportedPids, Wanted};
 use crate::scalar::{Scalar, Unit};
@@ -20,7 +18,6 @@ pub struct Source {
 }
 
 impl Source {
-    /// The service 01 PID, which the car can say it doesn't have.
     fn pid(&self) -> Option<u8> {
         u8::from_str_radix(self.id.strip_prefix("obd.01.")?, 16).ok()
     }
@@ -36,7 +33,6 @@ pub const ADAPTER_VOLTAGE: &str = "adapter.voltage";
 pub const MANIFOLD_PRESSURE: &str = "obd.01.0B";
 const BAROMETRIC_PRESSURE: &str = "obd.01.33";
 pub const BOOST_CARD: &str = "Boost Gauge Pressure";
-/// What the ids of the user's own PIDs start with.
 pub const CUSTOM: &str = "custom.";
 
 /// Everything Live data shows, in the order it is first asked for.
@@ -157,7 +153,6 @@ pub fn source(id: &str) -> Option<&'static Source> {
     SOURCES.iter().find(|source| source.id == id)
 }
 
-/// What the window needs right now.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Demand {
@@ -165,11 +160,9 @@ pub struct Demand {
     pub all: bool,
     /// On an open Space or graph, so worth asking for more often
     pub sources: Vec<String>,
-    /// Cards the user stopped
     pub skip: Vec<String>,
     /// Maker readings the user put on Live data
     pub maker: Vec<String>,
-    /// A recording is being made, which keeps all there is
     pub record: bool,
 }
 
@@ -201,7 +194,6 @@ impl Default for Demand {
     }
 }
 
-/// What to ask for, and which wanted readings the car says it doesn't have.
 pub fn plan(
     demand: &Demand,
     custom: &[String],
@@ -249,7 +241,6 @@ pub struct Boost {
 }
 
 impl Boost {
-    /// The new boost reading, if `id` is one of its two parts.
     pub fn update(&mut self, id: &str, value: &Scalar) -> Option<Scalar> {
         // In one unit: the preference can change between the two.
         let known = value.convert(Unit::KiloPascal);
@@ -316,7 +307,6 @@ mod tests {
         }
     }
 
-    /// Spaces keep their own list, with ranges and plain names.
     #[test]
     fn spaces_offer_every_standard_reading() {
         let spaces = include_str!("../../frontend/prototype/space/sources.ts");
@@ -360,7 +350,6 @@ mod tests {
             assert_eq!(place(&wanted, id), Some(Place::Recording), "{id}");
         }
         assert_eq!(place(&wanted, ADAPTER_VOLTAGE), None);
-        // Live data being open comes first.
         let (wanted, _) = plan(&Demand { record: true, ..Default::default() }, &[], true, &SupportedPids::default());
         assert_eq!(place(&wanted, "obd.01.0D"), Some(Place::List));
     }
@@ -415,7 +404,6 @@ mod tests {
         use crate::polling::{Next, Scheduler};
         use std::{collections::HashMap, time::Duration, time::Instant};
 
-        // What a typical petrol car from the 2010s reports.
         let has = [
             0x04, 0x05, 0x06, 0x07, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x14, 0x15, 0x1F,
             0x21, 0x23, 0x2C, 0x2E, 0x2F, 0x30, 0x31, 0x33, 0x3C, 0x42, 0x45, 0x46, 0x47, 0x49,

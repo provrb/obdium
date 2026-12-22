@@ -1,6 +1,4 @@
-// Connection: pick the adapter, connect, and what to do before and after.
-// The adapter comes first and is picked automatically when one answers, so
-// most people only press Connect.
+// The adapter is picked automatically when one answers, so most people only press Connect.
 
 import { ChevronRight, RefreshCw } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -24,7 +22,6 @@ import {
 import { showScreen, ui, type ScreenId } from "../state/ui";
 import { Screen } from "./Screen";
 
-/** Where the port check stands, in one line. */
 function adapterHint(list: SerialPortList | null, chosen: string) {
   if (chosen === DEMO_PORT) return "Recorded example data, not your car.";
   if (!list || list.scanning) return "Looking for USB, Wi-Fi and Bluetooth adapters. This takes a few seconds.";
@@ -46,10 +43,8 @@ export function Connect() {
   const wireless = adapterKind(s.serialPort) !== "serial";
   const answered = s.ports?.ports.some((port) => port.isElm && port.name === s.serialPort);
 
-  // Every port the computer has is listed, and every one says where it
-  // stands: still being checked, answered as an ELM327 (these come first and
-  // bring their baud rate with them), or gave no reply. A port that gave no
-  // reply can still be picked, with the baud rate chosen by hand.
+  // ELM327s come first and bring their baud rate with them. A port that gave no reply can
+  // still be picked, with the baud rate chosen by hand.
   const portItems: DropdownItem[] = (s.ports?.ports ?? []).map((port) => {
     let className: string | undefined;
     if (s.ports!.scanning) className = "port-checking";
@@ -229,9 +224,8 @@ function Next({ quiet }: { quiet: boolean }) {
   );
 }
 
-// Last entry: a port the computer does not list, such as a virtual port or
-// a symlink, or a Wi-Fi adapter at an unusual address. It looks like any other entry until it is clicked, then becomes
-// a field to type the name into.
+// A port the computer does not list, such as a virtual port or a symlink, or a Wi-Fi adapter
+// at an unusual address. Turns into a text field when clicked.
 function OtherPort() {
   const [typing, setTyping] = useState(false);
   const [name, setName] = useState("");
@@ -272,7 +266,6 @@ function OtherPort() {
           stopTyping();
         }}
         onBlur={() => {
-          // Clicking away without typing anything puts the entry back.
           if (name.trim() === "") stopTyping();
         }}
       />

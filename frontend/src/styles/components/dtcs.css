@@ -1,6 +1,4 @@
-/* Trouble codes screen. Same row and tag language as the PID List and I/M
-   Readiness screens. Opening a code shows what it means, then (one click)
-   an explanation for this car, laid out as plain sections. */
+/* Trouble codes screen. */
 
 #view-dtcs {
   --dtc-stored: var(--bad);
@@ -94,7 +92,6 @@
   outline-offset: -1px;
 }
 
-/* The system letter (P, C, B or U), big, as a quick visual cue */
 .dtc-letter {
   flex: 0 0 34px;
   text-align: center;
@@ -244,7 +241,6 @@
 
 /* ------------------------------------------------------------ freeze frame */
 
-/* The car's sensor readings at the moment it set the code */
 .dtc-freeze-note {
   margin: 0 0 8px 0;
   color: var(--dtc-faint);
@@ -306,8 +302,7 @@
   font-size: 0.8rem;
 }
 
-/* The AI setup opens as a popup over the screen; everything behind it is
-   dimmed. The panel looks like a notification: row colour, thin border. */
+/* The AI setup opens as a popup over the screen. */
 .dtc-modal-backdrop {
   position: fixed;
   inset: 0;
@@ -316,14 +311,13 @@
   align-items: center;
   justify-content: center;
   padding: 24px;
-  /* Dim and blur what's behind. The blur carries some of the dimming, so
-     the tint is lighter than it would need to be on its own. */
+  /* The blur carries some of the dimming, so the tint is lighter than it would need to be on
+     its own. */
   background-color: var(--backdrop);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
 }
 
-/* Fades and blurs in, with the panel settling into place. */
 .dtc-modal-backdrop.opening {
   animation: dtc-fade 0.2s ease;
 }
@@ -378,8 +372,7 @@
   }
 }
 
-/* Laid out like the PID List's custom PID form: labelled fields, a line of
-   text, then a footer with the buttons on the right. */
+/* Labelled fields, a line of text, then a footer with the buttons on the right. */
 .dtc-key-setup {
   display: flex;
   flex-direction: column;
@@ -446,7 +439,6 @@
   background-color: var(--line);
 }
 
-/* Small secondary buttons, as on the Agent screen (COPY URL, CLEAR) */
 .dtc-small-btn {
   text-transform: uppercase;
   flex: 0 0 auto;
@@ -628,7 +620,6 @@
   font-size: 0.8rem;
 }
 
-/* A screen that needs a car, without one. */
 .not-connected {
   display: flex;
   flex-direction: column;
@@ -649,7 +640,6 @@
   padding: 0 14px;
 }
 
-/* While the explanation is still being written */
 .dtc-answer-foot.writing {
   flex-direction: column;
   align-items: stretch;
@@ -667,7 +657,6 @@
   font-size: 0.78rem;
 }
 
-/* Underlined, like the inputs in the custom PID form */
 .ai-key-input {
   flex: 1 1 auto;
   min-width: 0;
@@ -705,8 +694,7 @@
   color: var(--bad);
 }
 
-/* AI service picker (Settings and the inline setup): the app's dropdown,
-   sized to sit in a form row */
+/* The app's dropdown, sized to sit in a form row. */
 .ai-dropdown {
   width: 290px;
   max-width: 100%;
@@ -747,8 +735,7 @@
   background-color: var(--raised);
 }
 
-/* "Hide AI features" in Settings: no code explanation settings and no
-   Agent (MCP) screen. The Trouble Codes screen leaves its AI parts out. */
+/* "Hide AI features" in Settings. */
 body.no-ai .ai-settings,
 body.no-ai #agent-sidebar-button {
   display: none;

@@ -1,11 +1,8 @@
-// The colour themes in Preferences. A theme is a short palette; every colour
-// token in styles/tokens.css is worked out from it here and set on the page,
-// over the stylesheets' own values.
+// A theme is a short palette; every colour token in styles/tokens.css is worked out from it
+// here and set on the page.
 //
-// The community themes use the hex values their authors publish. A colour too
-// faint to read at the app's small sizes is made darker on a light page, or
-// lighter on a dark one, until it can be (`readable`), so a theme made for
-// code still works on cards.
+// The community themes use the hex values their authors publish. A colour too faint to read at
+// the app's small sizes is moved until it can be (`readable`).
 
 export interface Theme {
   id: string;
@@ -86,7 +83,6 @@ export function contrast(a: string, b: string): number {
   return (high + 0.05) / (low + 0.05);
 }
 
-/** Every colour token (styles/tokens.css) as this theme has it. */
 export function themeTokens(theme: Theme): Record<string, string> {
   const { panel, page, text, light = false } = theme;
 

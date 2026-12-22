@@ -1,6 +1,4 @@
-//! Car check: reads the short list in `obdium::car_check` for the window. The
-//! codes, readiness and test results on that page come the way their own
-//! pages get them.
+//! Reads the short list in `obdium::car_check` for the window.
 
 use obdium::car_check::{self, CarCheck};
 use obdium::polling::PausePolling;
@@ -18,7 +16,6 @@ static CHECK: AtomicU32 = AtomicU32::new(0);
 
 #[derive(Deserialize)]
 struct Start {
-    /// The window's number for this check, sent back with everything
     run: u32,
     /// Whether the maker readings in use are this car's: they can still be
     /// the last one's until the VIN is read.

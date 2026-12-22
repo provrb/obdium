@@ -1,6 +1,5 @@
-// How far checking the car is: the bar of the I/M readiness screen in two
-// parts, each with its own. The main readings fill theirs within seconds, so
-// there is something to see long before the rest is done.
+// The bar has two parts, each with its own progress. The main readings fill theirs within
+// seconds, so there is something to see long before the rest is done.
 
 import { useEffect, useState } from "react";
 import { useStore } from "../lib/store";
@@ -19,8 +18,7 @@ export function timeLeft(done: number, total: number, elapsed: number): string {
   return `About ${Math.round(seconds / 60)} minutes left`;
 }
 
-/** How full each part is, and how wide. The first is never too narrow to see
- *  it move, however long the rest is. */
+/** The first part is never too narrow to see it move, however long the rest is. */
 export function parts({ done, total, first }: Pick<Check, "done" | "total" | "first">) {
   const rest = total - first;
   const list = [
@@ -76,7 +74,6 @@ export function CheckProgress() {
         ))}
       </div>
       <div className="check-progress-line">
-        {/* While the car is being talked to, the talk takes the count's place. */}
         {talking ? (
           <CheckChatter />
         ) : (

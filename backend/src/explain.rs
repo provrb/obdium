@@ -1,28 +1,13 @@
-//! Trouble code explanations.
-//!
-//! Three layers, from cheapest to richest:
-//!
-//! 1. [`offline_explanation`]: what can be read from the code itself (SAE
-//!    J2012 structure) plus what its status means. No network, always there.
-//! 2. The user's own AI agent over MCP: OBDium serves the prompt built by
-//!    [`agent_prompt`] and the agent answers through the
-//!    `show_code_explanation` tool.
-//! 3. An AI service the user picks: an API with their own key, or an agent
-//!    app they have installed (see `crate::ai_providers`).
-//!
-//! Both AI layers share [`ExplanationRequest::context`] and
-//! [`INSTRUCTIONS`], so they see the same, deliberately small context: the
-//! code, its status and offline description, other current codes, and the
-//! decoded vehicle (never the VIN itself).
+//! Trouble code explanations: what can be read from the code itself, the user's own agent
+//! over MCP, or an AI service they pick (see `crate::ai_providers`). Both AI paths see
+//! the same small context: the code, its status and description, other current codes, and
+//! the decoded vehicle, never the VIN itself.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::vin::VIN;
 
-// ------------------------------------------------------------------ vehicle
-
-/// The parts of a decoded VIN that matter when explaining a code.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct VehicleContext {
     pub year: Option<i32>,
@@ -30,7 +15,6 @@ pub struct VehicleContext {
     pub model: Option<String>,
     /// e.g. "2.5 L 5-cylinder gasoline"
     pub engine: Option<String>,
-    /// Manufacturer engine code, when the VIN database has one
     pub engine_code: Option<String>,
     pub transmission: Option<String>,
     pub drive: Option<String>,
@@ -114,9 +98,6 @@ impl VehicleContext {
     }
 }
 
-// ------------------------------------------------------------------ offline
-
-/// What OBDium can say about a code without any AI.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct OfflineExplanation {
     pub code: String,
@@ -124,7 +105,6 @@ pub struct OfflineExplanation {
     pub system: &'static str,
     /// True for SAE (generic) codes, which mean the same on every vehicle.
     pub generic: bool,
-    /// The subsystem the code belongs to, for generic powertrain codes.
     pub area: Option<&'static str>,
 }
 
@@ -219,7 +199,6 @@ pub struct KnownCause {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct CodeGuide {
     pub summary: String,
-    /// Most likely first
     pub causes: Vec<KnownCause>,
     pub symptoms: Vec<String>,
 }
@@ -237,7 +216,6 @@ pub fn code_guide(code: &str) -> Option<CodeGuide> {
     }
 }
 
-/// A code from OBDium's own list, looked up rather than read from a car.
 #[derive(Serialize, Clone, Debug)]
 pub struct CodeMatch {
     pub name: String,
@@ -299,7 +277,6 @@ pub fn look_up_codes(query: &str, limit: usize) -> Vec<CodeMatch> {
         .collect()
 }
 
-/// What a code's status means, in plain words.
 pub fn status_meaning(status: &str) -> &'static str {
     match status.to_ascii_uppercase().as_str() {
         "STORED" => "Confirmed fault. Emissions faults turn on the check engine light. The code stays until the fault is fixed and the code is cleared.",
@@ -309,15 +286,11 @@ pub fn status_meaning(status: &str) -> &'static str {
     }
 }
 
-// ------------------------------------------------------------------- prompt
-
-/// One code to explain, with everything the AI is allowed to see.
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct ExplanationRequest {
     pub code: String,
     /// "STORED", "PENDING" or "PERMANENT"
     pub status: String,
-    /// From OBDium's offline database ("none" if unknown)
     pub description: String,
     /// Other codes currently reported, e.g. ["P0171 (stored)"]
     pub other_codes: Vec<String>,
@@ -337,7 +310,6 @@ You explain OBD-II diagnostic trouble codes to a car owner who is reading them i
 - For brakes, airbags, steering, or anything that could make the car unsafe, say to get it checked by a professional.";
 
 impl ExplanationRequest {
-    /// The facts about this code, as the message text both AI paths send.
     pub fn context(&self) -> String {
         let mut lines = vec![format!(
             "Trouble code: {} ({})",
@@ -458,7 +430,6 @@ pub struct Cause {
     pub detail: String,
 }
 
-/// An AI explanation, in the shape of [`explanation_schema`].
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct AiExplanation {
     pub summary: String,
@@ -471,7 +442,6 @@ pub struct AiExplanation {
 }
 
 impl AiExplanation {
-    /// Trims lists to the sizes the UI shows and rejects unknown enums.
     pub fn validated(mut self) -> Result<Self, String> {
         if !["low", "moderate", "high"].contains(&self.severity.as_str()) {
             return Err(format!("unknown severity '{}'", self.severity));
@@ -488,9 +458,8 @@ impl AiExplanation {
     }
 }
 
-/// The text of the MCP prompt the user runs in their agent. The agent gets
-/// the same instructions and context as the Claude API path, and is told to
-/// answer through the `show_code_explanation` tool so OBDium can show it.
+/// The text of the MCP prompt the user runs in their agent, which is told to answer
+/// through the `show_code_explanation` tool so OBDium can show it.
 pub fn agent_prompt(requests: &[ExplanationRequest]) -> String {
     let mut text = String::from(INSTRUCTIONS);
     text.push_str("\n\n");
@@ -512,7 +481,6 @@ pub fn agent_prompt(requests: &[ExplanationRequest]) -> String {
     text
 }
 
-/// An explanation ready to show in the app, from either AI path.
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct ShownExplanation {
@@ -524,13 +492,9 @@ pub struct ShownExplanation {
     pub explanation: AiExplanation,
 }
 
-// ------------------------------------------------------------- shared state
-
-/// A trouble code from the last scan.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ScannedCode {
     pub code: String,
-    /// "STORED", "PENDING" or "PERMANENT"
     pub status: String,
     pub description: String,
 }
@@ -599,7 +563,6 @@ pub fn request_for(code: &str) -> ExplanationRequest {
     }
 }
 
-/// The description from OBDium's offline code database ("none" if absent).
 fn offline_description(code: &str) -> String {
     let mut lookup = crate::diagnostics::TroubleCode {
         dtc: code.to_string(),
@@ -609,7 +572,6 @@ fn offline_description(code: &str) -> String {
     lookup.description
 }
 
-/// One request per code in the last scan (each code once, stored first).
 pub fn requests_for_scan() -> Vec<ExplanationRequest> {
     let mut seen = Vec::new();
     for c in cached_codes() {
@@ -619,8 +581,6 @@ pub fn requests_for_scan() -> Vec<ExplanationRequest> {
     }
     seen.iter().map(|code| request_for(code)).collect()
 }
-
-// -------------------------------------------------------------------- tests
 
 #[cfg(test)]
 mod tests {
@@ -657,8 +617,8 @@ mod tests {
 
     #[test]
     fn descriptions_match_their_codes() {
-        // P0001 to P0036 used to carry the next code's text, and codes for
-        // different banks and sensors read the same.
+        // Each code has its own text, and codes for different banks and sensors read
+        // differently.
         for (code, part) in [
             ("P0001", "Fuel Volume Regulator Control Circuit/Open"),
             ("P0011", "Over-Advanced"),
@@ -706,7 +666,7 @@ mod tests {
         for code in ["P1100", "P1111", "P1880"] {
             assert!(!offline_description(code).starts_with("Ford: "), "{code}");
         }
-        // Placeholders and fragments are gone: no title rather than a wrong one.
+        // No title rather than a wrong one.
         for code in ["U1000", "U1001", "P1615", "B1992", "B1996", "B1232"] {
             assert_eq!(offline_description(code), "none", "{code}");
         }
@@ -770,7 +730,6 @@ mod tests {
         assert!(names("P017").contains(&"P0171".to_string()));
         assert!(names("too lean bank 2").contains(&"P0174".to_string()));
         assert_eq!(names("P0").len(), 20);
-        // Not in the list, but still a code.
         let unknown = look_up_codes("P1FFF", 20);
         assert_eq!((unknown.len(), unknown[0].offline.as_ref().unwrap().generic), (1, false));
         for nothing in ["", "P", "ab", "%%%", "___", "' OR 1=1 --", "é", "Pé"] {
@@ -869,7 +828,6 @@ mod tests {
             .collect();
         let properties: Vec<&String> = schema["properties"].as_object().unwrap().keys().collect();
         assert_eq!(required.len(), properties.len());
-        // a sample built from the schema's fields parses
         assert!(serde_json::from_value::<AiExplanation>(sample()).is_ok());
     }
 }

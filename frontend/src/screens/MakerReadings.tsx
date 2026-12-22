@@ -1,5 +1,4 @@
-// Maker readings: what this car can tell beyond the standard ones. The list
-// comes from the VIN, and a check finds out which of them the car answers.
+// The list comes from the VIN, and a check finds out which of them the car answers.
 
 import { Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -227,7 +226,6 @@ export function MakerReadings() {
   );
 }
 
-/** One reading, as Maker readings and Computers show it. */
 export function Row({ reading, value, live, hint }: { reading: MakerReading; value: string; live: boolean; hint?: string }) {
   const learned = reading.confidence === "learned";
   return (

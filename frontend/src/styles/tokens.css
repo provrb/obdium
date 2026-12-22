@@ -1,7 +1,5 @@
-/* Colour tokens: every screen takes its colours from here, never written in
-   place, so that the themes in Preferences reach all of it. These are the
-   default theme's; prototype/shell/shell.css changes some of them for the
-   new look. The other themes set every one of them (lib/themes.ts), so a
+/* Every screen takes its colours from here, so that the themes in Preferences reach all of it.
+   These are the default theme's; the other themes set every one of them (lib/themes.ts), so a
    token added here needs a value there too. */
 
 :root {

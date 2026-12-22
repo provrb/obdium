@@ -4,7 +4,6 @@ use crate::vin::{ElementId, Error, VIN};
 
 impl VIN {
     pub(crate) fn get_lookup_table(&self, element_id: ElementId) -> Option<String> {
-        // try and find the lookup table name for Element Id
         let con = self.vpic_connection().ok()?;
 
         let query = "SELECT LookupTable FROM Element WHERE Id = ?";
@@ -48,7 +47,7 @@ impl VIN {
                     let mut class = Vec::new();
                     let mut negated = false;
                     if let Some(&'^') = pat_chars.peek() {
-                        pat_chars.next(); // consume ^
+                        pat_chars.next();
                         negated = true;
                     }
 
@@ -58,7 +57,7 @@ impl VIN {
                         }
 
                         if let Some(&'-') = pat_chars.peek() {
-                            pat_chars.next(); // consume '-'
+                            pat_chars.next();
                             if let Some(end) = pat_chars.next() {
                                 for ch in c..=end {
                                     class.push(ch);
@@ -115,11 +114,7 @@ impl VIN {
         }
     }
 
-    /// Returns a row from Pattern table
-    /// that matches conditions:
-    /// 1. Schema ID
-    /// 2. Element Id
-    /// 3. Key matches pattern 'Keys'
+    /// A row of the Pattern table, by schema, element and the pattern in 'Keys'.
     pub(crate) fn query_pattern(
         &self,
         element_id: ElementId,
@@ -181,22 +176,6 @@ impl VIN {
                 ));
             }
         }
-
-        // // Do not try any other possible vin_schema_ids
-        // if !retry {
-        //     return Err(Error::NoResultsFound(query))
-        // }
-
-        // // WORST CASE - VIN_SCHEMA_ID PROVIDED WILL YIELD 0 RESULTS
-        // // WE SHOULD ATLEAST TRY ANY OTHER VIN_SCHEMA_ID THAT HAVE THE
-        // // SAME ORGID
-
-        // // retry for every possible vin_schema_id
-        // for possible_vin_schema_id in possible_vin_schema_ids {
-        //     if let Ok(row) = self.query_pattern(possible_vin_schema_id, element_id, key, false) {
-        //         return Ok(row);
-        //     }
-        // }
 
         Err(Error::NoResultsFound("query pattern"))
     }
@@ -267,50 +246,10 @@ impl VIN {
     }
 
     pub fn get_vspec_pattern_id(&self) -> Result<i64, Error> {
-        /*
-            So apparently VSpecSchemaPatternIds have a row
-            with ElementId 38 (for 'Trim'). If one VSpecSchemaId
-            matches multiple VSpecSchemaPatternIds, you can differentiate
-            to find the one that matches the correct model by looking at
-            the ElementId 38 row's AttributeId. An example might be "Preferred".
-            This will always be the same as querying 'Pattern' with ElementId 'Trim'.
-
-            For example, querying ElementId::Trim with id '15103' will give:
-            Ok((2080567, 15103, "*J[AE]", 38, "Preferred"))
-            Notice the AttributeId, "Preferred".
-
-            Let's get the VSpecSchemaId using get_vehicle_spec_schema_id.
-            VSpecSchemaId will be 248 if WmiSchemaId is 15103.
-            Now we try and search for the VSpecSchemaPatternId with
-            VSpecSchemaId as 248. This query yields multiple VSpecSchemaPatternIds for 248.
-
-            Results:
-            VSpecSchemaPatternId - VSpecSchemaId
-                            461 - 248
-                            462 - 248
-                            463 - 248
-                            464 - 248
-                            465 - 248
-
-            This is an issue because we need the correct VSpecSchemaPatternId to get
-            the respective information about the correct vehicle model.
-
-            This is where querying the Trim element id will come in.
-            Find expected Trim attribute:
-            1. Query 'Pattern' with WmiSchemaId where ElementId = 38 (Trim)
-            2. Store this in 'expected_trim'
-
-            For every id (v_id) returned (VSpecSchemaPatternIds)
-                1. Query VSpecSchemaPattern for AttributeId
-                    where VSpecSchemaPatternId = v_id
-                    and ElementId = 38 (Trim)
-                2. If AttributeId == expected_trim
-                    - Then we found our correct VSpecSchemaPatternId for our vehicle.
-                3. Otherwise, continue
-
-            Worst case: If there are no VSpecSchemaPatternIds found, we assume there is no
-            VSpecSchemaPatternId for our VSpecSchemaId and return VinError::NoResultsFound.
-        */
+        // One VSpecSchemaId can match several VSpecSchemaPatternIds, one for each
+        // version of the model. They all have a row for the key element (often 38,
+        // Trim), so the right one is the one whose AttributeId is what Pattern gives for
+        // this VIN.
         let vspec_pattern_id = *self.vspec_pattern_id.get_or_init(|| {
             let vspec_schema_id = match self.get_vspec_schema_id() {
                 Ok(id) => id,
@@ -331,8 +270,7 @@ impl VIN {
                 return -1;
             }
 
-            // Check if vspec_schema_id yields only one row.
-            // If so, this is the only option, return it.
+            // With only one row there is nothing to choose between.
             let mut rows = 0;
             let mut last_pattern_id = 0;
             while let Ok(State::Row) = statement.next() {
@@ -359,7 +297,6 @@ impl VIN {
                     Err(_) => continue,
                 };
 
-                // Check the key element id and find its attribute
                 let mut pattern_query = match con.prepare(
                     "SELECT ElementId, AttributeId FROM VehicleSpecPattern WHERE IsKey = 1 AND VSpecSchemaPatternId = ?"
                 ) {
@@ -382,13 +319,8 @@ impl VIN {
                         Err(_) => continue,
                     };
 
-                    //println!("Key - pattern_id: {pattern_id} element_id: {key_element_id} key_attribute: {key_attribute}");
-
-                    // query pattern with schema id and key_element_id
-                    // compare key_attribute to the attribute from schema_id
                     if let Ok(element_id) = ElementId::try_from(key_element_id as u16) {
                         if let Ok(data) = self.query_pattern(element_id, vin_key) {
-                            //println!("   -> query returned: {data:?}\n");
                             if data.4 == key_attribute {
                                 return pattern_id;
                             }

@@ -1,10 +1,4 @@
-/* The proposed shell and the Spaces area.
-
-   Three looks, on purpose:
-   - Sidebar, palette and Spaces pages (nv-, sp-): the new look. Inter,
-     sentence case, hairline outlines. Token names are the docs site's.
-   - The app's existing screens: untouched, caps Montserrat.
-   - The Live data cards: their own design, scaled down (end of file). */
+/* The shell and the Spaces area. The Live data cards keep their own design (end of file). */
 
 :root {
   --page: #121212;
@@ -48,8 +42,8 @@
   color: var(--text);
 }
 
-/* It's an app, not a web page: labels, titles and live numbers don't
-   select or show a text cursor. Fields do, and so does what people copy. */
+/* Labels, titles and live numbers don't select or show a text cursor. Fields do, and so does
+   what people copy. */
 body {
   user-select: none;
   caret-color: transparent;
@@ -487,7 +481,6 @@ body {
   background: linear-gradient(to right, transparent 2px, var(--line-2) 2px, var(--line-2) 4px, transparent 4px);
 }
 
-/* Collapsed: today's rail. */
 .nv-side.rail {
   align-items: center;
   gap: 4px;
@@ -515,8 +508,6 @@ body {
 
 /* ------------------------------------------------- top-right search */
 
-/* The search box, top right on every searchable screen (sized and styled
-   under "layout rules"). */
 .nv-main {
   position: relative;
 }
@@ -531,11 +522,9 @@ body {
 
 /* ----------------------------------------------------------- buttons */
 
-/* The Spaces button is the app's button, on every screen: outlined, Inter,
-   sentence case; .primary is the one filled button for a screen's main
-   action. !important because the screens size and colour .btn by ID
-   (dtcs.css, pid-list.css, agent.css) and inline (Live data, VIN). Margins
-   stay the screens' own. */
+/* One button for every screen; .primary is the filled one for a screen's main action.
+   !important because the screens size and colour .btn by ID (dtcs.css, pid-list.css,
+   agent.css) and inline (Live data, VIN). */
 .btn {
   width: auto !important;
   min-width: 0 !important;
@@ -741,9 +730,8 @@ body {
   font: 700 24px/29px "Montserrat", sans-serif;
   letter-spacing: normal;
 }
-/* The app's signature: page titles and their summary lines in Montserrat
-   capitals, as on every other screen. A Space's own name is the user's, so
-   it keeps their capitals; its summary line is still in caps. */
+/* Page titles are in Montserrat capitals. A Space's own name is the user's, so it keeps their
+   capitals. */
 .sp-head.caps h1,
 .sp-welcome.caps h1 {
   text-transform: uppercase;
@@ -753,14 +741,12 @@ body {
   text-transform: uppercase;
   color: var(--text) !important;
 }
-/* The open Space's name: click to rename, as a document title is in Notion
-   or Google Docs. Hover shows it's editable without a pencil icon. */
+/* Click to rename. Hover shows it's editable without a pencil icon. */
 .sp-head-text {
   flex: 1;
   min-width: 0;
 }
-/* The name is text you can click into, as a note title is in Obsidian:
-   no box, no hover fill, just the caret. */
+/* No box and no hover fill, just the caret. */
 .sp-title {
   display: block;
   max-width: 100%;
@@ -803,7 +789,6 @@ body {
 .sp-rename.sp-title-field::selection {
   background: var(--selection);
 }
-/* In the Space header the "⋯" is always there, beside Edit layout. */
 .sp-toolbar .sp-menu-button {
   width: 30px;
   height: 30px;
@@ -846,7 +831,6 @@ body {
   gap: 8px;
 }
 
-/* Cards: a preview of the layout on top, name and details underneath. */
 .sp-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
@@ -882,7 +866,6 @@ body {
 .sp-card.template {
   text-align: left;
 }
-/* The Space to continue: the whole row, preview on the left. */
 .sp-card.large {
   grid-column: 1 / -1;
   flex-direction: row;
@@ -964,7 +947,6 @@ body {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
-/* "⋯" on a Space: shows on hover or focus. */
 .sp-menu {
   position: relative;
   z-index: 2;
@@ -1046,11 +1028,8 @@ body {
 
 /* ------------------------------------------------------------- lists */
 
-/* One list for the whole app: the Spaces library (past 40 Spaces), PIDs,
-   Readiness and the Graphs readings. A hairline frame, 38 px rows split by
-   hairlines, the name in Inter 500, details quiet on the right. Colours on
-   a row only where they mean something (supported, ready, custom).
-   Like everything else, its corners are --r. */
+/* One list for the whole app: a hairline frame, 38 px rows, details quiet on the right.
+   Colours on a row only where they mean something (supported, ready, custom). */
 .sp-rows,
 .pid-list,
 .readiness-list,
@@ -1158,7 +1137,6 @@ body {
 .sp-row-meta.wide {
   width: 130px;
 }
-/* Trash: rows have buttons, so they stand a little taller. */
 .sp-trash-row {
   height: 46px !important;
 }
@@ -1205,7 +1183,6 @@ body {
   border-color: var(--line-hover) !important;
 }
 
-/* Graphs: the hint is the list's header line. */
 .graph-readings-hint {
   margin: 0 !important;
   padding: 10px 12px;
@@ -1231,7 +1208,6 @@ body {
   padding: 10px 2px;
 }
 
-/* Welcome: what a Space is, one button, then templates. */
 .sp-welcome {
   display: flex;
   flex-direction: column;
@@ -1277,12 +1253,9 @@ body {
 
 /* ------------------------------------------------------ layout rules */
 
-/* One rhythm and one set of corners for every screen, old and new:
-   - title at the top, subtitle under it, buttons 12 px below, content
-     14 px below the buttons;
-   - corners by size, matching their neighbours (see --r at the top). */
+/* One rhythm for every screen: title at the top, subtitle under it, buttons 12 px below,
+   content 14 px below the buttons. */
 
-/* Buttons own no margin; rows and toolbars do the spacing. */
 .btn {
   margin-top: 0 !important;
 }
@@ -1298,8 +1271,7 @@ body {
   margin-top: 12px;
   margin-bottom: 0 !important;
 }
-/* Connection: the three choices, the buttons, then the guide, which takes
-   the choices' full width (three dropdowns and the gaps between them). */
+/* The guide takes the choices' full width: three dropdowns and the gaps between them. */
 .connect-scroll {
   flex: 1 1 auto;
   min-height: 0;
@@ -1433,7 +1405,6 @@ body {
   color: var(--faint);
 }
 
-/* Containers, each matching what's beside it. */
 .graph-card,
 .graph-empty,
 .terminal-output,
@@ -1459,7 +1430,6 @@ body {
   border-color: var(--line-2) !important;
 }
 
-/* Controls: --r. */
 .pid-filter,
 .dropdown-toggle,
 .dropdown-locked-content,
@@ -1501,7 +1471,6 @@ body {
   color: var(--faint) !important;
 }
 
-/* Small buttons inside rows and panels: the app's button, 26 px tall. */
 .agent-small-btn,
 .dtc-small-btn {
   height: 26px !important;
@@ -1519,7 +1488,6 @@ body {
   border-color: var(--line-hover) !important;
 }
 
-/* The agents are a list like the others. */
 .agent-clients {
   gap: 0 !important;
   border: 1px solid var(--line);
@@ -1536,7 +1504,6 @@ body {
 .agent-client:last-child {
   border-bottom: none;
 }
-/* Names in the app's capitals, like the notes beside them. */
 .agent-client-name {
   font: 600 12.5px "Montserrat", sans-serif !important;
   text-transform: uppercase;
@@ -1573,13 +1540,10 @@ body {
 
 /* The top-right search: the same field everywhere, level with the title. */
 .nv-search-slot {
-  /* 18 to 48: centred on the title, and clear of the subtitle line (48)
-     when a long subtitle runs under it on a narrow window. */
   top: 18px !important;
   width: var(--search-w) !important;
 }
-/* The search's width, measured against the main area: as wide as it can be
-   while the longest title (Trouble codes, about 445 px) still fits beside
+/* As wide as it can be while the longest title (Trouble codes, about 445 px) still fits beside
    it on one line, up to 440 px; never under 240 px. */
 .nv-main {
   container-type: inline-size;
@@ -1587,10 +1551,8 @@ body {
 .nv-main > * {
   --search-w: clamp(240px, 100cqw - 500px, 440px);
 }
-/* Titles and their summary lines stop 24 px short of the search and wrap,
-   rather than running under it (a long readiness summary, or the Trouble
-   codes title on a narrow window). They end where the search does, 15 px
-   from the right, so the room to leave is the search's width plus the gap. */
+/* Titles and their summary lines stop 24 px short of the search and wrap, rather than running
+   under it. */
 .nv-main:has(> .nv-search-slot) > .screen > .screen-label,
 .nv-main:has(> .nv-search-slot) > .screen > .connection-details,
 .nv-main:has(> .nv-search-slot) .sp-head {
@@ -1634,7 +1596,6 @@ body {
 
 /* ------------------------------------------------- Live data cards */
 
-/* Same design, scaled down to sit with the sidebar. */
 #dashboard .grid {
   grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
   gap: 12px;
@@ -1677,7 +1638,6 @@ body {
 
 /* ------------------------------------------------------------- dropdown */
 
-/* src/components/Select.tsx. The list looks like a Space's menu. */
 .select {
   flex: none;
   display: inline-flex;
@@ -1753,8 +1713,7 @@ body {
 
 /* ------------------------------------------------------ an empty Space */
 
-/* The grid's whole width, with room to breathe: what a Space is for, the
-   one button, then templates (the library's cards, filling this Space). */
+/* The grid's whole width, with room to breathe. */
 .sp-start-intro {
   display: flex;
   flex-direction: column;
@@ -1789,8 +1748,7 @@ body {
 
 /* ------------------------------------------------------------ VIN */
 
-/* The VIN field is a field like the Spaces search: hairline, 6 px, Inter,
-   and the VIN itself in mono capitals so it reads character by character. */
+/* The VIN itself is in mono capitals so it reads character by character. */
 .vin-row {
   display: flex;
   gap: 8px;
@@ -1915,7 +1873,6 @@ body {
 .maker-list .agent-heading {
   margin-bottom: 8px;
 }
-/* Checking the car: the bar of the readiness tests, in two parts */
 .check-progress {
   flex: 0 0 auto;
   margin: 4px 0 14px;
@@ -1970,9 +1927,8 @@ body {
 .check-progress-line b {
   color: var(--text);
 }
-/* What OBDium is saying to the car, as a dubbed transcript: one exchange,
-   in the line under the bar in place of the count, so nothing moves. Who
-   speaks is in small capitals before each part. */
+/* What OBDium is saying to the car: one exchange, in the line under the bar in place of the
+   count, so nothing moves. */
 .check-chatter {
   flex: 1;
   min-width: 0;
@@ -2028,7 +1984,6 @@ body {
 .check-chatter-exchange.silent .theirs {
   font-style: italic;
 }
-/* The beat before the computer answers */
 .check-chatter-pause {
   color: var(--quiet);
 }
@@ -2040,7 +1995,6 @@ body {
   align-items: center;
   min-height: 1.3em;
 }
-/* A count that rolls up like the wheels of a combination lock */
 .rolling {
   display: inline-flex;
   vertical-align: bottom;
@@ -2190,7 +2144,6 @@ body {
   color: var(--text);
 }
 
-/* Readiness: whether it has run since the engine was started */
 .readiness-row-tag {
   min-width: 84px;
 }
@@ -2221,8 +2174,8 @@ body {
 
 /* --------------------------------------------------------------- computers */
 
-/* The car's computers as they hang off the diagnostic bus, on the left, and
-   the one picked beside them: the Graphs layout, with Maker readings' rows. */
+/* The car's computers as they hang off the diagnostic bus, on the left, and the one picked
+   beside them. */
 .cmp {
   flex: 1;
   min-height: 0;
@@ -2416,7 +2369,6 @@ body {
   }
 }
 
-/* What a computer says it is, under its name */
 .cmp-about {
   margin-top: 4px;
   color: var(--quiet);
@@ -2426,7 +2378,6 @@ body {
   white-space: nowrap;
 }
 
-/* Its stored faults, above its readings */
 .cmp-faults {
   margin-bottom: 8px;
 }

@@ -76,8 +76,8 @@ export function Dtcs() {
 
   const visible = s.codes.filter((dtc) => s.filter === "all" || dtc.status === s.filter).sort(byStatusThenCode);
 
-  // The search looks at a row's text as shown, open rows included, as before
-  // the port; so count after the rows are on screen.
+  // The search looks at a row's text as shown, open rows included, so count after the rows are
+  // on screen.
   useEffect(() => {
     const rows = listRef.current?.querySelectorAll<HTMLElement>(".dtc-row:not(.lookup)") ?? [];
     let matches = 0;
@@ -168,7 +168,6 @@ export function Dtcs() {
   );
 }
 
-/** Codes matching the search in OBDium's own list. Works without a car. */
 function useCodeLookup(query: string): CodeMatch[] {
   const [found, setFound] = useState<CodeMatch[]>([]);
   useEffect(() => {
@@ -208,8 +207,7 @@ function ClearResult({ outcome, codes, scanning }: { outcome: ClearOutcome; code
   );
 }
 
-// Clearing can't be undone and has effects people don't expect, so it says
-// what they are first.
+// Clearing can't be undone and has effects people don't expect.
 function ClearDialog({ close }: { close: () => void }) {
   const connected = useStore(connection, (s) => s.connected);
   return (
@@ -240,8 +238,6 @@ function ClearDialog({ close }: { close: () => void }) {
   );
 }
 
-// ------------------------------------------------------------------ rows
-
 const CopyIcon = () => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <rect x="9" y="9" width="12" height="12" rx="2" />
@@ -255,7 +251,6 @@ const CopiedIcon = () => (
   </svg>
 );
 
-// Copies the code (e.g. "P0301") without opening or closing the row.
 function CopyButton({ code }: { code: string }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
 
@@ -368,7 +363,6 @@ function DtcDetail({ dtc, hideAi, popupCode }: { dtc: Dtc; hideAi: boolean; popu
 
   return (
     <div className="dtc-detail">
-      {/* What OBDium knows without any AI: plain facts, one short paragraph. */}
       {(dtc.statusMeaning || note) && (
         <p className="dtc-facts">
           {dtc.statusMeaning}
@@ -383,7 +377,6 @@ function DtcDetail({ dtc, hideAi, popupCode }: { dtc: Dtc; hideAi: boolean; popu
       <GmNote code={dtc} />
       {snapshot && <FreezeFrameBox snapshot={snapshot} />}
       {dtc.guide && !explained && <Guide guide={dtc.guide} />}
-      {/* Nothing AI is shown when it is switched off in Preferences. */}
       {!hideAi && (
         <div className="dtc-explain-slot" data-code={dtc.name}>
           <ExplanationArea dtc={dtc} popupCode={popupCode} />
@@ -412,11 +405,8 @@ function FreezeFrameBox({ snapshot }: { snapshot: FreezeFrame }) {
   );
 }
 
-// ---------------------------------------------------------- explanations
-
 const LIKELIHOOD = { high: "Most likely", medium: "Possible", low: "Less likely" };
 
-/** What OBDium itself knows about a standard code: free, offline, no AI. */
 function Guide({ guide }: { guide: CodeGuide }) {
   const [open, setOpen] = useState(false);
   return (
@@ -506,9 +496,8 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-// `writing` is true while the explanation is still streaming in: later
-// fields may be missing or cut off mid-word, so each one is shown only once
-// there is something of it.
+// `writing` is true while the explanation is still streaming in: later fields may be missing
+// or cut off mid-word.
 function ExplanationView({ dtc, shown, writing = false }: { dtc: Dtc; shown: ShownExplanation; writing?: boolean }) {
   const e: Explanation = shown.explanation;
   // The severity is one word; wait for all of it.
@@ -594,9 +583,6 @@ function ExplanationView({ dtc, shown, writing = false }: { dtc: Dtc; shown: Sho
   );
 }
 
-// --------------------------------------------------------- setup popup
-
-/** The app's dropdown, listing the AI services. */
 export function ProviderDropdown({ menuKey }: { menuKey: string }) {
   const providers = useStore(dtcs, (s) => s.providers);
   useStore(dtcs, (s) => s.chosenProvider);
@@ -612,8 +598,6 @@ export function ProviderDropdown({ menuKey }: { menuKey: string }) {
   );
 }
 
-// The setup as a popup over the screen, with everything behind it dimmed.
-// Clicking the dimmed area, CANCEL or Escape closes it.
 function SetupPopup({ code }: { code: string }) {
   const dtc = useStore(dtcs, (s) => s.codes.find((c) => c.name === code));
   // Fade in when it opens, not every time it is redrawn.
@@ -645,10 +629,8 @@ function SetupPopup({ code }: { code: string }) {
   );
 }
 
-// Shown in the popup when the chosen AI service isn't ready yet: pick one, and
-// paste a key (APIs), sign in (an installed app that is signed out) or
-// confirm the app is installed. Laid out like the PID List's custom PID
-// form: labelled fields, then a footer with the buttons on the right.
+// Shown when the chosen AI service isn't ready yet: paste a key, sign in, or confirm the app
+// is installed.
 function KeySetup({ code }: { code: string }) {
   useStore(dtcs, (s) => s.providers);
   useStore(dtcs, (s) => s.chosenProvider);
@@ -675,7 +657,6 @@ function KeySetup({ code }: { code: string }) {
   const actions: ReactNode[] = [];
   if (provider.kind === "api") {
     text = `One-time setup. Each explanation costs a few cents, billed to your ${provider.name} account. Your key is stored in your system keychain.`;
-    // Opens the key page in the user's browser, not the app window.
     actions.push(
       <button key="get" className="btn" onClick={() => openInBrowser(provider.keyUrl)}>
         Get a key
@@ -685,8 +666,7 @@ function KeySetup({ code }: { code: string }) {
       </button>,
     );
   } else if (provider.needsSignIn) {
-    // Installed but signed out: one click opens the app's own sign-in page
-    // in the browser, and the code is explained as soon as that's done.
+    // The code is explained as soon as signing in is done.
     if (signingIn === provider.id) {
       text = `Finish signing in to ${provider.name} in your browser. The explanation for ${code} starts when you are done.`;
     } else {

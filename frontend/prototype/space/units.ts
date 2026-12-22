@@ -1,6 +1,5 @@
-// A reading's usual range is written in its standard unit (km/h, °C, kPa).
-// The backend sends values in the units chosen in Preferences, so a dial's
-// ends have to follow. The factors are the backend's (scalar.rs).
+// The backend sends values in the units chosen in Preferences, so a dial's ends, written in
+// the standard unit, have to follow. The factors are the backend's (scalar.rs).
 
 import type { UnitPreferences } from "../../src/state/settings";
 
@@ -30,7 +29,6 @@ const PREFERRED: Record<string, string> = {
   GallonsPerHour: "gal/h",
 };
 
-/** The unit chosen in Preferences for a reading in this standard unit. */
 export function preferredUnit(standard: string, chosen: UnitPreferences): string {
   const by: Record<string, string> = {
     "km/h": chosen.speed,
@@ -58,13 +56,11 @@ const FROM_STANDARD: Record<string, [factor: number, offset: number]> = {
   "L/h>gal/h": [0.264172, 0],
 };
 
-/** A value in its standard unit, in the unit shown. */
 export function toShown(value: number, standard: string, shown: string) {
   const [factor, offset] = FROM_STANDARD[`${standard}>${shown}`] ?? [1, 0];
   return value * factor + offset;
 }
 
-/** A value typed in the unit shown, in its standard unit. */
 export function toStandard(value: number, standard: string, shown: string) {
   const [factor, offset] = FROM_STANDARD[`${standard}>${shown}`] ?? [1, 0];
   return (value - offset) / factor;

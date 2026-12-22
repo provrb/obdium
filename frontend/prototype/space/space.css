@@ -1,7 +1,5 @@
-/* An open Space: widgets, edit mode and the widget picker. Same rules as
-   the rest of the app (shell.css, "layout rules"): 10 px corners on
-   containers, 6 px on controls, Inter, sentence case, flat fills, no
-   decoration. Colour only where it means something about the data. */
+/* An open Space: widgets, edit mode and the widget picker. Colour only where it means
+   something about the data. */
 
 .sp-toolbar {
   align-items: center;
@@ -17,7 +15,6 @@
   padding: 0 !important;
   justify-content: center;
 }
-/* Separates adding from history in the edit toolbar. */
 .sp-divider {
   width: 1px;
   height: 18px;
@@ -171,7 +168,6 @@
   font-size: 12px;
 }
 
-/* Value */
 .wd[data-kind="value"] {
   justify-content: center;
 }
@@ -211,7 +207,6 @@
   font-weight: 600;
 }
 
-/* Gauge */
 .wd-gauge {
   position: relative;
   flex: 1;
@@ -260,7 +255,6 @@
   font-size: 12px;
 }
 
-/* Tires */
 .wd-go {
   align-self: flex-start;
   margin-top: 8px;
@@ -317,7 +311,6 @@
   fill: var(--warn);
 }
 
-/* Graph */
 .wd-duration {
   position: absolute;
   top: 100%;
@@ -531,7 +524,6 @@
   font-weight: 600;
 }
 
-/* Vehicle */
 .wd-car {
   margin: auto 0;
   display: flex;
@@ -552,7 +544,6 @@
   font-size: 12px;
 }
 
-/* Status */
 .wd-status {
   margin: auto 0;
   font-size: clamp(15px, 18cqh, 22px);
@@ -565,7 +556,6 @@
   color: var(--warn);
 }
 
-/* Notes */
 .wd-notes {
   flex: 1;
   min-height: 0;
@@ -592,7 +582,6 @@ textarea.wd-notes:focus {
   color: var(--faint);
 }
 
-/* Trouble codes */
 .wd-codes {
   flex: 1;
   min-height: 0;
@@ -665,8 +654,8 @@ textarea.wd-notes:focus {
 .wd-tools:focus-within {
   opacity: 1;
 }
-/* The tools take the place of the state and window controls, and the
-   title stops short of them instead of running underneath. */
+/* The tools take the place of the state and window controls, and the title stops short of
+   them. */
 .wd.editable:hover .wd-head > :not(.wd-title),
 .wd.selected .wd-head > :not(.wd-title) {
   display: none;
@@ -675,7 +664,6 @@ textarea.wd-notes:focus {
 .wd.selected .wd-head {
   padding-right: calc(var(--tools, 3) * 26px + 4px);
 }
-/* While dragging, nothing covers the widget: it reads as itself. */
 .sp-canvas.dragging .wd-tools,
 .sp-canvas.dragging .wd-resize {
   display: none;
@@ -963,7 +951,6 @@ textarea.wd-notes:focus {
   color: var(--faint);
   font-size: 11.5px;
 }
-/* A reading the app already has: its value, as the widget would show it. */
 .pk-state.value {
   color: var(--text);
   font-size: 12.5px;
@@ -1015,7 +1002,6 @@ textarea.wd-notes:focus {
   color: var(--faint);
   font-size: 12px;
 }
-/* One graph or a graph each: the PIDs screen's filters, as a pair. */
 .pk-layout {
   display: flex;
   gap: 2px;
@@ -1043,8 +1029,6 @@ textarea.wd-notes:focus {
 .wd-why.shared span {
   color: var(--faint);
 }
-
-/* ------------------------------------------------------- small widgets */
 
 /* A widget at its smallest keeps what matters, its title and number, and
    drops the extras in order rather than squeezing everything. */

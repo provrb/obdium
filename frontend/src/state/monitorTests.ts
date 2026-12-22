@@ -1,5 +1,4 @@
-// Results of the car's own tests (service 06): asking for them, keeping them
-// for as long as they belong to this car, and saving them.
+// Results of the car's own tests (service 06).
 
 import { createStore } from "../lib/store";
 import { saveFile } from "../lib/saveFile";

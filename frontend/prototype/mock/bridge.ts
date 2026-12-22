@@ -1,5 +1,4 @@
-// Stands in for the Rust backend in the design prototype. It answers the
-// same events with made-up data (see data.ts), so the real screens run in a
+// Stands in for the Rust backend with made-up data (see data.ts), so the real screens run in a
 // plain browser. Nothing here talks to an adapter or a vehicle.
 
 import type { AppWindow, Bridge } from "../../src/tauri";
@@ -295,7 +294,6 @@ export function createMockBridge(start: LinkState, spaceCount: number): Bridge {
       return () => set!.delete(handler as (payload: unknown) => void);
     },
     async save() {
-      // No files in the prototype.
       return null;
     },
     async writeFile() {},

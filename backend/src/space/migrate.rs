@@ -1,12 +1,6 @@
-//! Reading a Space file: bytes to a validated document, migrated to the
-//! current format.
-//!
-//! Order matters, because the bytes may come from anyone: size first, then
-//! JSON, then nesting depth, then the format and version, and only then the
-//! typed document and its validation.
-//!
-//! A file from a newer OBDium opens read-only (if it still parses) and is
-//! never rewritten down to this version.
+//! Reading a Space file. Order matters, because the bytes may come from anyone: size
+//! first, then JSON, then nesting depth, then the format and version, and only then the
+//! document itself.
 
 use super::limits::{MAX_FILE_BYTES, MAX_JSON_DEPTH};
 use super::model::SpaceDocument;
@@ -16,7 +10,6 @@ use super::{FORMAT, FORMAT_VERSION};
 #[derive(Debug)]
 pub struct Parsed {
     pub doc: SpaceDocument,
-    /// The version it was migrated from, if it wasn't current.
     pub migrated_from: Option<u32>,
     /// Made by a newer OBDium: show it, never save over it.
     pub read_only: bool,
@@ -72,7 +65,6 @@ pub fn parse(bytes: &[u8]) -> Result<Parsed, LoadError> {
     }
 
     if version > FORMAT_VERSION {
-        // Show what this version understands; unknown fields are ignored.
         let mut doc: SpaceDocument =
             serde_json::from_value(value).map_err(|_| LoadError::Newer(version))?;
         // Validate as if current, so the issues are about content, not
@@ -170,7 +162,6 @@ mod tests {
         assert_eq!(parsed.doc.format_version, 7);
         assert!(parsed.report.is_ok(), "{:#?}", parsed.report);
 
-        // A newer file this version can't make sense of at all.
         let bytes = br#"{"format":"obdium.space","formatVersion":9,"spaces":[]}"#;
         assert_eq!(parse(bytes).unwrap_err(), LoadError::Newer(9));
     }

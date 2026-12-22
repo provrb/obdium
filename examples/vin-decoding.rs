@@ -1,28 +1,18 @@
 use obdium::vin::VIN;
 
 fn main() {
-    // Create the VIN object.
-    // A vin can only be assigned once per VIN object.
     let vin = VIN::new("KL4CJASB6JB660929").unwrap();
 
-    // Get the 'World Manufcaturer Identifier' from the VIN.
-    // The first 3 characters of the vin. Contains
-    // information about the region, vehicle type, and country.
+    // The first 3 characters: region, vehicle type and country.
     let wmi = vin.get_wmi();
 
-    // Internal represenation of the WMI as an ID.
-    // Non-developers do not need to worry about this.
+    // Used internally, to look things up in the VIN database.
     let wmi_id = vin.get_wmi_id().unwrap();
 
-    // Get the year the vehicle was created.
     let model_year = vin.get_model_year().unwrap();
 
-    // ID representation of the VIN number
-    // used internally for SQLite querys to VPIC database.
     let schema_id = vin.get_vin_schema_id().unwrap();
 
-    // ID's that can be used to retrieve specific vehicle specifications
-    // Used internally as well
     let vspec_schema_id = vin.get_vspec_schema_id().unwrap();
     let vspec_pattern_id = vin.get_vspec_pattern_id().unwrap();
     

@@ -134,7 +134,6 @@ impl fmt::Display for Scalar {
     }
 }
 
-// Doesn't matter what unit you are using.
 impl Sub for Scalar {
     type Output = Scalar;
 
@@ -143,7 +142,6 @@ impl Sub for Scalar {
     }
 }
 
-// Doesn't matter what unit you are using.
 impl Add for Scalar {
     type Output = Scalar;
 
@@ -171,7 +169,6 @@ impl Scalar {
         use Unit::*;
 
         match (&self.unit, target_unit) {
-            // Speed
             (KilometersPerHour, MilesPerHour) => {
                 Some(Scalar::new(self.value / KILOMETERS_PER_MILE, MilesPerHour, None))
             }
@@ -179,16 +176,13 @@ impl Scalar {
                 Some(Scalar::new(self.value * KILOMETERS_PER_MILE, KilometersPerHour, None))
             }
 
-            // Distance: any one to any other, through metres
             (from, to) if from != &to && meters_in(*from).is_some() && meters_in(to).is_some() => {
                 Some(Scalar::new(self.value * meters_in(*from)? / meters_in(to)?, to, None))
             }
 
-            // Temperature
             (Celsius, Fahrenheit) => Some(Scalar::new((self.value * 1.8) + 32.0, Fahrenheit, None)),
             (Fahrenheit, Celsius) => Some(Scalar::new((self.value - 32.0) / 1.8, Celsius, None)),
 
-            // Time
             (Seconds, Minutes) => Some(Scalar::new(self.value / 60.0, Minutes, None)),
             (Seconds, Hours) => Some(Scalar::new(self.value / 3600.0, Hours, None)),
             (Minutes, Seconds) => Some(Scalar::new(self.value * 60.0, Seconds, None)),
@@ -196,7 +190,6 @@ impl Scalar {
             (Hours, Seconds) => Some(Scalar::new(self.value * 3600.0, Seconds, None)),
             (Hours, Minutes) => Some(Scalar::new(self.value * 60.0, Minutes, None)),
 
-            // Volume
             (LitresPerHour, GallonsPerHour) => {
                 Some(Scalar::new(self.value * 0.264172, GallonsPerHour, None))
             }
@@ -204,13 +197,11 @@ impl Scalar {
                 Some(Scalar::new(self.value / 0.264172, LitresPerHour, None))
             }
 
-            // Energy
             (NewtonMeters, FootPounds) => Some(Scalar::new(self.value * 0.73756, FootPounds, None)),
             (FootPounds, NewtonMeters) => {
                 Some(Scalar::new(self.value / 0.73756, NewtonMeters, None))
             }
 
-            // Pressure
             (KiloPascal, PSI) => Some(Scalar::new(self.value / 6.895, Unit::PSI, None)),
             (PSI, KiloPascal) => Some(Scalar::new(self.value * 6.895, Unit::KiloPascal, None)),
             (KiloPascal, Pascal) => Some(Scalar::new(self.value * 1000.0, Unit::Pascal, None)),
@@ -243,7 +234,6 @@ impl Scalar {
                 }
             }
 
-            // unit is already target unit
             return Self { value, unit };
         }
 
@@ -270,8 +260,6 @@ pub struct UnitPreferences {
 }
 
 impl Default for UnitPreferences {
-    /// Default global unit preferences
-    /// The defaults can be changed here.
     fn default() -> Self {
         Self {
             speed: Unit::KilometersPerHour,
@@ -363,7 +351,7 @@ mod tests {
 
     #[test]
     fn miles_are_exact() {
-        // 1.609 put 100,000 km at 62,150 mi, 13 mi too many.
+        // Exact enough that 100,000 km isn't 13 mi out.
         assert!(close(converted(100_000.0, Unit::Kilometers, Unit::Miles), 62_137.12));
         assert!(close(converted(62_137.12, Unit::Miles, Unit::Kilometers), 100_000.0));
         assert!(close(converted(100.0, Unit::MilesPerHour, Unit::KilometersPerHour), 160.9344));

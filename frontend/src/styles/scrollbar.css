@@ -55,11 +55,10 @@
   border: 2px solid var(--panel);
 }
 
-/* Rows running off the edge fade out, so it's obvious there's more.
-   lib/scrollFade.ts sets how long each fade is: 0 at that end of the list.
-   It masks the list itself rather than laying something over it, so nothing
-   can show past the fade. Solid throughout: the scrollbar (first layer) and
-   the box's own border (the last two: the whole box minus its inside). */
+/* Rows running off the edge fade out, so it's obvious there's more. lib/scrollFade.ts sets how
+   long each fade is. It masks the list itself, so nothing can show past the fade. Solid
+   throughout: the scrollbar (first layer) and the box's own border (the last two: the whole
+   box minus its inside). */
 .fades {
   mask:
     linear-gradient(#000 0 0) right / var(--fade-bar, 0px) 100% no-repeat padding-box,

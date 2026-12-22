@@ -1,8 +1,7 @@
-// Groups a car's maker readings by the control unit (computer) that answers
-// them, for the Computers screen. The computer is the address at the start of
-// a reading's `technical` ("7E0 22 1940" -> 7E0, "01 21 03" -> 01). A few are
-// reached two ways, such as the engine over the standard protocol (7E0) and
-// over VW's own (01); those show as one computer.
+// Groups a car's maker readings by the computer that answers them: the address at the start of
+// a reading's `technical` ("7E0 22 1940" -> 7E0, "01 21 03" -> 01). A few are reached two
+// ways, such as the engine over the standard protocol (7E0) and over VW's own (01); those show
+// as one.
 
 import { BLOCK_COMPUTERS } from "./blocks";
 import type { CarReadings, MakerReading } from "./maker";
@@ -14,10 +13,8 @@ export interface Way {
 }
 
 export interface Computer {
-  /** Stable id for the open computer. */
   key: string;
   name: string;
-  /** The addresses that reach it. */
   addresses: string[];
   ways: Way[];
   readings: MakerReading[];
@@ -25,8 +22,7 @@ export interface Computer {
   answered: number;
 }
 
-/** Control units we can name across the makes seen so far. Two addresses with
- *  the same name are the same computer, reached two ways. */
+/** Two addresses with the same name are the same computer, reached two ways. */
 const NAMES: Record<string, string> = {
   ...BLOCK_COMPUTERS,
   "7E0": "Engine",
@@ -43,7 +39,6 @@ const NAMES: Record<string, string> = {
   "773": "Radio",
 };
 
-/** The name of the computer at an address, where it's known. */
 export const computerName = (address: string): string | null => NAMES[address] ?? null;
 
 const addressOf = (reading: MakerReading) => reading.technical.trim().split(/\s+/)[0].split("-")[0];
@@ -89,6 +84,5 @@ export function computersOf(car: CarReadings | null, answered: Set<string> | nul
     computer.answered = answered ? computer.readings.filter((r) => answered.has(r.id)).length : 0;
     computers.push(computer);
   }
-  // The ones answering come first, then by name.
   return computers.sort((a, b) => Number(b.answered > 0) - Number(a.answered > 0) || a.name.localeCompare(b.name));
 }

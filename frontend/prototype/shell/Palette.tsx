@@ -1,5 +1,4 @@
-// Ctrl K / ⌘K: one box that finds pages, Spaces, templates, readings and a
-// few safe actions. Clearing codes and raw adapter commands are never offered.
+// Ctrl K / ⌘K. Clearing codes and raw adapter commands are never offered here.
 
 import { CornerDownLeft, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -39,8 +38,6 @@ const KIND_WEIGHT: Record<Kind, number> = {
   Code: 0,
 };
 
-// ------------------------------------------------------------- frecency
-
 const USE_KEY = "obdium.prototype.palette";
 
 function loadUses(): Record<string, { count: number; last: number }> {
@@ -64,8 +61,6 @@ function frecency(id: string, uses: ReturnType<typeof loadUses>) {
   const weeks = (Date.now() - use.last) / (7 * 24 * 3600 * 1000);
   return Math.min(120, 30 * Math.log2(1 + use.count) * 0.5 ** weeks);
 }
-
-// -------------------------------------------------------------- matching
 
 /**
  * Exact, then prefix, then the start of a word, then initials ("ltft"),
@@ -104,8 +99,6 @@ function score(query: string, item: Item, uses: ReturnType<typeof loadUses>) {
   if (best === 0) return 0;
   return best + KIND_WEIGHT[item.kind] + frecency(item.id, uses);
 }
-
-// ---------------------------------------------------------------- items
 
 function useItems(): Item[] {
   const spaces = useStore(library, (s) => s.spaces);
@@ -232,7 +225,6 @@ function useItems(): Item[] {
   }, [spaces, connected, cards, partialVin, collapsed, recording]);
 }
 
-/** With nothing typed: recent Spaces, New Space, connecting, and the most used pages. */
 function suggestions(items: Item[], uses: ReturnType<typeof loadUses>) {
   const spaces = library.get().spaces;
   const recent = recentSpaces(spaces, 3).map((space) => items.find((item) => item.id === `space:${space.id}`)!);
@@ -246,7 +238,6 @@ function suggestions(items: Item[], uses: ReturnType<typeof loadUses>) {
   );
 }
 
-/** Trouble codes from OBDium's own list, car or no car. */
 function useCodeItems(query: string): Item[] {
   const [items, setItems] = useState<Item[]>([]);
   const q = query.trim();
@@ -279,8 +270,6 @@ function useCodeItems(query: string): Item[] {
   }, [q]);
   return items;
 }
-
-// ---------------------------------------------------------------- palette
 
 const LIMIT = 50;
 const SPACES_SHOWN = 6;

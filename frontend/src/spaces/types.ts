@@ -1,7 +1,5 @@
-// Types for the Space document and the library, matching the Rust types in
-// backend/src/space. Rust is the authority: its JSON schemas are written to
-// schema.json beside this file, a Rust test fails when that file is out of
-// date, and types.test.ts fails when these types and the schema disagree.
+// Rust is the authority: its JSON schemas are written to schema.json beside this file, and
+// types.test.ts fails when these types and the schema disagree.
 
 export type Accent = "grey" | "blue" | "green" | "amber" | "red" | "violet" | "teal" | "pink";
 
@@ -18,14 +16,12 @@ export interface Meta {
   accent?: Accent;
   author?: string | null;
   license?: string | null;
-  /** RFC 3339. */
   createdAt: string;
   updatedAt: string;
   template?: TemplateRef | null;
 }
 
 export interface LayoutItem {
-  /** The widget's id. */
   i: string;
   x: number;
   y: number;
@@ -109,7 +105,6 @@ export interface LibraryIndex {
 
 export interface LibraryView {
   index: LibraryIndex;
-  /** Files moved aside when the library was opened. */
   quarantined: { file: string; reason: string }[];
 }
 

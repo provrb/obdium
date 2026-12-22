@@ -43,7 +43,6 @@ pub fn find(id: &str) -> Option<&'static ReadingInfo> {
     READINGS.iter().find(|reading| reading.id == id)
 }
 
-/// What is known about the connected car. Empty when nothing is connected.
 #[derive(Default, Clone)]
 pub struct Car {
     pub connected: bool,
@@ -51,7 +50,6 @@ pub struct Car {
     /// The demo recording, which has no adapter readings.
     pub demo: bool,
     pub pids: SupportedPids,
-    /// This car's maker readings, if its make has a list.
     pub maker: Option<Arc<CarReadings>>,
     /// The maker readings it answered when it was checked.
     pub answered: HashSet<String>,
@@ -116,7 +114,6 @@ impl Car {
         }
     }
 
-    /// A reading's name, if it is one OBDium can show on this car.
     pub fn name_of(&self, id: &str) -> Option<&str> {
         if let Some(reading) = find(id) {
             return Some(&reading.name);

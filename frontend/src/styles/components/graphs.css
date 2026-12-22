@@ -1,6 +1,3 @@
-/* Graphs screen: live readings listed on the left, up to four graphs on
-   the right. */
-
 .graphs {
   flex: 1;
   min-height: 0;
@@ -36,8 +33,7 @@
   list-style: none;
 }
 
-/* A slim scrollbar that sits on the panel's own background: no track, and
-   a thumb only a shade lighter than the panel. */
+/* No track, and a thumb only a shade lighter than the panel. */
 
 .graph-readings::-webkit-scrollbar {
   width: 10px;
@@ -95,8 +91,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* A reading that is currently on a graph */
-
 .graph-reading.graphed {
   background-color: var(--hover);
 }
@@ -110,7 +104,6 @@
   opacity: 0.4;
 }
 
-/* Follows the pointer while a reading is dragged */
 .graph-drag-chip {
   position: fixed;
   z-index: 2000;
@@ -125,8 +118,7 @@
   pointer-events: none;
 }
 
-/* The strip between the list and the graphs. Dragging it resizes the
-   list; it shows a line while hovered or dragged. */
+/* Dragging the strip resizes the list. */
 
 .graph-resizer {
   flex: 0 0 12px;
@@ -165,8 +157,7 @@
   grid-template-rows: minmax(0, 1fr);
 }
 
-/* One graph fills the area, two stack, three and four form a grid (with
-   three, the first graph spans the top). */
+/* Two stack, three and four form a grid (with three, the first spans the top). */
 
 .graph-area[data-count="2"] {
   grid-template-rows: repeat(2, minmax(0, 1fr));
@@ -217,7 +208,6 @@
   border-radius: 12px;
 }
 
-/* A dragged reading is over this graph and would replace it */
 .graph-card.drop-target {
   border-color: var(--blue);
 }
@@ -241,7 +231,6 @@
   text-overflow: ellipsis;
 }
 
-/* Lowest and highest value in the minute on screen */
 .graph-card-range {
   flex: 0 0 auto;
   color: var(--fainter);
@@ -303,8 +292,7 @@
   inset: 0;
 }
 
-/* With four graphs open the header is narrow: drop the low/high figures
-   before anything gets squeezed. */
+/* With four graphs open the header is narrow: drop the low/high figures first. */
 .graph-area[data-count="3"] .graph-card:not(:nth-child(2)) .graph-card-range,
 .graph-area[data-count="4"] .graph-card-range {
   display: none;

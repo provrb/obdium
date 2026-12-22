@@ -62,8 +62,7 @@ function Destination({ source, close }: { source: SourceInfo; close: () => void 
       openSpace(id);
     } finally { setBusy(false); }
   }
-  // The same frame as Add widget: how to show it on the left, what to pick
-  // on the right. Picking a Space adds the reading and opens it.
+  // The same frame as Add widget.
   return createPortal(
     <div className="pk-backdrop" onPointerDown={(event) => event.target === event.currentTarget && !busy && close()}>
       <div className="pk pk-compact" ref={box} role="dialog" aria-modal="true" aria-label={`Add ${source.name} to a Space`}>

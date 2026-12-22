@@ -1,10 +1,7 @@
-// Converts between a saved Space (the .obdspace document, validated in
-// Rust: backend/src/space) and the flat widget list the Space screen edits.
-//
-// Nothing is lost on a round trip: each widget keeps the document entry it
-// came from, and saving starts from that entry, so settings this screen
-// doesn't edit (a Value's precision, say) and widget kinds this version
-// doesn't know survive being opened and saved.
+// Converts between a saved Space (the .obdspace document) and the flat widget list the Space
+// screen edits. Nothing is lost on a round trip: each widget keeps the document entry it came
+// from, and saving starts from it, so settings and widget kinds this version doesn't know
+// survive.
 
 import type { IndexEntry, IndexRect, LayoutItem, SpaceDocument, WidgetDoc } from "../../src/spaces/types";
 import type { Accent, LayoutRect, SpaceEntry, WidgetKind } from "../shell/library";
@@ -99,8 +96,7 @@ function toEntry(widget: Widget): WidgetDoc {
   return entry;
 }
 
-/** The document with these widgets in it. Revision and times are the
- *  store's to set; this keeps the ones it was given. */
+/** Revision and times are the store's to set; this keeps the ones it was given. */
 export function toDocument(base: SpaceDocument, widgets: Widget[]): SpaceDocument {
   const items: LayoutItem[] = widgets.map(({ id, x, y, w, h }) => ({ i: id, x, y, w, h }));
   const entries: Record<string, WidgetDoc> = {};
@@ -108,7 +104,6 @@ export function toDocument(base: SpaceDocument, widgets: Widget[]): SpaceDocumen
   return { ...base, layout: { columns: 12, items }, widgets: entries };
 }
 
-/** A new document, before the store gives it an id and its times. */
 export function newDocument(name: string, accent: Accent, widgets: Widget[]): SpaceDocument {
   const now = new Date().toISOString().replace(/\.\d+Z$/, "Z");
   const base: SpaceDocument = {
@@ -125,7 +120,6 @@ export function newDocument(name: string, accent: Accent, widgets: Widget[]): Sp
 
 const rect = (r: IndexRect): LayoutRect => ({ x: r.x, y: r.y, w: r.w, h: r.h, kind: kindOf(r.kind) });
 
-/** A library index entry as the sidebar, palette and library read it. */
 export function toSpaceEntry(entry: IndexEntry): SpaceEntry {
   const updatedAt = Date.parse(entry.updatedAt);
   return {

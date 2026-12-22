@@ -1,5 +1,3 @@
-// Saving something to a file the user picks, and saying how it went.
-
 import { notify } from "../state/notifications";
 import { chooseSavePath, invoke, writeText, type SaveOptions } from "../tauri";
 
@@ -25,7 +23,6 @@ export function saidSaved(text: string, path: string) {
 export interface Save extends SaveOptions {
   /** What is being saved, inside a sentence: "the report". */
   what: string;
-  /** Said when it worked: "Report saved." */
   saved: string;
   content: (path: string) => string;
 }

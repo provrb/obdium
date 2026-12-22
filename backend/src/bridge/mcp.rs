@@ -26,12 +26,10 @@ use super::{
 
 static MCP_SERVER: Lazy<Mutex<Option<RunningServer>>> = Lazy::new(|| Mutex::new(None));
 
-/// Whether agents may clear trouble codes and send raw commands.
-/// Shared with the running server so the toggle takes effect immediately.
+/// Shared with the running server, so the switch takes effect immediately.
 static MCP_ALLOW_WRITES: Lazy<Arc<AtomicBool>> = Lazy::new(|| Arc::new(AtomicBool::new(false)));
 
-/// Whether agents may create, change and delete Spaces. Separate from the
-/// car, so allowing one never allows the other.
+/// Separate from the car, so allowing one never allows the other.
 static MCP_ALLOW_SPACES: Lazy<Arc<AtomicBool>> = Lazy::new(|| Arc::new(AtomicBool::new(false)));
 
 /// Agent config files are edited one switch at a time.
@@ -41,7 +39,6 @@ static CLIENT_CONFIG_LOCK: Mutex<()> = Mutex::new(());
 /// saved stays the same from one launch to the next.
 const PREFERRED_PORT: u16 = 8765;
 
-/// Only one start attempt runs at a time.
 static START_LOCK: Lazy<tokio::sync::Mutex<()>> = Lazy::new(|| tokio::sync::Mutex::new(()));
 
 #[derive(Deserialize)]
@@ -134,11 +131,9 @@ fn context_for(window: &Arc<WebviewWindow>) -> McpContext {
     .with_spaces(spaces)
 }
 
-/// Starts the server unless it is already running and returns its URL.
-///
-/// The port is chosen automatically: [`PREFERRED_PORT`] when it is free,
-/// otherwise any free port. Agents that are switched on are then pointed at
-/// the address actually in use, in case it differs from the one they saved.
+/// Starts the server unless it is already running and returns its URL. Agents that are
+/// switched on are then pointed at the address in use, in case it differs from the one
+/// they saved.
 async fn ensure_started(window: &Arc<WebviewWindow>) -> Result<String, String> {
     let _starting = START_LOCK.lock().await;
 
@@ -177,8 +172,7 @@ async fn ensure_started(window: &Arc<WebviewWindow>) -> Result<String, String> {
     Ok(url)
 }
 
-/// Registers the Agent screen's events. Unlike most listeners these do not
-/// depend on a vehicle being connected, so they are registered once at startup.
+/// Registered once at startup, since none of these events need a vehicle.
 pub fn listen_mcp(window: &Arc<WebviewWindow>) {
     let window_arc = Arc::clone(window);
     window.listen("mcp-start", move |event| {

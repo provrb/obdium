@@ -36,7 +36,6 @@ fn dir(app: &AppHandle) -> Answer<PathBuf> {
     Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("recordings"))
 }
 
-/// Says that a recording ended without the user stopping it.
 #[derive(Serialize, Clone)]
 struct Ended {
     recording: Option<Recording>,
@@ -44,7 +43,6 @@ struct Ended {
     why: &'static str,
 }
 
-/// Every reading on its way to the window.
 pub fn reading(window: &WebviewWindow, source: &str, name: &str, unit: &str, value: Option<f32>, words: Option<&str>) {
     let mut active = active();
     let Some(current) = active.as_mut() else { return };
@@ -60,7 +58,6 @@ pub fn reading(window: &WebviewWindow, source: &str, name: &str, unit: &str, val
     let _ = window.emit("recording-ended", Ended { recording, why });
 }
 
-/// The connection is gone, and its recording with it.
 pub fn connection_ended(window: &WebviewWindow, obd: &Arc<Mutex<OBD>>) {
     let mut active = active();
     if active.as_ref().is_none_or(|current| current.connection != connection_id(obd)) {
@@ -70,7 +67,6 @@ pub fn connection_ended(window: &WebviewWindow, obd: &Arc<Mutex<OBD>>) {
     let _ = window.emit("recording-ended", Ended { recording, why: "disconnected" });
 }
 
-/// The app is closing.
 pub fn on_exit() {
     if let Some(current) = active().take() {
         let _ = current.recorder.finish();

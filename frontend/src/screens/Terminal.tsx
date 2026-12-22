@@ -23,8 +23,6 @@ export function Terminal() {
   const output = useStore(terminal, (s) => s.output);
   const [input, setInput] = useState(PROMPT);
   const outputBox = useRef<HTMLDivElement>(null);
-  // Follow new output to the bottom, unless the user turns it off to read
-  // something further up while replies keep arriving.
   const [follow, setFollow] = useState(true);
 
   useLayoutEffect(() => {
@@ -35,8 +33,7 @@ export function Terminal() {
     <Screen id="terminal">
       <div className="screen-label">Terminal</div>
       <div className="connection-details">Send raw commands to the adapter and the car</div>
-      {/* Nothing is checked before a command goes out, so say what that means.
-          Same look as the caution on the trouble codes screen. */}
+      {/* Nothing is checked before a command goes out, so say what that means. */}
       <p className="dtc-caution terminal-caution" id="terminal-caution">
         Commands go to the car exactly as typed. Some clear trouble codes or change settings in the car's modules.
       </p>

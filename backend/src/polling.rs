@@ -1,10 +1,7 @@
-//! Decides which reading to ask the car for next.
-//!
-//! An adapter answers one request at a time, and a cheap one manages about
-//! four a second. So there is one queue, not a timer per reading: whatever is
-//! most overdue for its own pace goes next. With a fast adapter every reading
-//! keeps its pace. With a slow one they all slow down together, and none is
-//! starved.
+//! Decides which reading to ask the car for next. An adapter answers one request at a
+//! time, and a cheap one about four a second, so there is one queue: whatever is most
+//! overdue for its own pace goes next. With a slow adapter all readings slow down
+//! together, and none is starved.
 //!
 //! No threads, clock or serial port in here, so it can be tested.
 
@@ -93,7 +90,6 @@ struct Task {
     since: Instant,
     last: Option<Instant>,
     order: usize,
-    /// Requests in a row without an answer
     misses: u32,
     ever_answered: bool,
 }
@@ -219,7 +215,6 @@ impl Default for SupportedPids {
 }
 
 impl SupportedPids {
-    /// Records one `01<base>` reply, the bits of every ECU combined.
     pub fn record(&mut self, base: u8, bits: u32) {
         for i in 0..32u8 {
             if let Some(pid) = base.checked_add(i + 1) {
@@ -301,7 +296,6 @@ mod tests {
         );
         assert_eq!(scheduler.next(now), Next::Ask("rpm".into()));
         scheduler.done("rpm", now, true);
-        // The faster of the two paces wins.
         assert!(wait(&scheduler, now) <= 250);
     }
 
@@ -338,7 +332,6 @@ mod tests {
         wanted.extend((0..10).map(|i| want(&format!("s{i}"), Pace::Slow, List)));
         wanted.push(want("odometer", Pace::Rare, List));
         scheduler.want(&wanted, Instant::now());
-        // Everything has been tried once within seconds.
         let first = run(
             &mut scheduler,
             Duration::from_millis(250),
@@ -406,7 +399,6 @@ mod tests {
         scheduler.want(&wanted, Instant::now());
         let minutes = Duration::from_secs(300);
         let asked = run(&mut scheduler, Duration::from_millis(180), minutes, |_| true);
-        // Every 2.5 s or better, so a widget never says its value is old.
         assert!(asked["screen0"] >= 120, "{asked:?}");
         assert!(asked["fast0"] >= 120, "{asked:?}");
         assert!(asked["n12"] >= 24 && asked["s4"] >= 24, "{asked:?}");
@@ -444,7 +436,6 @@ mod tests {
         assert!(pids.worth_asking(0x42), "that range never answered");
         pids.none_after(0x20);
         assert!(!pids.worth_asking(0x42) && !pids.worth_asking(0xFF));
-        // The last range ends at FF without overflowing.
         pids.record(0xE0, u32::MAX);
         assert!(pids.worth_asking(0xFF));
     }

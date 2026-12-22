@@ -122,7 +122,6 @@ export const MONITOR_TESTS = [
   ]),
 ];
 
-/** The backend adds the request to names that a plain reading also has. */
 const SHARED = /^(Engine oil temperature|Oil pressure|.* tire pressure)$/;
 const makerReading = (code: string, to: string, name: string, system: string, unit: string, value: number | null, confidence = "confirmed", states: Record<string, string> | null = null, high = 200) => ({
   reading: {
@@ -191,7 +190,6 @@ export const MAKER_HIDDEN = [
   number("mfr.200-203.2104.0-24", -1.2, "°"),
 ];
 
-/** The plain readings those fill, and what the backend makes of them. */
 export const MAKER_COMMON: { id: string; name: string; from: number; unit: string; value: number; text?: string }[] = [
   { id: "car.oil_pressure", name: "Oil pressure", from: 1, unit: "kPa", value: 235 },
   { id: "car.transmission_temperature", name: "Transmission temperature", from: 4, unit: "°C", value: 81 },

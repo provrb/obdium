@@ -1,6 +1,4 @@
-/* PID List and I/M Readiness screens. Both are a toolbar over a list of
-   rows, each row ending in a small status tag (the same tags the serial
-   port list uses). */
+/* PID List and I/M Readiness screens. Both are a toolbar over a list of rows. */
 
 /* ---------------------------------------------------------------- toolbar */
 
@@ -10,8 +8,6 @@
   gap: 8px;
   margin-bottom: 14px;
 }
-
-/* Filter tabs: ALL / SUPPORTED / NOT SUPPORTED / CUSTOM, each with a count */
 
 /* Buttons sit on the left, as on every other screen; the tabs go right. */
 .pid-filters {
@@ -69,8 +65,7 @@
 
 /* ------------------------------------------------- adding a PID: a panel */
 
-/* Between the toolbar and the list, framed like the list beneath it: the
-   fields in one row with their labels above, then the hint and actions. */
+/* The fields in one row with their labels above, then the hint and actions. */
 .pid-form {
   flex: none;
   margin-bottom: 14px;
@@ -319,7 +314,6 @@
   text-overflow: ellipsis;
 }
 
-/* The request that reads this PID, e.g. "01 0C" */
 .pid-row-code {
   flex: 0 0 auto;
   color: var(--faint);
@@ -355,8 +349,6 @@
 .readiness-row.unsupported .readiness-row-name {
   color: var(--faint);
 }
-
-/* A PID's details, shown when its row is clicked */
 
 .pid-row-details {
   display: none;
@@ -412,8 +404,6 @@
   background-color: var(--raised-2);
   color: var(--fainter);
 }
-
-/* How many of the vehicle's monitors are ready, as a bar */
 
 .readiness-progress {
   flex: 0 0 auto;

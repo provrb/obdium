@@ -1,11 +1,7 @@
-//! Car check: the few readings that say how a car is doing, read once, for a
-//! page that shows them together. Mileage, battery, temperatures, tires, oil
-//! and the faults its other computers have stored.
-//!
-//! Only reads. Everything it asks is something another page asks too; this
-//! only picks the short list, so nobody has to open each page. Values are
-//! sent in standard units (km, °C, kPa): the window converts them, and can
-//! compare them with the last check whatever units were chosen then.
+//! The few readings that say how a car is doing, read once, and the faults its other
+//! computers have stored. Only reads. Values are sent in standard units (km, °C, kPa):
+//! the window converts them, and can compare them with the last check whatever units were
+//! chosen then.
 
 use std::collections::{HashMap, HashSet};
 
@@ -23,7 +19,6 @@ use crate::survey::Survey;
 const ENGINE_SPEED: &str = "obd.01.0C";
 const ODOMETER: &str = "obd.01.A6";
 
-/// Standard readings, which most cars since about 2008 have some of.
 const STANDARD: &[&str] = &[
     ENGINE_SPEED, ODOMETER, "obd.01.42", "obd.01.05", "obd.01.5C", "obd.01.31", "obd.01.21", "obd.01.B2",
 ];
@@ -46,7 +41,6 @@ pub struct Found {
     pub unit: String,
 }
 
-/// The mileage one computer keeps.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Odometer {
     /// The computer's address, or None for the standard reading
@@ -57,7 +51,6 @@ pub struct Odometer {
     pub sure: bool,
 }
 
-/// What one of the car's computers has stored.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Faults {
     pub computer: String,
@@ -73,7 +66,6 @@ pub struct CarCheck {
     pub values: Vec<Found>,
     pub odometers: Vec<Odometer>,
     pub faults: Vec<Faults>,
-    /// Ended before everything was asked
     pub stopped: bool,
 }
 
@@ -257,7 +249,6 @@ mod tests {
         (found, steps)
     }
 
-    /// The adapter settings that aim at the computers of a Buick Encore.
     fn encore() -> Vec<(&'static str, &'static str)> {
         let mut script: Vec<(&str, &str)> = [
             "ATSH7DF", "ATAR", "ATSH241", "ATCRA641", "ATSH7E0", "ATCRA7E8", "ATSH7E1", "ATCRA7E9", "ATSH7E2", "ATCRA7EA",

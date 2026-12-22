@@ -1,5 +1,4 @@
-// What the new navigation shows and remembers: the pages, the open Space,
-// and the sidebar's width, collapsed state and open sections.
+// What the sidebar shows and remembers.
 
 import { createStore } from "../../src/lib/store";
 import { setNavigator, showScreen, ui, type ScreenId } from "../../src/state/ui";
@@ -91,7 +90,6 @@ export function toggleSection(section: SectionId) {
   }));
 }
 
-// Delay the action itself, including creation, until the user decides.
 function defer(action: () => void) {
   if (nav.get().saving) return true;
   if (!nav.get().dirty) return false;
@@ -121,7 +119,6 @@ export function openSpace(id: string) {
   if (ui.get().screen !== "space") showScreen("space");
 }
 
-/** Makes a Space from a template (or blank) and opens it. */
 export async function createAndOpen(templateId?: string) {
   if (defer(() => void createAndOpen(templateId))) return;
   const id = await createSpace(templateId);

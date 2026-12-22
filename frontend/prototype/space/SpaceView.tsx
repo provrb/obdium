@@ -1,10 +1,7 @@
-// An open Space: its widgets on the 12-column grid, and edit mode.
-//
-// Edit mode works on a copy. Every change goes on an undo stack; Done keeps
-// the result, Cancel puts back the Space as it was when editing began.
-// Dragging previews free placements and swaps. Arrow keys move, Shift +
-// arrows resize it, Enter opens its settings, Delete removes it, Ctrl Z /
-// Ctrl Shift Z undo and redo. What the keyboard did is also said aloud.
+// An open Space, and its edit mode, which works on a copy: Done keeps the result, Cancel puts
+// back the Space as it was. Arrow keys move a widget, Shift + arrows resize it, Enter opens
+// its settings, Delete removes it, Ctrl Z / Ctrl Shift Z undo and redo. What the keyboard did
+// is also said aloud.
 
 import { Copy, Download, Pencil, Plus, Redo2, SlidersHorizontal, Trash2, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -31,7 +28,6 @@ import { demandOf, KIND_NAMES, WidgetBody, widgetTitle } from "./Widgets";
 import { WidgetSettings } from "./WidgetSettings";
 
 interface History {
-  /** As it was when editing began, for Cancel. */
   base: Widget[];
   past: Widget[][];
   present: Widget[];
@@ -73,8 +69,7 @@ export function SpaceView() {
   const editing = history !== null;
   const widgets = history?.present ?? saved;
   const note = useLinkNote();
-  // A Space just made opens with its name ready to type, as a new document
-  // does in Notion or Google Docs.
+  // A Space just made opens with its name ready to type.
   const [renaming, setRenaming] = useState(false);
   const [exporting, setExporting] = useState(false);
 
@@ -158,7 +153,6 @@ export function SpaceView() {
               : // The rest was set for the old reading.
                 { ...w, bindings: result.bindings, label: undefined, min: undefined, max: undefined, precision: undefined }) : w)));
     } else if (result.separate && result.bindings.length > 1) {
-      // A graph for each reading, placed one after another.
       const size = SIZES.graph.default;
       const added: Widget[] = [];
       for (const binding of result.bindings.slice(0, MAX_WIDGETS - widgets.length)) {
@@ -408,8 +402,7 @@ export function SpaceView() {
   );
 }
 
-/** A Space with nothing in it: what goes in one, how to add the first
- *  widget, and the templates to start from instead. */
+/** What goes in a Space, how to add the first widget, and the templates to start from instead. */
 function EmptySpace({ editing, readOnly, onAdd, onTemplate }: { editing: boolean; readOnly: boolean; onAdd: () => void; onTemplate: (template: Template) => void }) {
   return (
     <div className="sp-start">
@@ -637,9 +630,8 @@ function Canvas({
     };
   }, [drag, update, onChange]);
 
-  // Widgets that change place glide there instead of jumping, as icons do
-  // on a phone's home screen. Positions are kept relative to the canvas,
-  // so scrolling doesn't count as moving.
+  // Widgets that change place glide there instead of jumping. Positions are kept relative to
+  // the canvas, so scrolling doesn't count as moving.
   useLayoutEffect(() => {
     const root = canvas.current;
     if (!root) return;

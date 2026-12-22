@@ -6,8 +6,7 @@
 //! obd.01.0C@7E9    the same, as reported by ECU 7E9
 //! obd.02.05        coolant temperature in the freeze frame
 //! adapter.voltage  the adapter's supply voltage (ATRV)
-//! car.gear         a reading many cars have, that each maker sends its own
-//!                  way (`common.rs`)
+//! car.gear         a reading many cars have (`common.rs`)
 //! vehicle.engine_running   derived from engine speed
 //! dtc.stored       trouble codes, refreshed on demand (read only)
 //! mfr.7E0-7E8.221940.0-8   a maker reading: who is asked and who answers
@@ -15,14 +14,11 @@
 //!                  request, then the first bit and how many
 //! ```
 //!
-//! Parsing is strict: a document may only name readings from this grammar,
-//! and nothing in an id can become a command. In particular there is no way
-//! to name an AT command other than through `adapter.*`, whose paths are a
-//! fixed list, or a service that writes (04 clears codes and is not allowed).
+//! Parsing is strict: nothing in an id can become a command. There is no way to name an
+//! AT command, or a service that writes (04 clears codes and is not allowed).
 
 use std::fmt;
 
-/// What a source produces, so a binding can be checked against a slot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceKind {
     Number,
@@ -136,20 +132,15 @@ pub struct SourceId {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SourceIdError {
-    /// Not of the form `namespace.path[@ecu]`, or an unknown namespace/path.
     Malformed,
-    /// A real namespace that a Space can't use yet: `calc.*` (user
-    /// expressions) arrives in a later phase.
+    /// `calc.*` (user expressions), which a Space can't use yet.
     NotYetSupported,
-    /// A service that isn't a read of live or stored data.
     ServiceNotAllowed,
-    /// `@ecu` on a source that doesn't come from an ECU.
     EcuNotAllowed,
 }
 
-/// Services a Space may read: current data, freeze frame, vehicle info.
-/// Never 03/07/0A through this path (codes come through `dtc.*`), and never
-/// 04 (clears codes) or 08 (component control).
+/// Never 03/07/0A through this path (codes come through `dtc.*`), and never 04 (clears
+/// codes) or 08 (component control).
 const ALLOWED_SERVICES: [u8; 3] = [0x01, 0x02, 0x09];
 
 fn hex_byte(text: &str) -> Option<u8> {
@@ -303,7 +294,6 @@ mod tests {
 
     #[test]
     fn refuses_anything_that_is_not_a_read() {
-        // Clearing codes and component control are not readings.
         assert_eq!(
             SourceId::parse("obd.04.00"),
             Err(SourceIdError::ServiceNotAllowed)

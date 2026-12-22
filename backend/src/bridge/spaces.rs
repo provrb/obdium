@@ -1,12 +1,6 @@
-//! Tauri commands for the Spaces library (`obdium::space::store`).
-//!
-//! These are the app's first `invoke` commands: everything else still talks
-//! through events. Commands suit Spaces because every call is a request
-//! with one answer (load, save, delete), and a refused save has to come
-//! back to the caller that made it.
-//!
-//! Import and export open their file dialogs here, in Rust, so the page
-//! never hands the backend a path to read or write.
+//! Tauri commands for the Spaces library (`obdium::space::store`). Commands rather than
+//! events, because a refused save has to come back to the caller that made it. File
+//! dialogs open here, so the page never hands the backend a path to read or write.
 
 use std::{
     fs,
@@ -28,7 +22,6 @@ use tauri_plugin_dialog::DialogExt;
 /// The library, opened at startup. `None` if its folder couldn't be made;
 /// every command then says why instead of the app failing to start.
 pub struct Spaces {
-    /// Shared with the agent tools.
     pub store: SharedStore,
     /// The Space being edited on screen, which agents then leave alone.
     pub editing: Arc<Mutex<Option<String>>>,
@@ -203,7 +196,6 @@ pub fn spaces_save(
     with_store(&spaces, |store| Ok(store.save(doc, base_revision)?))
 }
 
-/// Moves a Space to the trash. Nothing is deleted for good here.
 #[tauri::command]
 pub fn spaces_delete(spaces: State<'_, Spaces>, id: String) -> Answer<()> {
     with_store(&spaces, |store| Ok(store.delete(&id)?))
@@ -224,13 +216,11 @@ pub fn spaces_mark_opened(spaces: State<'_, Spaces>, id: String) -> Answer<()> {
     with_store(&spaces, |store| Ok(store.mark_opened(&id)?))
 }
 
-/// What exporting would include, for the person to check first.
 #[tauri::command]
 pub fn spaces_export_review(spaces: State<'_, Spaces>, id: String) -> Answer<ExportReview> {
     with_store(&spaces, |store| Ok(portable::review(&store.load(&id)?.doc)))
 }
 
-/// File names stay simple: letters, digits, spaces and a few marks.
 fn file_name_for(name: &str) -> String {
     let clean: String = name
         .chars()
@@ -334,7 +324,6 @@ pub fn spaces_erase(spaces: State<'_, Spaces>, ids: Vec<String>) -> Answer<()> {
     with_store(&spaces, |store| Ok(store.erase(&ids)?))
 }
 
-/// Which Space is being edited on screen, if any.
 #[tauri::command]
 pub fn spaces_editing(spaces: State<'_, Spaces>, id: Option<String>) {
     *spaces.editing.lock().unwrap_or_else(|p| p.into_inner()) = id;

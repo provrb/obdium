@@ -1,5 +1,4 @@
-// How the results of the car's own tests (service 06) are worded and sorted.
-// The numbers come from backend/src/mid.rs.
+// The results of the car's own tests (service 06). The numbers come from backend/src/mid.rs.
 
 import { preferredUnit, toShown } from "../../prototype/space/units";
 import type { UnitPreferences } from "../state/settings";
@@ -30,8 +29,7 @@ export const OUTCOME_TEXT: Record<Outcome, string> = {
   "not-run": "Not run yet",
 };
 
-/** A result and its limits in the units chosen in Preferences. Whether it
- *  passed was decided on the numbers the car sent, so that stays. */
+/** Whether it passed was decided on the numbers the car sent, so that stays. */
 export function inChosenUnits(t: MonitorTest, chosen: UnitPreferences): MonitorTest {
   // Vapour tests are sent in Pa. That stays, unless pressures are in psi.
   const small = t.unit === "Pa" && preferredUnit("kPa", chosen) === "psi";
@@ -71,7 +69,6 @@ export function limitsText(t: MonitorTest) {
   return "No limit";
 }
 
-/** Failed first, then what ran, then what has not. */
 export function sortTests(tests: MonitorTest[]) {
   const order: Record<Outcome, number> = { failed: 0, passed: 1, "not-run": 2 };
   return [...tests].sort((a, b) => order[a.outcome] - order[b.outcome] || a.monitorId - b.monitorId || a.testId - b.testId);

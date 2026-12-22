@@ -6,18 +6,11 @@ impl VIN {
     pub fn get_vin_schema_id(&self) -> Result<i64, Error> {
         let model_year = self.get_model_year()?;
         let vin_schema_id = *self.vin_schema_id.get_or_init(|| {
-            // The closure must return Result<i64, VinError>
             let key = self.as_key();
             let wmi_id = self.get_wmi_id().unwrap_or(-1); // This is okay because the query will return no results.
 
-            // Look for model.
-            // Element Id for model is 28.
-            // Check if pattern matches keys
-            //      They match:
-            //          Check Wmi_VinSchema
-            //          - Ensure model year is in range 'YearFrom' - 'YearTo'
-            //          - Ensure WmiId == wmi_id
-            //          If these conditions are met, this is the VinSchemaId
+            // The schema is one with a pattern for the model (element 28) that fits this
+            // VIN, for the right model year and WMI.
 
             let con = match self.vpic_connection() {
                 Ok(c) => c,
@@ -33,7 +26,6 @@ impl VIN {
             let mut matched_schema_ids = Vec::new();
 
             while let Ok(State::Row) = statement.next() {
-                // this is where you would check the pattern from Pattern matches the key.
                 let pattern = match statement.read::<String, _>("Keys") {
                     Ok(p) => p,
                     Err(_) => return -1,
@@ -91,7 +83,7 @@ impl VIN {
         data.4.parse().map_err(|_| Error::ParseError)
     }
 
-    /// Similiar means they have the same OrgId as each other
+    /// Similar means they have the same OrgId.
     pub fn get_similiar_vin_schema_ids(&self) -> Result<Vec<i64>, Error> {
         let org_id = self.get_organization_id()?;
         let wmi_id = self.get_wmi_id()?;
@@ -122,13 +114,6 @@ impl VIN {
     }
 
     pub fn get_vspec_schema_id(&self) -> Result<i64, Error> {
-        // query VehicleSpecSchema with MakeId
-        // save all rows 'Id'
-        // iterate through all rows 'Id' that matched with 'MakeId'
-        // query VehicleSpecSchema_Model with 'Id' comparing ModelId to 'ModelId'
-        //      if match return Id
-        //      No match: Error no result found
-
         let con = self.vpic_connection()?;
         let make_id = self.get_make_id()?;
         let model_id = self.get_model_id()?;

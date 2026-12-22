@@ -1,5 +1,4 @@
 // The vehicle's emissions self-tests (monitors), as it last reported them.
-// The Readiness screen and the Readiness widget both show these.
 
 import { createStore } from "../lib/store";
 import { emit, listen } from "../tauri";
@@ -16,8 +15,7 @@ export type Status = "ready" | "not-ready" | "unsupported";
 
 export const readiness = createStore({ tests: [] as Test[], loading: false });
 
-// A monitor the vehicle has is either ready (its self-test has finished) or
-// not ready yet. One it does not have is not supported.
+// Ready means its self-test has finished.
 export function statusOf(test: Test): Status {
   if (!test.available) return "unsupported";
   return test.complete ? "ready" : "not-ready";
@@ -29,8 +27,6 @@ export const STATUS_TEXT: Record<Status, string> = {
   unsupported: "Not supported",
 };
 
-/** What still needs to run comes first, then what is done, then the
- *  monitors this vehicle does not have. */
 const ORDER: Record<Status, number> = { "not-ready": 0, ready: 1, unsupported: 2 };
 export const inOrder = (tests: Test[]) => [...tests].sort((a, b) => ORDER[statusOf(a)] - ORDER[statusOf(b)]);
 

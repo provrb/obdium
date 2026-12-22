@@ -1,18 +1,11 @@
-//! Volkswagen's own transport protocol, TP 2.0. Cars of the group from about
-//! 2003 to 2013 have computers, the engine's usually among them, that answer
-//! maker requests only this way.
+//! Volkswagen's own transport protocol, TP 2.0. Cars of the group from about 2003 to 2013
+//! have computers, the engine's usually among them, that answer maker requests only this
+//! way.
 //!
-//! It is a conversation: a channel is opened by asking on CAN id 200, the
-//! computer names the ids to go on with, and every few frames are confirmed.
-//! Inside it goes KWP 2000, of which only the requests in `READS` are ever
-//! sent: starting a session to read in, reading one block of values, the
-//! computer's part number and its stored faults. Nothing here can write,
-//! clear or test anything, and the VIN (1A 90, or the engine's block 81) is
-//! never asked for.
-//!
-//! The adapter has to send frames as they are, at their own length, and to
-//! the id it is told. Whatever was set for that is undone by
-//! `OBD::close_channel`.
+//! A channel is opened by asking on CAN id 200, the computer names the ids to go on with,
+//! and every few frames are confirmed. Inside it goes KWP 2000, of which only the
+//! requests in `READS` are ever sent. Nothing here can write, clear or test anything, and
+//! the VIN is never asked for.
 
 use std::time::Duration;
 
@@ -30,7 +23,6 @@ fn reads(code: &str) -> bool {
 
 /// The id every channel is asked for on. Who answers adds its own number.
 pub const OPEN: &str = "200";
-/// The id we tell the computer to send to.
 const RECEIVE: &str = "300";
 /// What the adapter waits for another frame, in units of 4 ms: 100 ms. The
 /// computer repeats itself when a confirmation takes longer.
@@ -48,7 +40,6 @@ const BUSY_PAUSE: Duration = Duration::from_millis(if cfg!(test) { 1 } else { 50
 /// How often to listen on when a reply isn't there or isn't whole yet.
 const MOST_ROUNDS: u32 = 24;
 
-/// An open channel.
 #[derive(Debug)]
 pub(crate) struct Channel {
     /// The computer's number, "01" for the engine
@@ -80,7 +71,6 @@ impl Request {
     }
 }
 
-/// The data of the frames from one id, in order.
 fn frames(raw: &str, from: &str) -> Vec<Vec<u8>> {
     raw.split(['\r', '\n'])
         .filter_map(|line| {
@@ -94,11 +84,9 @@ fn frames(raw: &str, from: &str) -> Vec<Vec<u8>> {
         .collect()
 }
 
-/// Replies as they come in.
 #[derive(Default)]
 struct Incoming {
     data: Vec<u8>,
-    /// Those that are whole.
     messages: Vec<Vec<u8>>,
     closed: bool,
 }
@@ -248,7 +236,6 @@ impl OBD {
         Ok(())
     }
 
-    /// Sends a KWP 2000 request in the open channel and waits for its answer.
     fn talk(&mut self, request: &str, raw: &mut String) -> Result<Vec<u8>, Failed> {
         let mut channel = self.channel.take().ok_or(Failed::Silent)?;
         let answer = self.talk_in(&mut channel, request, raw);
@@ -395,7 +382,6 @@ pub(crate) mod tests {
             }
         }
 
-        /// What it sends before it wants to hear something.
         fn send_queue(&mut self) -> Vec<Vec<u8>> {
             let mut sent = vec![];
             if let Some(frame) = &self.unconfirmed {
@@ -608,7 +594,6 @@ pub(crate) mod tests {
         assert_eq!((asked("01C00010000301"), asked("A8")), (3, 0));
         assert_eq!(obd.ask_computer(&block("02", 1)), Reply::Data(FIRST.to_vec()));
         assert_eq!((asked("02C00010000301"), asked("A8")), (1, 1));
-        // An ordinary request closes it first.
         assert_eq!(obd.rpm().value, 780.0);
         let log = log.lock().unwrap();
         let end: Vec<&str> = log.iter().rev().take(10).rev().map(String::as_str).collect();
@@ -662,7 +647,6 @@ pub(crate) mod tests {
         assert_eq!(obd.ask_computer(&block("01", 1)), Reply::Data(FIRST.to_vec()));
     }
 
-    /// Everything a check does, for the Golf this was made for.
     #[test]
     fn a_whole_check_finds_the_blocks() {
         use crate::{maker::find, scalar::UnitPreferences, survey::Survey};

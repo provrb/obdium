@@ -1,13 +1,9 @@
-/* Vin that is apart of the header in all screens */
-
 .vin {
   font-size: 16px;
   color: var(--text-soft);
   margin-left: 1px;
   font-weight: 500;
 }
-
-/* Components of the vin screen */
 
 .car-image {
   height: 215px;
@@ -66,8 +62,7 @@
   font: 13px/1.5 var(--ui, "Montserrat", sans-serif);
 }
 
-/* Live data's cards. The values here are words as often as numbers, so
-   they are a size down and wrap. */
+/* The values here are words as often as numbers, so they are a size down and wrap. */
 .vin-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
@@ -88,7 +83,6 @@
   text-transform: uppercase;
   overflow-wrap: break-word;
 }
-/* A phrase rather than a value: two or three lines, not five. */
 .vin-grid .vin-value.long {
   font-size: 0.95rem;
   line-height: 1.35;

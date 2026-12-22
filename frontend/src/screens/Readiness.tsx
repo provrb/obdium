@@ -1,6 +1,3 @@
-// I/M Readiness screen: which of the vehicle's emissions self-tests
-// (monitors) have finished running.
-
 import { useEffect } from "react";
 import { NotConnected } from "../components/NotConnected";
 import { saveFile } from "../lib/saveFile";
@@ -11,7 +8,6 @@ import { inOrder, readiness, readTests, STATUS_TEXT, statusOf, type Status, type
 import { reportMatches, useSearchQuery } from "../state/ui";
 import { Screen } from "./Screen";
 
-// What search and the export use.
 const STATUS_LABELS: Record<Status, string> = {
   ready: "READY",
   "not-ready": "NOT READY",

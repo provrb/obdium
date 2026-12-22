@@ -1,6 +1,3 @@
-// Recordings: what was read on a drive or a test, to play back through
-// Spaces, Live data and Graphs. They stay on this computer.
-
 import { Circle, Pencil, Play, Square, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { scrollFade } from "../../src/lib/scrollFade";

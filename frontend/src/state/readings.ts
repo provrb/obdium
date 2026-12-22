@@ -1,5 +1,4 @@
-// Live readings from the backend's update-card events: the OBD Overview's
-// cards, and the latest value of everything the Graphs screen can plot.
+// Live readings from the backend's update-card events.
 
 import { createStore } from "../lib/store";
 import { connection } from "./connection";
@@ -37,7 +36,6 @@ export const dashboard = createStore({
 });
 
 export const graphReadings = createStore({
-  /** By upper-case name. */
   readings: new Map<string, Reading>(),
 });
 
@@ -61,7 +59,6 @@ const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 listen<CardPayload>("update-card", showReading);
 
-/** Puts a reading on Live data and in the Graphs list. */
 export function showReading(payload: CardPayload) {
   if (dashboard.get().paused) return;
 
@@ -84,8 +81,7 @@ export function resetReadings() {
   graphReadings.set({ readings: new Map() });
 }
 
-// A reading joins the Graphs list the first time real data arrives for it,
-// so everything listed can be graphed.
+// A reading joins the Graphs list the first time real data arrives for it.
 function updateGraphReading(payload: CardPayload) {
   const name = payload.name?.trim().toUpperCase();
   // Words can't be drawn as a line.
@@ -116,7 +112,6 @@ export function clearCards() {
   dashboard.set({ cards: [] });
 }
 
-/** Clicking a card stops it updating and moves it to the end; again undoes it. */
 export function toggleDimmed(name: string) {
   const { cards } = dashboard.get();
   const card = cards.find((c) => c.name === name);

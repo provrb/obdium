@@ -1,15 +1,11 @@
-// Learning names: the backend reads the car's blocks over and over, next to
-// standard readings (backend/src/bridge/learn.rs). A block value that keeps
-// to one standard reading while that reading changes is the same thing, and
-// takes its name. Names learned are kept for the car, and only ever named
-// from what that car did. A published name still wins, unless nobody checked
-// it on a car like this one.
+// Learning names: the backend reads the car's blocks over and over, next to standard readings
+// (backend/src/bridge/learn.rs). A block value that keeps to one standard reading while that
+// reading changes is the same thing, and takes its name. A published name still wins, unless
+// nobody checked it on a car like this one.
 
 import { createStore } from "../lib/store";
 import { emit, listen } from "../tauri";
 import { isMeasured as isBlock, kindOf, publishedOf, setLearned } from "./blocks";
-
-// ------------------------------------------------------------ the twins
 
 /** What a standard reading is called once it names a block value, and what
  *  kind of value that is. Keyed by the card name the backend sends. */
@@ -49,8 +45,6 @@ const KIND_OF_TWIN = Object.fromEntries(Object.values(TWINS));
  *  if nothing else matches as well, and the value has no published name. */
 const STEADY = new Set(["Barometric pressure", "Outside temperature", "Supply voltage"]);
 
-// ------------------------------------------------- the published names
-
 const PLACE = /^mfr\.200-2([0-9A-F]{2})\.21([0-9A-F]{2})\.(\d+)-24$/;
 
 interface Published {
@@ -83,14 +77,12 @@ const SAME: string[][] = [
 
 const plain = (name: string) => name.toLowerCase().replace(/\(.*?\)/g, "").replace(/\s+/g, " ").trim();
 
-/** Whether a published name and a learned one say the same thing. */
 function agrees(publishedName: string, learned: string) {
   const [a, b] = [plain(publishedName), plain(learned)];
   return a === b || SAME.some((group) => group.includes(a) && group.includes(b));
 }
 
-/** How a value may be named after a standard reading: not at all, only if
- *  it keeps close, or as usual. With no id, as usual. */
+/** With no id, as usual. */
 function allowed(id: string | undefined, twin: string): "no" | "close" | "yes" {
   const kind = KIND_OF_TWIN[twin];
   const mine = id && kind ? published(id, kind) : null;
@@ -146,8 +138,6 @@ const kind = (unit: string) => {
   return k === "Plain" ? "Number" : k;
 };
 
-// ---------------------------------------------------------- the matching
-
 export interface Series {
   at: number[];
   value: number[];
@@ -170,9 +160,10 @@ export type Verdict =
   /** Not enough seen yet. */
   | { state: "waiting" };
 
-/** The twin's value at `at`, between the readings either side. None while
- *  it was changing by more than `still` then: a block read at that moment
- *  could have caught any value in between. */
+/**
+ * None while it was changing by more than `still`: a block read at that moment could have
+ * caught any value in between.
+ */
 function valueAt(series: Series, at: number, gap: number, still: (value: number) => number): number | null {
   const { at: times, value } = series;
   let high = times.findIndex((time) => time >= at);
@@ -244,8 +235,7 @@ function spread(series: Series) {
   return series.value.length ? Math.max(...series.value) - Math.min(...series.value) : 0;
 }
 
-/** What a block value is, from what it and the standard readings did. Its
- *  id says what was published for it, which some names can't replace. */
+/** `id` says what was published for it, which some names can't replace. */
 export function judge(block: Series, twins: Twin[], id?: string): Verdict {
   const mine = kind(block.unit);
   if (!mine) return { state: "none" };
@@ -274,9 +264,7 @@ export function judge(block: Series, twins: Twin[], id?: string): Verdict {
     const best = agree.sort((a, b) => b.hits - a.hits)[0];
     return { state: "maybe", names: unique(agree.map((one) => one.twin.name)), twin: best.twin.id };
   }
-  // A twin is ruled out once one of the two moved and they parted ways. It
-  // is none of them once all are ruled out, there are none of its kind, or
-  // a good while has passed without any agreeing.
+  // A twin is ruled out once one of the two moved and they parted ways.
   const mineMoved = spread(block) >= 4 * tolerance(mine, block.unit, block.value[0] ?? 0);
   const ruledOut = (one: Fit) => one.pairs >= ENOUGH && one.hits < AGREES && (one.swung || mineMoved);
   const seen = block.value.length;
@@ -304,8 +292,6 @@ export function tip(verdicts: Map<string, Verdict>, units: Map<string, string>, 
   return "Leave the engine running. Names appear as each one is settled.";
 }
 
-// ------------------------------------------------------------ the store
-
 export interface Learned {
   name: string;
   /** The standard reading it matched */
@@ -315,14 +301,12 @@ export interface Learned {
 interface Session {
   started: number;
   rounds: number;
-  /** How many block values are being learned */
   total: number;
   /** Blocks still being read: those with a value not settled yet */
   reading: number;
 }
 
 export const learning = createStore({
-  /** Null when not learning. */
   session: null as Session | null,
   /** What each block value seems to be so far, this session. */
   verdicts: new Map<string, Verdict>(),
@@ -388,7 +372,6 @@ export function onValues(run: (latest: Latest) => void) {
   showValues = run;
 }
 
-/** Forgets what was learned for this car. */
 export function forgetLearned() {
   learning.set({ learned: {}, verdicts: new Map(), last: null });
   keep();
@@ -396,7 +379,6 @@ export function forgetLearned() {
   changed?.();
 }
 
-// The samples of this session.
 let blocks = new Map<string, Series>();
 let twins = new Map<string, Twin>();
 let names = new Map<string, string>();
@@ -404,7 +386,6 @@ let units = new Map<string, string>();
 /** The block values the backend is still asked to read. */
 let wanted: string[] = [];
 
-/** Starts learning the block values in `ids`: those the car answered. */
 export function startLearning(ids: string[]) {
   if (learning.get().session) return;
   const learnable = ids.filter(isBlock);
@@ -547,16 +528,14 @@ function judgeAll() {
   }
 }
 
-/** A value's learned name after this verdict: a new one, the one it had, or
- *  none once the car clearly showed otherwise, whichever session named it. */
+/** Its new name, the one it had, or none once the car clearly showed otherwise. */
 export function revise(was: Learned | undefined, verdict: Verdict, block: Series, all: Twin[]): Learned | undefined {
   if (verdict.state === "named") return was?.name === verdict.name ? was : { name: verdict.name, twin: verdict.twin };
   if (verdict.state === "none" && was && contradicts(block, all, was.twin)) return undefined;
   return was;
 }
 
-/** Whether a value has mostly stopped agreeing with the twin it was named
- *  after: not a slip at a moment of change, but most of the time. */
+/** Not a slip at a moment of change, but most of the time. */
 function contradicts(block: Series, all: Twin[], twinId: string) {
   const twin = all.find((one) => one.id === twinId);
   const mine = kind(block.unit);

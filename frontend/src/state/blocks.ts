@@ -1,8 +1,6 @@
-// Values in blocks, from the older computers of Volkswagens and their
-// relatives. There are thousands a car could have, so the backend
-// (backend/src/blocks.rs) doesn't list them. Their ids say all there is to
-// know: which computer, which block and which place in it. The same goes for
-// what those computers say about themselves and the faults they have stored.
+// Values in blocks, from the older computers of Volkswagens and their relatives. There are
+// thousands a car could have, so the backend (backend/src/blocks.rs) doesn't list them: their
+// ids say which computer, which block and which place in it.
 
 import { NAMED } from "./blockNames";
 import type { Confidence, MakerReading } from "./maker";
@@ -17,9 +15,10 @@ const TEXTS: Record<string, [string, string]> = {
   "1802FF00.0": ["Stored faults", "Faults"],
 };
 
-/** The computers asked for blocks, by their number (backend/src/blocks.rs).
- *  Each has the name the newer way of asking gives it, so a computer reached
- *  both ways shows once. */
+/**
+ * By their number (backend/src/blocks.rs). Each has the name the newer way of asking gives it,
+ * so a computer reached both ways shows once.
+ */
 export const BLOCK_COMPUTERS: Record<string, string> = {
   "01": "Engine",
   "02": "Transmission",
@@ -110,7 +109,6 @@ export function setLearned(names: Record<string, string>) {
 /** What each computer said about itself, by its number: part number (no
  *  spaces) and component name. */
 let idents: Record<string, { part: string; component: string }> = {};
-/** Takes the texts the computers sent, by reading id. */
 export function setIdents(texts: Record<string, string>) {
   idents = {};
   for (const [id, text] of Object.entries(texts)) {
@@ -128,21 +126,18 @@ const DIESEL_PARTS = ["028", "038", "03G", "03L", "03P", "045", "04L", "057", "0
 /** What their component names say: Bosch EDC, Siemens PPD, Delphi DCM. */
 const DIESEL_NAME = /\b(EDC|PPD|DCM|TDI|SDI)/i;
 
-/** The engine computer says it runs a diesel. The published engine layout is
- *  for petrol engines, so it isn't used for one. */
+/** The published engine layout is for petrol engines, so it isn't used for a diesel. */
 function diesel() {
   const engine = idents["01"];
   if (!engine) return false;
   return DIESEL_PARTS.some((start) => engine.part.startsWith(start)) || DIESEL_NAME.test(engine.component);
 }
 
-/** The published names for a computer's block, if they hold for it. */
 function named(computer: string, block: number) {
   if (computer === "01" && diesel()) return undefined;
   return NAMED[computer]?.[block];
 }
 
-/** A heading for a block: its number, and what its group is about if known. */
 function heading(computer: string, block: number) {
   // Shown under the computer's name, so the number is enough
   if (computer !== "01" || diesel()) return `Block ${block}`;
@@ -156,8 +151,7 @@ function knownName(computer: string, block: number, place: number, unit: string)
   return named(computer, block)?.values[place - 1]?.find(([, mustBe]) => mustBe === kind)?.[0] ?? null;
 }
 
-/** How sure a published name is: seen on a computer like this one, only
- *  published, or published nowhere. */
+/** Seen on a computer like this one, only published, or published nowhere. */
 function trust(computer: string, block: number, place: number): Confidence {
   const { sources, seen, family } = named(computer, block)!;
   if (!sources.length) return "unconfirmed";
@@ -173,7 +167,6 @@ export function publishedOf(computer: string, block: number, place: number, kind
   return { name, seen: name !== null && trust(computer, block, place) === "confirmed" };
 }
 
-/** Its published name, else what kind of value it is. */
 function nameOf(computer: string, block: number, place: number, unit: string) {
   const kind = kindOf(unit);
   return knownName(computer, block, place, unit) ?? (kind && kind !== "Plain" ? `${kind}, value ${place}` : `Value ${place}`);
@@ -196,9 +189,8 @@ export function blockReading(id: string, unit: string): MakerReading | null {
   if (!computer || !BLOCK_COMPUTERS[computer]) return null;
   const block = parseInt(code, 16);
   const place = Number(first) / 24 + 1;
-  // A name from a published layout that nobody checked on a car like this
-  // says so, as a reading from another model does. One published nowhere
-  // says it is not confirmed. A name made from the unit is only what it says.
+  // A name from a published layout that nobody checked on a car like this says so, as a
+  // reading from another model does.
   const published = knownName(computer, block, place, unit) !== null;
   const mine = learned[id];
   return {

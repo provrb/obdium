@@ -186,7 +186,6 @@ pub fn validate(doc: &SpaceDocument) -> Report {
         report.error("/id", IssueCode::InvalidId, "Not a lower-case UUID");
     }
 
-    // Meta
     let name = doc.meta.name.trim();
     if name.is_empty() {
         report.error("/meta/name", IssueCode::InvalidName, "A Space needs a name");
@@ -216,7 +215,6 @@ pub fn validate(doc: &SpaceDocument) -> Report {
         check_length(&mut report, "/meta/template/id", &template.id, MAX_ID);
     }
 
-    // Layout
     if doc.layout.columns != COLUMNS {
         report.error(
             "/layout/columns",
@@ -293,7 +291,6 @@ pub fn validate(doc: &SpaceDocument) -> Report {
         }
     }
 
-    // Widgets
     for (id, widget) in &doc.widgets {
         let path = format!("/widgets/{}", key(id));
         if !valid_widget_id(id) {

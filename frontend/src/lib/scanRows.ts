@@ -1,6 +1,4 @@
-// One scan as the homepage lists it: a row for each part the car answered
-// for, with all of what was found inside. A part it didn't answer for gets no
-// row, and is never called fine.
+// A part the car didn't answer for gets no row, and is never called fine.
 
 import { statusOf } from "../state/readiness";
 import type { UnitPreferences } from "../state/settings";
@@ -16,7 +14,6 @@ export interface ScanRow {
   say: string;
   more?: string;
   lines: Line[];
-  /** The panel with the whole story. */
   screen?: ScreenId;
 }
 
@@ -51,7 +48,6 @@ const since = (at: number) => (at >= midnight() ? "since the last scan" : `since
 const isAre = (names: string[], what: string) => `${names.join(" and ")} ${names.length > 1 ? "are" : "is"} ${what}`;
 const codesThat = (check: CarCheckResult, kind: "worse" | "better") => check.changes.flatMap((one) => (one.code && one.kind === kind ? [one.code] : []));
 
-/** What changed since the scan before, in a few words. */
 export function news(check: CarCheckResult): string {
   if (check.stopped) return "Scan stopped early";
   if (check.comparedWith === null) return "First scan";

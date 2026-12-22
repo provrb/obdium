@@ -1,5 +1,4 @@
-// The widgets a Space is built from. Each reads the telemetry store, and
-// each says why it has nothing to show instead of showing 0.
+// Each widget says why it has nothing to show instead of showing 0.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Select } from "../../src/components/Select";
@@ -54,7 +53,6 @@ export const KIND_NAMES: Record<WidgetKind, string> = {
   unknown: "Widget",
 };
 
-/** Kinds whose reading is picked from the list. */
 export const hasReading = (kind: WidgetKind) => ["value", "graph", "gauge", "bar", "list", "status"].includes(kind);
 
 /** What a widget is called: its own title, or what it reads. */
@@ -116,8 +114,6 @@ function past(source: SourceInfo, value: number | null, unit: string) {
 const NOT_RECORDED: SourceState = { kind: "unsupported", why: "Recordings only hold live readings" };
 
 const hasValue = (state: SourceState) => state.kind === "live" || state.kind === "stale";
-
-// ----------------------------------------------------------------- Value
 
 function ValueWidget({ widget }: { widget: Widget }) {
   useTelemetry(widget.bindings);
@@ -181,11 +177,8 @@ function Foot({ source, fallback, candidates }: { source: string; fallback: bool
   );
 }
 
-// ----------------------------------------------------------------- Gauge
-
-// Half a circle, the number sitting inside it and the ends of the range under
-// its two feet. All of it is drawn in the SVG, so it scales as one piece and
-// the number can't run into the arc at any widget size.
+// All of it is drawn in the SVG, so it scales as one piece and the number can't run into the
+// arc at any widget size.
 const ARC_START = 180;
 const ARC_SWEEP = 180;
 const DIAL = { x: 100, y: 96, r: 86 };
@@ -253,8 +246,6 @@ function GaugeWidget({ widget }: { widget: Widget }) {
   );
 }
 
-// ------------------------------------------------------------------- Bar
-
 function BarWidget({ widget }: { widget: Widget }) {
   useTelemetry(widget.bindings);
   const pick = resolve(widget.bindings);
@@ -279,7 +270,6 @@ function BarWidget({ widget }: { widget: Widget }) {
           <div className="wd-number">
             {formatValue(source, value, unitOf(pick.id), widget.precision)}
             <small>{unit}</small>
-            {/* Where the ends go when there's no room under the scale. */}
             <span className="wd-bar-span" aria-hidden="true">
               {low.toLocaleString()} to {high.toLocaleString()}
             </span>
@@ -299,8 +289,6 @@ function BarWidget({ widget }: { widget: Widget }) {
     </>
   );
 }
-
-// --------------------------------------------------------- Readings list
 
 function ListWidget({ widget }: { widget: Widget }) {
   useTelemetry(widget.bindings);
@@ -338,8 +326,6 @@ function ListWidget({ widget }: { widget: Widget }) {
     </>
   );
 }
-
-// ----------------------------------------------------------------- Graph
 
 function GraphWidget({ widget, onWindow, still }: { widget: Widget; onWindow?: (seconds: number) => void; still?: boolean }) {
   useTelemetry(widget.bindings);
@@ -443,7 +429,6 @@ function GraphWidget({ widget, onWindow, still }: { widget: Widget; onWindow?: (
               return (
                 <g key={marker.id} className="wd-mark">
                   <line x1={x} x2={x} y1="0" y2={size.h} />
-                  {/* Room to point at it. */}
                   <rect x={x - 5} y="0" width="10" height={size.h}>
                     <title>{momentText(marker.t) + (marker.note && `: ${marker.note}`)}</title>
                   </rect>
@@ -489,8 +474,6 @@ function GraphWidget({ widget, onWindow, still }: { widget: Widget; onWindow?: (
   );
 }
 
-// ----------------------------------------------------------------- Status
-
 function StatusWidget({ widget }: { widget: Widget }) {
   useTelemetry(["obd.01.0C"]);
   useStore(connection, (s) => `${s.connected}${s.vehicleQuiet}${s.demo}`);
@@ -520,8 +503,6 @@ function StatusWidget({ widget }: { widget: Widget }) {
     </>
   );
 }
-
-// ----------------------------------------------------------------- Notes
 
 function NotesWidget({ widget, onText }: { widget: Widget; onText?: (text: string) => void }) {
   const [draft, setDraft] = useState(widget.text ?? "");
@@ -553,8 +534,6 @@ function NotesWidget({ widget, onText }: { widget: Widget; onText?: (text: strin
     </>
   );
 }
-
-// ---------------------------------------------------------- Trouble codes
 
 function CodesWidget({ widget }: { widget: Widget }) {
   const s = useStore(dtcs, (d) => d);
@@ -597,8 +576,6 @@ function CodesWidget({ widget }: { widget: Widget }) {
   );
 }
 
-// ------------------------------------------------------------- Readiness
-
 function ReadinessWidget({ widget }: { widget: Widget }) {
   const { tests, loading } = useStore(readiness, (s) => s);
   const link = useStore(connection, (c) => c);
@@ -640,8 +617,6 @@ function ReadinessWidget({ widget }: { widget: Widget }) {
   );
 }
 
-// --------------------------------------------------------------- Vehicle
-
 /** Which car this is. It comes from the connection, so a shared Space shows
  *  the other person's car, never the one it was made on. */
 function VehicleWidget({ widget }: { widget: Widget }) {
@@ -668,8 +643,6 @@ function VehicleWidget({ widget }: { widget: Widget }) {
     </>
   );
 }
-
-// ---------------------------------------------------------------- Tires
 
 const WHEEL_PLACES = { fl: { x: 56, y: 50 }, fr: { x: 164, y: 50 }, rl: { x: 56, y: 164 }, rr: { x: 164, y: 164 } };
 

@@ -55,7 +55,6 @@ impl OBD {
         (self.reading(known(0), Unit::Unknown), self.reading(known(1), Unit::Unknown))
     }
 
-    /// Wideband oxygen sensor 1 to 8: lambda, and the pump current.
     pub fn wideband_sensor(&mut self, sensor: u8) -> (Scalar, Scalar) {
         let d = self.standard_bytes(0x33 + sensor);
         (
@@ -109,7 +108,7 @@ impl OBD {
         (self.reading(boost(1, 3), Unit::KiloPascal), self.reading(boost(0, 1), Unit::KiloPascal))
     }
 
-    /// Exhaust gas temperature sensors 1 to 4 of bank 1 or 2.
+    /// Pressure lost across it, before it and after it.
     pub fn exhaust_gas_temps(&mut self, bank: u8) -> Vec<Scalar> {
         let d = self.standard_bytes(0x77 + bank);
         (0..4)
@@ -117,7 +116,7 @@ impl OBD {
             .collect()
     }
 
-    /// Particulate filter: pressure lost across it, before it and after it.
+    /// Before it and after it.
     pub fn particulate_filter_pressure(&mut self) -> Vec<Scalar> {
         let d = self.standard_bytes(0x7A);
         let lost = word(&d, 1).map(|v| v as u16 as i16 as f32);
@@ -137,8 +136,8 @@ impl OBD {
         )
     }
 
-    /// Particulate filter cleaning: how close the next one is (it starts at
-    /// 100%), then the average distance and time between them.
+    /// How close the next one is (it starts at 100%), then the average distance and time
+    /// between them.
     pub fn particulate_filter_cleaning(&mut self) -> Vec<Scalar> {
         let d = self.standard_bytes(0x8B);
         vec![

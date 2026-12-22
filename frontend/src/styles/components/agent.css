@@ -1,6 +1,5 @@
-/* Agent (MCP) screen.
-   Left pane: the server and the agents allowed to use it.
-   Right pane: what a connected agent is doing. */
+/* Left pane: the server and the agents allowed to use it. Right pane: what a connected agent
+   is doing. */
 
 #agent {
   min-height: 0;
@@ -43,8 +42,6 @@
   color: var(--marker);
 }
 
-/* Server: start/stop buttons and the write switch */
-
 .agent-server-row {
   display: flex;
   gap: 8px;
@@ -65,8 +62,6 @@
   margin-top: 8px;
   margin-bottom: 26px;
 }
-
-/* One row per agent, with a switch that connects or disconnects it */
 
 .agent-clients {
   display: flex;
@@ -149,7 +144,6 @@
   white-space: nowrap;
 }
 
-/* The server and the write permission, as rows like the agents. */
 .agent-server {
   margin-bottom: 26px;
 }
@@ -185,8 +179,6 @@
   flex: 0 0 42px;
   margin: 0;
 }
-
-/* Activity feed */
 
 .agent-feed-header {
   display: flex;
@@ -311,8 +303,7 @@
   display: block;
 }
 
-/* Small status dot on the corner of the sidebar robot: grey = stopped,
-   green = server running */
+/* Grey = stopped, green = server running. */
 
 .agent-badge {
   position: absolute;

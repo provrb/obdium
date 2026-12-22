@@ -14,7 +14,6 @@ use crate::{
 use rand::seq::IndexedRandom;
 use serde_json::{json, Value};
 
-/// Every reply saved by `save_request`, grouped by the request it answered.
 pub(crate) type RecordedReplies = HashMap<String, Vec<String>>;
 
 fn load_recorded_replies(path: &str) -> RecordedReplies {
@@ -51,7 +50,6 @@ fn append_entry(path: &Path, entry: &Value) -> std::io::Result<()> {
     let (at, start) = match end.and_then(|end| Some((end, last(end)?))) {
         Some((_, before)) if tail[before] == b'[' => (tail_at + before as u64 + 1, "\n"),
         Some((_, before)) => (tail_at + before as u64 + 1, ",\n"),
-        // Empty, or not a list: start over.
         None => (0, "[\n"),
     };
     file.seek(SeekFrom::Start(at))?;
@@ -87,16 +85,13 @@ impl OBD {
         println!("Recording requests: {state:?}");
     }
 
-    /// Whether readings come from a recording (demo mode too), not a car.
     pub fn is_replaying(&self) -> bool {
         self.replay_requests
     }
 
     pub fn replay_requests(&mut self, state: bool) {
-        // Read the file again on the next request, in case it changed.
         self.recorded_replies = None;
 
-        // stop recording when replaying
         if state {
             // Nothing recorded since the app opened: play the last recording
             // rather than the demo's.
@@ -128,9 +123,7 @@ impl OBD {
         }
     }
 
-    /// A reply to `request` from the recorded requests file, picked at
-    /// random when there are several. The file is read once and kept in
-    /// memory until replaying or recording is switched again.
+    /// Picked at random when there are several. The file is read once and kept in memory.
     pub(crate) fn get_recorded_response(&mut self, request: &Command) -> Response {
         let replies = self
             .recorded_replies
@@ -185,11 +178,9 @@ mod tests {
         // 0x1AF8 / 4
         assert_eq!(obd.rpm().value, 1726.0);
 
-        // Still answered once the file is gone: it was only read once.
         fs::remove_file(&path).unwrap();
         assert_eq!(obd.rpm().value, 1726.0);
 
-        // A request that was never recorded has no data.
         assert_eq!(obd.coolant_temp().unit, Unit::NoData);
     }
 }

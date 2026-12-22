@@ -1,5 +1,3 @@
-/* The homepage: the logo, and one framed scan. */
-
 .hm {
   container: home / size;
   flex: 1;
@@ -259,7 +257,6 @@
   }
 }
 
-/* Narrow windows. */
 @container home (max-width: 600px) {
   .hm-rows {
     min-height: 336px;

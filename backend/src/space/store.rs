@@ -311,7 +311,6 @@ impl SpaceStore {
         Ok(parse(&bytes)?)
     }
 
-    /// Adds a new Space. It gets a fresh id and revision 1.
     pub fn create(&mut self, mut doc: SpaceDocument) -> Result<SpaceDocument, StoreError> {
         doc.id = new_id();
         doc.revision = 1;
@@ -324,8 +323,6 @@ impl SpaceStore {
         Ok(doc)
     }
 
-    /// Saves changes to a Space. `base_revision` is the revision the change
-    /// was made from; if the file has moved on since, nothing is written.
     pub fn save(
         &mut self,
         mut doc: SpaceDocument,

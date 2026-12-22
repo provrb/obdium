@@ -1,7 +1,5 @@
-//! Live readings: the one thread that asks the car for them.
-//!
-//! What can be asked for is in `obdium::sources`, and what goes next is
-//! decided by `obdium::polling`.
+//! The one thread that asks the car for live readings. What can be asked for is in
+//! `obdium::sources`, and what goes next is decided by `obdium::polling`.
 
 use obdium::common::{self, Filling, Finder};
 use obdium::computers::Reply;
@@ -34,9 +32,8 @@ struct Card {
     text: Option<String>,
 }
 
-/// How many decimal places a reading in `unit` is worth showing. Enough to
-/// keep what the PID can resolve (control module voltage, O2 sensor voltage,
-/// lambda, fuel trims), without long tails from unit conversion.
+/// Enough decimals to keep what the PID can resolve, without long tails from unit
+/// conversion.
 fn display_decimals(unit: Unit) -> i32 {
     match unit {
         Unit::Ratio | Unit::KilogramsPerSecond => 3,
@@ -62,7 +59,6 @@ fn round_for_display(source: &str, value: f32, unit: Unit) -> f32 {
     (value * scale).round() / scale
 }
 
-/// Shows a reading, and adds it to the recording if there is one.
 fn send(window: &WebviewWindow, card: Card) {
     let value = (!card.unit.eq_ignore_ascii_case(Unit::NoData.as_str())).then_some(card.value);
     recordings::reading(window, &card.source, &card.name, &card.unit, value, card.text.as_deref());
@@ -83,14 +79,12 @@ fn update_card(window: &WebviewWindow, source: &str, name: &str, scalar: Scalar)
     send(window, card);
 }
 
-/// Locks the connection, even if a thread panicked while holding it.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// What the window last asked for. Live data, until it has said.
 static DEMAND: Mutex<Option<Demand>> = Mutex::new(None);
 
 pub fn listen_demand(window: &WebviewWindow) {
@@ -113,10 +107,8 @@ fn read_custom(obd: &mut OBD, name: &str) -> Scalar {
     obd.calculate_dynamic_equation(&pid.equation, &pid.unit, &response)
 }
 
-/// Asks for one maker request and fills every card it has the answer to.
-/// Whether the car answered it.
-///
-/// `filling`: the readings every car shares that this car's make fills.
+/// Whether the car answered it. `filling`: the readings every car shares that this car's
+/// make fills.
 fn read_maker(
     window: &WebviewWindow,
     obd: &Mutex<OBD>,
@@ -176,11 +168,8 @@ fn read_maker(
     matches!(reply, Reply::Data(_))
 }
 
-/// Asks the car for readings until the connection closes: one thread, one
-/// request at a time.
-///
-/// A plain thread, because serial reads block and would hold up the async
-/// runtime's workers.
+/// A plain thread, because serial reads block and would hold up the async runtime's
+/// workers.
 pub fn start(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
     let window = Arc::clone(window);
     let obd = Arc::clone(obd);
@@ -247,7 +236,6 @@ pub fn start(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
                 }
                 filling.clear();
                 if let Some(car) = car.as_ref().filter(|_| responding) {
-                    // The demo recording only has standard readings.
                     if !replaying {
                         filling = finder.plan(car, &answered, &current.0, |pid| pids.worth_asking(pid));
                     }

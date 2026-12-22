@@ -1,10 +1,8 @@
-// Dragging Spaces up and down in the sidebar. The row follows the pointer
-// and the rows it passes step aside; nothing is saved until it's let go.
-// Alt+Up and Alt+Down move the focused Space without a mouse.
+// Dragging Spaces up and down in the sidebar, or moving the focused one with Alt+Up and
+// Alt+Down. Nothing is saved until it's let go.
 //
-// Rows are the elements with data-row, top to bottom: a Space's id, or a
-// "#" name for something a Space can be dragged past ("#recent", the label
-// between the two groups).
+// Rows are the elements with data-row, top to bottom: a Space's id, or a "#" name for
+// something a Space can be dragged past, like the Recent label.
 
 import { useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { flushSync } from "react-dom";
@@ -26,7 +24,6 @@ export function recentInOrder(recent: SpaceEntry[], order: string[]) {
   return recent.map((space) => (order.includes(space.id) ? placed.shift()! : space));
 }
 
-/** `rows` with the one at `from` moved to `to`. */
 export function moved<T>(rows: T[], from: number, to: number) {
   const next = rows.slice();
   next.splice(to, 0, ...next.splice(from, 1));

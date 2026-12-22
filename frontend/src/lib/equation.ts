@@ -1,5 +1,4 @@
-// What can be typed for a reading of your own. The backend works the value
-// out (backend/src/equation.rs) and reads equations the same way.
+// The backend works the value out (backend/src/equation.rs) and reads equations the same way.
 
 /** Services that only read. The backend refuses the rest too. */
 const READING_MODES = ["01", "02", "05", "06", "09", "1A", "21", "22"];

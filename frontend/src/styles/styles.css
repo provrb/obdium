@@ -8,8 +8,7 @@ body {
   font-family: "Montserrat", sans-serif;
   background-color: var(--page);
   color: var(--text-body);
-  /* Sidebar and main area on the first row; the status bars (freeze frame,
-     demo mode) get rows of their own underneath, so when one is showing it
+  /* The status bars (freeze frame, demo mode) get rows of their own, so when one is showing it
      pushes everything up instead of covering the bottom of the screen. */
   display: grid;
   grid-template-columns: 60px minmax(0, 1fr);
@@ -22,8 +21,6 @@ h1 {
   font-size: 1.8rem;
   margin-bottom: 1.5rem;
 }
-
-/* Labels */
 
 .info {
   display: flex;

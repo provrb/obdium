@@ -1,6 +1,4 @@
-// The sidebar: the vehicle's identity, then search,
-// Connection, Spaces and the app's pages in sections. No footer. Collapses to
-// a 52 px rail (Ctrl B).
+// Collapses to a 52 px rail (Ctrl B).
 
 import {
   Activity,
@@ -91,8 +89,6 @@ const RECENT_SHOWN = 5;
 export const isMac = navigator.platform.toLowerCase().includes("mac");
 export const MOD = isMac ? "⌘" : "Ctrl";
 
-// ------------------------------------------------------- vehicle identity
-
 type LinkKind = "none" | "adapter" | "vehicle" | "demo";
 
 function useLink(): { kind: LinkKind; text: string; detail: string } {
@@ -152,8 +148,6 @@ function VehicleIdentity({ collapsed }: { collapsed: boolean }) {
     </div>
   );
 }
-
-// ------------------------------------------------------------------- rows
 
 /** In the rail there is no room for counts, only a dot. */
 function Badge({ screen, rail = false }: { screen: ScreenId; rail?: boolean }) {
@@ -300,9 +294,6 @@ function SectionHeader({ id, title }: { id: SectionId; title: string }) {
   );
 }
 
-// --------------------------------------------------------------- sidebar
-
-/** Up and Down move between rows, as in a list. */
 function moveFocus(event: ReactKeyboardEvent<HTMLElement>) {
   if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
   const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("button"));

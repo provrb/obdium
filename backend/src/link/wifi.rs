@@ -192,7 +192,6 @@ pub(crate) mod tests {
     fn recognises_an_adapter_and_nothing_else() {
         let port = pretend_adapter(CAR);
         assert_eq!(answers("127.0.0.1", port), Some(format!("wifi:127.0.0.1:{port}")));
-        // Something listening that is not an adapter.
         let silent = TcpListener::bind("127.0.0.1:0").unwrap();
         assert_eq!(answers("127.0.0.1", silent.local_addr().unwrap().port()), None);
     }

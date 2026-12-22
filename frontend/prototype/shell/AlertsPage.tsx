@@ -1,5 +1,3 @@
-// Alerts: the limits set on readings, and setting one.
-
 import { Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Select } from "../../src/components/Select";
@@ -20,7 +18,6 @@ import { useModal } from "./useModal";
 
 const canAlert = (source: SourceInfo) => source.kind === "number" && !source.states;
 
-/** An alert's limit as it is typed, in the unit shown. */
 const typedLimit = (alert: Alert) => tidy(toShown(alert.limit, alert.unit, shownUnit({ id: alert.source, unit: alert.unit })));
 
 function Editor({ alert, close }: { alert: Alert | null; close: () => void }) {
@@ -169,7 +166,6 @@ function Editor({ alert, close }: { alert: Alert | null; close: () => void }) {
   );
 }
 
-/** Its value at the moment, if it's being read. */
 function Now({ alert }: { alert: Alert }) {
   useTelemetry([alert.source]);
   const over = useStore(alerts, (s) => s.over.has(alert.id));

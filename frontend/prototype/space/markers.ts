@@ -1,6 +1,3 @@
-// Moments marked while reading or playing a recording, by pressing M or by an
-// alert. Graphs and the timeline show them.
-
 import { createStore } from "../../src/lib/store";
 import { connection } from "../../src/state/connection";
 import { isRecorded, now, view } from "./telemetry";
@@ -15,7 +12,6 @@ export interface Marker {
 const MOST = 500;
 
 export const markers = createStore({
-  /** In order of time. */
   list: [] as Marker[],
   /** The one whose note is being typed. */
   naming: null as string | null,

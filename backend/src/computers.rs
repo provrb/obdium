@@ -25,7 +25,6 @@ pub enum Reply {
     Impossible,
 }
 
-/// The adapter settings that aim a request, in the order they are sent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Setting {
     Protocol,
@@ -53,14 +52,11 @@ pub(crate) struct Aim {
     to_everyone: Option<bool>,
 }
 
-/// Whether one computer can be talked to, and what that was concluded from.
 #[derive(Clone, Debug, Default, serde::Serialize)]
 pub struct AimTest {
     /// The engine computer answered a standard request meant for it.
     pub works: bool,
-    /// The adapter sends every request to all computers.
     pub to_everyone: bool,
-    /// What was sent and what came back.
     pub steps: Vec<String>,
 }
 
@@ -106,7 +102,6 @@ fn settings(request: &Request, protocol: char) -> Option<BTreeMap<Setting, Strin
     Some(set)
 }
 
-/// The data in an adapter's reply to `request`.
 fn read_reply(raw: &str, request: &Request) -> Reply {
     let header = if request.from.len() == 8 { 4 } else { 1 };
     // Only this computer's lines, with its address written the short way and
@@ -154,7 +149,6 @@ impl OBD {
         !self.aim.set.is_empty() || self.channel.is_some()
     }
 
-    /// Puts the adapter back to how ordinary requests expect it.
     pub(crate) fn aim_at_everyone(&mut self) {
         use Setting::*;
         self.close_channel();
@@ -231,7 +225,6 @@ impl OBD {
         true
     }
 
-    /// Asks one computer for one maker reading.
     pub fn ask_computer(&mut self, request: &Request) -> Reply {
         self.ask_computer_raw(request).0
     }
@@ -291,7 +284,6 @@ impl OBD {
         (Reply::Silent, String::new())
     }
 
-    /// Sends a line as it is and returns what came back.
     fn exchange(&mut self, line: &str) -> String {
         match self.write_line(line.as_bytes()) {
             Ok(()) => self.read_until(b'>').unwrap_or_default(),
@@ -359,7 +351,6 @@ impl OBD {
     }
 }
 
-/// An adapter's reply on one line.
 pub fn tidy(raw: &str) -> String {
     let lines: Vec<&str> = raw.split(['\r', '\n', '>']).map(str::trim).filter(|l| !l.is_empty()).collect();
     let text: String = lines.join(" | ").chars().take(120).collect();
@@ -415,7 +406,6 @@ mod tests {
         );
     }
 
-    /// How a check finds out that a computer is there (`survey.rs`).
     #[test]
     fn a_standard_request_can_go_to_one_computer() {
         let mut script = TAKES.to_vec();
@@ -528,7 +518,6 @@ mod tests {
         let fluid = request("7E2", "7EA", "", "", "221940");
         assert_eq!(obd.ask_computer(&fluid), Reply::Data(vec![0x3A]));
         assert_eq!(obd.ask_computer(&fluid), Reply::Data(vec![0x3A]));
-        // The tire pressures are in a computer that has its own address.
         let tire = request("241", "641", "", "", "225005");
         assert_eq!(obd.ask_computer(&tire), Reply::OutOfReach);
         assert_eq!(obd.rpm().value, 699.0);
@@ -543,7 +532,6 @@ mod tests {
         assert!(test.works && test.to_everyone, "{test:?}");
     }
 
-    /// Answers 0100 only when it is asked of everyone.
     #[test]
     fn a_quiet_car_does_not_settle_it() {
         let script = [("ATDPN", "A6\r\r"), ("ATSH7E7", "OK\r\r"), ("ATSH7DF", "OK\r\r"), ("0100", "NO DATA\r\r")];

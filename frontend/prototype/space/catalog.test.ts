@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import rust from "../../../backend/src/space/widgets.rs?raw";
 import { COLUMNS, overlaps, reflow, SIZES } from "./grid";
 
-// Rust decides what a Space may hold (backend/src/space/widgets.rs). A kind
-// or smallest size that differs here would be refused when it's saved.
+// A kind or smallest size that differs from backend/src/space/widgets.rs would be refused when
+// it's saved.
 const specs = [...rust.matchAll(/kind: "(\w+)",[\s\S]*?min: \((\d+), (\d+)\)/g)].map(([, kind, w, h]) => ({ kind, w: Number(w), h: Number(h) }));
 
 describe("widget catalog", () => {

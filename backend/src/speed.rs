@@ -23,7 +23,6 @@ pub struct Counted {
     pub whole: bool,
 }
 
-/// Several readings asked for in one request.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Joined {
     pub asked: usize,
@@ -42,7 +41,6 @@ pub struct SpeedTest {
     pub joined: Option<Joined>,
 }
 
-/// A request the car answered, and how many bytes of data came back.
 pub type Answered<'a> = (&'a Request, usize);
 
 fn ask(obd: &mut OBD, request: &Request, ending: &str) -> (Reply, u64) {
@@ -98,8 +96,6 @@ fn joined(obd: &mut OBD, parts: &[Answered]) -> Joined {
 }
 
 impl SpeedTest {
-    /// Does the tests that can be done with what was answered so far, and
-    /// weren't done before.
     pub fn run(&mut self, obd: &mut OBD, answered: &[Answered]) {
         let fits = |&&(request, length): &&Answered| request.code.len() / 2 + length <= 7;
         if self.short.is_none() {

@@ -36,7 +36,5 @@ pub use response::*;
 
 const CODE_DESC_DB_PATH: &str = "./data/code-descriptions.sqlite";
 
-/// Whether or not to pause OBD threads
-/// Keeps track of how many threads want to pause obd
-/// If > 0, do not do low priority actions
+/// How many threads want polling paused. Low priority work stops while it's above 0.
 pub static PAUSE_OBD_COUNT: AtomicUsize = AtomicUsize::new(0);

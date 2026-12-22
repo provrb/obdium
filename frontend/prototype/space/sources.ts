@@ -1,8 +1,6 @@
-// The data sources a Space can bind to, in the prototype. Ids follow the
-// proposal's grammar (namespace.path): obd.01.0C is service 01 PID 0C,
-// adapter.voltage is the adapter's ATRV reply. The other half of this list
-// is backend/src/sources.rs, which also says what is sent to the car. This
-// list adds plain names and ranges; a test there checks none is missing.
+// The data sources a Space can bind to, with plain names and ranges. The other half of this
+// list is backend/src/sources.rs, which says what is sent to the car; a test there checks none
+// is missing here.
 
 import { createStore } from "../../src/lib/store";
 
@@ -18,7 +16,6 @@ export interface SourceInfo {
   decimals: number;
   /** For gauges and bars: the reading's sensible range. */
   range: [number, number];
-  /** What has to be answering before this can be read. */
   requires: "adapter" | "vehicle";
   /** Measured by the car or adapter, or worked out from other readings. */
   provenance: "measured" | "derived";
@@ -72,9 +69,10 @@ const FUEL_SYSTEM = {
   16: "Closed loop (sensor fault)",
 };
 
-/** A reading many cars have and each maker sends its own way. The backend
- *  finds the maker's request for it, and turns every maker's units and words
- *  into these (backend/src/common.rs). */
+/**
+ * Many cars have it, and each maker sends it its own way. The backend turns every maker's
+ * units and words into these (backend/src/common.rs).
+ */
 const car = (
   id: string,
   name: string,
@@ -322,16 +320,16 @@ const byLegacy = new Map([
   ...SOURCES.filter((s) => s.legacy).map((source) => [source.legacy!.toLowerCase(), source] as const),
 ]);
 
-// This car's maker readings (makerSources.ts).
 let makerById = new Map<string, SourceInfo>();
 let makerByName = new Map<string, SourceInfo>();
 export const makerSources = createStore({
   /** The ones worth offering: the car answered them, or they are on Live data. */
   offered: [] as SourceInfo[],
-  /** Everything listed for this car, answered or not. */
   all: [] as SourceInfo[],
-  /** The readings every car shares that this car's make can fill, and
-   *  whether it can still be so after a check. Null: which car isn't known. */
+  /**
+   * The readings every car shares that this car's make can fill, and whether it can still be
+   * so after a check. Null: which car isn't known.
+   */
   common: null as Map<string, boolean> | null,
 });
 

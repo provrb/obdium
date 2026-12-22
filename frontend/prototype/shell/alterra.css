@@ -68,7 +68,6 @@
   padding:10px 12px; border-top:1px solid var(--line);
 }
 .sp-toolbar .btn[aria-pressed="true"] { border-color:var(--quiet); background:var(--line) }
-/* Live data's "Add to Space": the same frame, sized for a short list. */
 .pk.pk-compact { width:min(600px,92vw); height:min(420px,calc(100vh - 120px)) }
 .pk-compact .pk-kinds { width:200px }
 .pk-compact .pk-source svg { flex:none; color:var(--faint) }

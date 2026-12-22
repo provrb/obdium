@@ -1,6 +1,5 @@
-// The bar along the bottom of the window. While connected it holds the last
-// ten minutes, to look back over, with Mark and Record. In demo mode it says
-// so and has the way out. Playing a recording, it is the player.
+// The bar along the bottom of the window. While connected it holds the last ten minutes, to
+// look back over. In demo mode it has the way out. Playing a recording, it is the player.
 
 import { Bookmark, Circle, List, Pause, Pencil, Play, Square, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
@@ -151,7 +150,6 @@ function Timeline() {
   );
 }
 
-/** Every marker, to go to, name or remove. */
 function MarkerList() {
   const list = useStore(markers, (s) => s.list);
   const [open, setOpen] = useState(false);

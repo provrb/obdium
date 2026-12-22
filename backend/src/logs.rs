@@ -42,7 +42,6 @@ fn recordings() -> MutexGuard<'static, Recordings> {
     RECORDINGS.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// Where recordings go unless the user picks somewhere else.
 pub fn default_recording() -> PathBuf {
     match APP_DATA_DIR.get() {
         Some(dir) => dir.join("recording.json"),
@@ -79,7 +78,6 @@ pub(crate) fn about_to_record(path: &Path) {
     }
 }
 
-/// Runs `write` unless the logs have already been deleted for good.
 pub(crate) fn while_open(write: impl FnOnce()) {
     let recordings = recordings();
     if !recordings.closed {
@@ -87,7 +85,6 @@ pub(crate) fn while_open(write: impl FnOnce()) {
     }
 }
 
-/// Called once, as the app exits.
 pub fn on_exit() {
     if !DELETE_ON_EXIT.load(Ordering::SeqCst) {
         return;
@@ -149,7 +146,6 @@ mod tests {
         let demo = dir.file("requests.json", "[]");
         let other = dir.file("notes.txt", "mine");
 
-        // The demo file is kept even if it was recorded to by another spelling.
         let demo_again = dir.0.join(".").join("requests.json");
         delete(&[recording.clone(), demo_again, dir.0.join("never-written.json")], &demo);
 

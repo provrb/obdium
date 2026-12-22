@@ -1,5 +1,4 @@
-// Which screen is open, the header's search box, and which dropdown menu is
-// open (only one at a time, closed by any click elsewhere).
+// Which screen is open, the header's search box, and which dropdown menu is open.
 
 import { createStore, useStore } from "../lib/store";
 
@@ -18,7 +17,6 @@ export type ScreenId =
   | "agent"
   | "terminal"
   | "settings"
-  // Not screens of the 1:1 port: the Spaces prototype's pages.
   | "space"
   | "library"
   | "trash"
@@ -26,7 +24,6 @@ export type ScreenId =
   | "alerts"
   | "cars";
 
-/** Screens the header can search, and what the box says on each. */
 export const SEARCH_PLACEHOLDERS: Partial<Record<ScreenId, string>> = {
   // Shown in caps by forms.css.
   dashboard: "Search readings",
@@ -38,7 +35,6 @@ export const SEARCH_PLACEHOLDERS: Partial<Record<ScreenId, string>> = {
   "maker-readings": "Search manufacturer PIDs",
   computers: "Search control modules",
   edit: "Search PIDs by name or code",
-  // The Spaces prototype's library.
   library: "Search Spaces",
   trash: "Search trash",
   recordings: "Search recordings",
@@ -49,9 +45,7 @@ export const SEARCH_PLACEHOLDERS: Partial<Record<ScreenId, string>> = {
 
 export const ui = createStore({
   screen: "home" as ScreenId,
-  /** The search box's text as typed. */
   searchText: "",
-  /** Matches on the open screen, as that screen last counted them. */
   matches: null as number | null,
   openDropdown: null as string | null,
 });
@@ -66,7 +60,6 @@ export function showScreen(screen: ScreenId) {
 let navigate = showScreen;
 export const setNavigator = (go: typeof showScreen) => void (navigate = go);
 
-/** Opens a screen from outside it, such as from a notice. */
 export const goToScreen = (screen: ScreenId) => navigate(screen);
 
 /** The upper-cased search text if `screen` is open, else "". */

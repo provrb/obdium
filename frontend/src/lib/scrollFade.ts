@@ -1,8 +1,7 @@
-// Fades a scrolling box out at whichever edge has more past it. This measures
-// how much is hidden; the fade itself is a mask in scrollbar.css (.fades).
+// Fades a scrolling box out at whichever edge has more past it. The fade itself is a mask in
+// scrollbar.css (.fades).
 
-/** The longest a fade gets. Less is hidden than this, and it's shorter, so
- *  it eases in and out as you scroll instead of popping. */
+/** When less than this is hidden it's shorter, so it eases in and out as you scroll. */
 const LONGEST = 44;
 
 /** A ref for the scrolling element: `<div className="fades" ref={scrollFade}>`. */
@@ -29,7 +28,6 @@ export function scrollFade(element: HTMLElement | null) {
   };
 
   element.addEventListener("scroll", soon, { passive: true });
-  // The box resizing, or rows being added, removed or opened.
   const resized = new ResizeObserver(soon);
   resized.observe(element);
   const changed = new MutationObserver(soon);

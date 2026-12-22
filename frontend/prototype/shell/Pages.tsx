@@ -1,7 +1,4 @@
-// The Spaces area: the library, the welcome page and the open Space. Spaces
-// have their own look (Inter, sentence case, outlined cards with a preview
-// of each Space's layout). Their button is now the app's button everywhere
-// (shell.css, "buttons").
+// The library, the welcome page and the open Space.
 
 import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -40,8 +37,7 @@ function SpaceName({ space, renaming, setRenaming }: { space: SpaceEntry; renami
   );
 }
 
-/** A Space as a card: its layout, then name and one line of details, as on
- *  Vercel's project cards. The whole card opens it; "⋯" holds the rest. */
+/** The whole card opens it; "⋯" holds the rest. */
 function SpaceCard({ space, large = false }: { space: SpaceEntry; large?: boolean }) {
   const [renaming, setRenaming] = useState(false);
   const detail = space.pinned
@@ -65,8 +61,7 @@ function SpaceCard({ space, large = false }: { space: SpaceEntry; large?: boolea
   );
 }
 
-/** A template: makes a new Space from it, or with `onPick`, does what the
- *  caller wants with it (an empty Space fills itself from one). */
+/** Makes a new Space from it, or with `onPick`, does what the caller wants with it. */
 export function TemplateCard({ template, onPick }: { template: Template; onPick?: (template: Template) => void }) {
   const accent = ACCENTS[template.accent];
   return (
@@ -129,7 +124,6 @@ function SpaceRows({ spaces }: { spaces: SpaceEntry[] }) {
   );
 }
 
-/** Opens the trash, once there is something in it. */
 function TrashButton() {
   const count = useStore(library, (s) => s.trash.length);
   if (count === 0) return null;
@@ -141,7 +135,6 @@ function TrashButton() {
   );
 }
 
-/** No Spaces yet: say what a Space is, one button, then the templates. */
 function Welcome() {
   return (
     <>
@@ -165,7 +158,6 @@ function Welcome() {
 
 export function LibraryPage() {
   const spaces = useStore(library, (s) => s.spaces);
-  // The same top-right search as every other screen (upper case, from ui.ts).
   const q = useSearchQuery("library");
 
   const [order, setOrder] = useState("recent");
@@ -264,7 +256,6 @@ export function LibraryPage() {
             </p>
           </div>
         </div>
-        {/* Buttons under the title, as on every other screen. */}
         <div className="sp-toolbar">
           <button className="btn primary" onClick={() => create()}>
             <Plus size={15} />
@@ -275,12 +266,10 @@ export function LibraryPage() {
           <TrashButton />
           {(!templates || q) && <Select className="alt-sort" label="Sort Spaces" value={order} onChange={setOrder} options={[{ value: "recent", label: "Last opened" }, { value: "edited", label: "Last edited" }, { value: "name", label: "Name" }]} />}
         </div>
-        {/* Title and buttons stay put; only this scrolls, as on the other screens. */}
         <div className="sp-body fades" ref={scrollFade}>{body}</div>
       </div>
     </Screen>
   );
 }
 
-// The open Space lives in ../space/SpaceView.tsx.
 export { SpaceView as SpacePage } from "../space/SpaceView";

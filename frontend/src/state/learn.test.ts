@@ -5,7 +5,6 @@ import { blockReading, setIdents, setLearned } from "./blocks";
 const SEEN_ENGINE = { "mfr.200-201.1A9B.0-0": "07K 906 055 CL" };
 import { judge, notOverruled, revise, tally, tip, type Series, type Twin, type Verdict } from "./learn";
 
-/** Samples every half second, from a function of the second. */
 const series = (unit: string, of: (second: number) => number, count = 20, offset = 0): Series => ({
   at: Array.from({ length: count }, (_, i) => i * 500 + offset),
   value: Array.from({ length: count }, (_, i) => of((i * 500 + offset) / 1000)),
@@ -166,7 +165,6 @@ it("withdraws a name learned in an earlier session once the car shows otherwise"
   const verdict = judge(idle, twins);
   expect(verdict.state).toBe("none");
   expect(revise(earlier, verdict, idle, twins)).toBeUndefined();
-  // One that still agrees keeps it.
   const same = series("RPM", revving, 40, 250);
   expect(revise(earlier, judge(same, twins), same, twins)).toBe(earlier);
   expect(revise(earlier, { state: "waiting" }, idle, twins)).toBe(earlier);

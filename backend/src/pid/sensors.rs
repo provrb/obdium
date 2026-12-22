@@ -24,7 +24,8 @@ impl OBD {
         })
     }
 
-    /// Fuel-air equivalance ratio, o2 sensor voltage, current, and instake abs pressure
+    /// Fuel-air equivalence ratio, O2 sensor voltage and current, and intake absolute
+    /// pressure.
     pub fn max_values_for(&mut self) -> (Scalar, Scalar, Scalar, Scalar) {
         let response = self.query(Command::new_pid(b"014F"));
         if response.payload_size() < 4 {
@@ -92,7 +93,6 @@ impl OBD {
         })
     }
 
-    // Accelerator pedal position d
     pub fn acc_pedal_position_d(&mut self) -> Scalar {
         self.query(Command::new_pid(b"0149")).map_no_data(|r| {
             Scalar::new(
@@ -103,7 +103,6 @@ impl OBD {
         })
     }
 
-    // Accelerator pedal position e
     pub fn acc_pedal_position_e(&mut self) -> Scalar {
         self.query(Command::new_pid(b"014A")).map_no_data(|r| {
             Scalar::new(
@@ -114,7 +113,6 @@ impl OBD {
         })
     }
 
-    // Accelerator pedal position f
     pub fn acc_pedal_position_f(&mut self) -> Scalar {
         self.query(Command::new_pid(b"014B")).map_no_data(|r| {
             Scalar::new(
@@ -135,7 +133,6 @@ impl OBD {
         let s7_supported = (byte & 0b0100_0000) != 0;
         let s8_supported = (byte & 0b1000_0000) != 0;
 
-        // FIXME: Refactor this terrible code
         let mut sensors_supported = Vec::new();
         if s1_supported {
             sensors_supported.push(SensorNumber::Sensor1);

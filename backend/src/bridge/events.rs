@@ -1,9 +1,4 @@
-/// Events to bridge the frontend with
-/// the backend.
-///
-/// Includes listening for requests from the frontend
-/// to perform actions
-///
+/// Events between the frontend and the backend.
 use super::{
     ConnectPaylod, ConnectionStatus, Dtc, Setting, VehicleInfo, VehicleInfoExtended, ACTIVE_OBD,
 };
@@ -20,11 +15,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::WebviewWindow;
 use tauri::{Emitter, Listener};
-
-// "Listen" events
-//
-// Where the backend "listens" for events from the frontend
-// All listen events are prefixed with 'listen'
 
 pub fn listen_send_pids(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
     let client = Arc::clone(window);
@@ -70,7 +60,6 @@ pub fn listen_track_custom_pid(window: &Arc<WebviewWindow>) {
             }
         };
 
-        // println!("Tracking PID {:?}", &custom_pid);
         pids.insert(custom_pid.name.clone(), custom_pid);
     });
 
@@ -112,8 +101,8 @@ pub fn listen_send_readiness_test(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<O
     for_connection(readiness_test_event);
 }
 
-/// The car's own test results (service 06). `null` when the car was not there
-/// to ask; an empty list means it keeps none it will show.
+/// `null` when the car was not there to ask; an empty list means it keeps no results it
+/// will show.
 pub fn listen_send_monitor_tests(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
     let client = Arc::clone(window);
     let connection = Arc::clone(obd);
@@ -128,7 +117,6 @@ pub fn listen_send_monitor_tests(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OB
 
 static PORT_SCAN_RUNNING: AtomicBool = AtomicBool::new(false);
 
-/// What the Connect screen receives for its serial port dropdown.
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct SerialPortList {
@@ -150,8 +138,8 @@ pub fn listen_send_ports(window: &Arc<WebviewWindow>) {
             return;
         }
 
-        // Checking every port takes several seconds, so do it off the event
-        // thread and show the port names straight away.
+        // Checking every port takes several seconds, so show the port names straight
+        // away.
         let window = Arc::clone(&window_arc);
         std::thread::spawn(move || {
             println!("sending serial ports!");
@@ -161,8 +149,6 @@ pub fn listen_send_ports(window: &Arc<WebviewWindow>) {
                 .map(|name| SerialPortCandidate::serial(name, None))
                 .collect();
 
-            // While connected, the adapter is busy answering the dashboard,
-            // so the ports are listed without being probed.
             let connected = ACTIVE_OBD.lock().unwrap_or_else(|p| p.into_inner()).is_some();
 
             let _ = window.emit(
@@ -190,11 +176,8 @@ pub fn listen_send_ports(window: &Arc<WebviewWindow>) {
     });
 }
 
-/// Shown with a VIN whose details NHTSA's data likely gets wrong.
 const NHTSA_UNRELIABLE: &str = "These details come from NHTSA, our data source, which mostly covers vehicles sold in North America. For a vehicle like this one they may be wrong or missing, the model year included.";
 
-// TODO: This is an eye sore.
-/// What is wrong with a typed VIN, and what to do about it.
 fn vin_problem(typed: &str, error: &obdium::vin::Error) -> String {
     use obdium::vin::Error;
     match error {
@@ -224,7 +207,6 @@ pub fn listen_decode_vin(window: &WebviewWindow) {
         let vin = match VIN::new(typed.clone()) {
             Ok(vin) => vin,
             Err(err) => {
-                // emit error
                 let v_info = VehicleInfoExtended {
                     error_msg: vin_problem(&typed, &err),
                     ..Default::default()
@@ -363,7 +345,6 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
                 do_send_vehicle_details(&window_arc, &obd);
             }
 
-            // Live tracking data
             crate::stats::start(&window_arc, &obd);
 
             // Keep checking whether the connection dropped. A thread rather
@@ -518,7 +499,6 @@ pub fn listen_send_dtcs(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
             scan.check_engine_light,
         );
 
-        // create serializable DTC struct from TroubleCode struct
         let serialized: Vec<Dtc> = scan
             .codes
             .into_iter()
@@ -619,12 +599,6 @@ pub fn listen_set_unit_preferences(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<
         obd.set_unit_preferences(unit_preferences);
     }));
 }
-
-// Calls to the frontend from the backend
-// where the backend umprompty tells the
-// frontend to do something.
-//
-// In this case, the frontend would be listening for these events.
 
 pub fn do_send_command_output(window: &Arc<WebviewWindow>, msg: String) {
     let _ = window.emit("update-command-output", msg);

@@ -1,7 +1,6 @@
-// A Golf's blocks for the prototype, and learning names on them: the
-// engine idles, is revved twice and warms up, at four times real speed, so a
-// session settles in under a minute. Some block values are copies of a
-// standard reading, the rest are the computer's own.
+// A Golf's blocks for the prototype, and learning names on them. The engine idles, is revved
+// twice and warms up, at four times real speed. Some block values are copies of a standard
+// reading, the rest are the computer's own.
 
 type Signal = (t: number) => number;
 
@@ -16,7 +15,6 @@ const trim: Signal = (t) => Math.sin(t / 2) * 3;
 const volts: Signal = (t) => 14.1 + Math.sin(t) * 0.05;
 const o2: Signal = (t) => 0.45 + Math.sin(t * 9) * 0.38;
 
-/** The standard readings, as the backend names them. */
 const STANDARD: [string, string, string, Signal][] = [
   ["obd.01.0C#0", "Engine Speed", "RPM", rpm],
   ["obd.01.04#0", "Engine Load", "%", load],
@@ -79,7 +77,6 @@ const id = (computer: number, block: number, place: number) =>
 
 const round = (value: number) => Math.round(value * 100) / 100;
 
-/** What a check finds in the blocks. */
 export function blockAnswers() {
   return BLOCKS.map(([computer, block, place, unit, of]) => ({ id: id(computer, block, place), value: { value: round(of(0)), unit, text: null } }));
 }

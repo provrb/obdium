@@ -1,6 +1,5 @@
-// The agent tools offer the same readings as the Space picker. The backend
-// gets them from backend/src/space/readings.json, which is made from the list
-// here: `npx vitest run readings -u` rewrites it.
+// backend/src/space/readings.json, which the agent tools use, is made from the list here: `npx
+// vitest run readings -u` rewrites it.
 
 import { expect, test } from "vitest";
 import { SOURCES } from "./sources";

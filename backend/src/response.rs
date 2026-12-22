@@ -6,13 +6,10 @@ use std::sync::{
 use crate::diagnostics::{whole_messages, Framing};
 use crate::scalar::Scalar;
 
-/// The adapter's answer to one request.
 #[derive(Debug, Default, Clone)]
 pub struct Response {
-    /// The adapter's text, as it came.
     pub(crate) raw_response: Option<String>,
 
-    /// The same without line breaks, for adapter commands.
     pub(crate) formatted_response: Option<String>,
 
     /// The data bytes of the car's answer, without service and PID. Empty if
@@ -55,7 +52,6 @@ pub(crate) fn answers(request: &str, raw: &str) -> Vec<(String, Vec<u8>)> {
 }
 
 impl Response {
-    /// What the adapter said to something that isn't a request to the car.
     pub fn text(raw: String) -> Self {
         Self {
             formatted_response: Some(raw.replace(['\r', '\n'], "")),
@@ -104,7 +100,6 @@ impl Response {
         self.raw_response.clone()
     }
 
-    /// How many data bytes the car sent.
     pub fn payload_size(&self) -> usize {
         self.data.len()
     }
@@ -156,8 +151,8 @@ mod tests {
         (value.unit != Unit::NoData).then_some(value.value)
     }
 
-    /// The old parser took the computer's name out of the text, data and all:
-    /// 1530 rpm is 17 E8, and lost its 7E8.
+    /// The computer's name is only taken from where it belongs: 1530 rpm is 17 E8, which
+    /// looks like part of 7E8.
     #[test]
     fn every_engine_speed_on_every_protocol() {
         for (protocol, before, after) in [

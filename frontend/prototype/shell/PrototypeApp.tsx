@@ -1,7 +1,4 @@
-// The app with the proposed navigation. The screens are the real ones from
-// the port; only the shell around them is new: the sidebar replaces the icon
-// rail and holds the old header's vehicle identity, and the header's search
-// box stays top right.
+// The app's shell: the sidebar, the page and the search box.
 
 import { useStore } from "../../src/lib/store";
 import { Notifications } from "../../src/components/Notifications";
@@ -35,10 +32,8 @@ import { SessionBar } from "./SessionBar";
 import { TitleBar } from "./TitleBar";
 import { TrashPage } from "./TrashPage";
 
-/** The old header's search box, top right, on screens that can be searched. */
 function SearchSlot() {
   const searchable = useStore(ui, (s) => SEARCH_PLACEHOLDERS[s.screen] !== undefined);
-  // Nothing to search on the Spaces welcome page.
   const onLibrary = useStore(ui, (s) => s.screen === "library");
   const noSpaces = useStore(library, (s) => s.spaces.length === 0);
   const trashed = useStore(library, (s) => s.trash.length);

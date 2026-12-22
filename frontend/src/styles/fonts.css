@@ -1,7 +1,6 @@
-/* Montserrat, shipped with the app so it looks the same with no internet
-   connection. Each file is a variable font covering weights 400 to 700;
-   the browser only loads a file if the page uses characters in its range.
-   Licensed under the SIL Open Font License (see assets/fonts/OFL.txt). */
+/* Montserrat, shipped with the app so it looks the same with no internet connection. Each file
+   is a variable font covering weights 400 to 700. Licensed under the SIL Open Font License
+   (see assets/fonts/OFL.txt). */
 
 /* latin-ext */
 @font-face {

@@ -1,6 +1,3 @@
-// The header: connection, car and VIN on the left, and the search box,
-// which searches whichever screen is open.
-
 import { useEffect, useRef } from "react";
 import { useStore } from "../lib/store";
 import { connection, vehicle } from "../state/connection";
@@ -58,7 +55,6 @@ export function SearchBox() {
       if (!field) return;
       const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName ?? "");
 
-      // Ctrl+F (or Cmd+F), or "/" when not already typing, jumps to the search.
       const findShortcut = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f";
       if ((findShortcut || (event.key === "/" && !typing)) && !field.disabled) {
         event.preventDefault();

@@ -1,6 +1,5 @@
-// The homepage, where the app opens, which is also Quick scan: the logo and
-// name, how the car is, and one scan. Its header is a dropdown with the
-// earlier ones, and each row opens in place to show all of what was found.
+// The homepage, which is also Quick scan. Its header is a dropdown with the earlier scans, and
+// each row opens in place to show all of what was found.
 
 import { ChevronDown, Download, Plug, RotateCw, Square, type LucideIcon } from "lucide-react";
 import { useState } from "react";
@@ -20,7 +19,6 @@ import { openPage, pageFor } from "./nav";
 
 type Phase = "off" | "connecting" | "quiet" | "live" | "scanning";
 
-/** The line under the name: how things are, and what a click on it opens. */
 interface Status {
   text: string;
   side?: string;
@@ -33,7 +31,6 @@ function percent(running: Running) {
   return Math.round(((over + part) / STEPS.length) * 100);
 }
 
-/** The first thing to know about a scan. */
 function headline(check: CarCheckResult, units: UnitPreferences): { text: string; finding?: Finding } {
   const all = findings(check, units);
   // Codes that are only pending are no problem yet, but no clean car either.
@@ -190,7 +187,6 @@ export function Home() {
   );
 }
 
-/** Comes into view when it opens below the window's edge. */
 function intoView(row: HTMLElement | null) {
   const page = row?.closest(".hm");
   if (!row || !page) return;

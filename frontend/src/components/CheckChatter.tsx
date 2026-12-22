@@ -1,7 +1,5 @@
-// What OBDium is saying to the car, live, in the line under the check's
-// progress bar: a dubbed transcript, one exchange at a time, like the dubs
-// people make of a dial-up modem. OBDium asks, a beat, and the computer
-// answers.
+// What OBDium is saying to the car, in the line under the check's progress bar, one exchange
+// at a time.
 
 import { useStore } from "../lib/store";
 import { chatter, type Exchange } from "../state/chatter";
@@ -31,8 +29,7 @@ function Lines({ line }: { line: Exchange }) {
   );
 }
 
-/** The exchange playing now, on one line: it takes the place of the count
- *  under the bar, so nothing on the page moves for it. */
+/** Takes the place of the count under the bar, so nothing on the page moves for it. */
 export function CheckChatter() {
   const line = useStore(chatter, (s) => s.lines.at(-1));
   if (!line) return null;

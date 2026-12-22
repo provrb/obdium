@@ -1,5 +1,5 @@
-// Preferences, saved in localStorage under "userSettings" exactly as the
-// previous frontend saved them, so existing users keep theirs.
+// Saved in localStorage under "userSettings" in the format it always had, so existing users
+// keep theirs.
 
 import { createStore } from "../lib/store";
 import { applyTheme, DEFAULT_THEME } from "../lib/themes";
@@ -116,15 +116,13 @@ export function saveUnitPreference(unitType: keyof UnitPreferences, unit: string
   emit("set-unit-preferences", unitPreferences);
 }
 
-// Hides everything AI: code explanations on the Trouble Codes screen, their
-// settings, and the Agent (MCP) screen (see body.no-ai in dtcs.css).
+// Also hides the Agent (MCP) screen (see body.no-ai in dtcs.css).
 function applyHideAi(hidden: boolean) {
   document.body.classList.toggle("no-ai", hidden);
   // An MCP server left running would have no screen to stop it from.
   if (hidden) emit("mcp-stop");
 }
 
-/** Applies what must take effect when the app starts. */
 export function applyStartupSettings() {
   applyTheme(settings.get().values.theme);
   if (settings.get().values.hideAi) applyHideAi(true);

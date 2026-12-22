@@ -1,5 +1,4 @@
-/* The bar along the bottom (SessionBar.tsx), and the Recordings, Alerts and
-   My cars pages. The pages are the lists every screen uses (.sp-rows). */
+/* The bar along the bottom (SessionBar.tsx), and the Recordings, Alerts and My cars pages. */
 
 .sb {
   grid-column: 1 / -1;

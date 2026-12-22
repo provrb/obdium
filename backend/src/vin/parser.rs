@@ -46,8 +46,7 @@ pub enum Error {
 pub struct VIN {
     pub(crate) vpic_db_con: Option<sqlite::Connection>,
 
-    /// Caches. These values should not change
-    /// once a VIN structure is initialized.
+    /// Caches: these don't change once the VIN is set.
     pub(crate) vin: OnceCell<String>,
     pub(crate) wmi: OnceCell<String>,
     pub(crate) key_cache: OnceCell<String>,
@@ -106,7 +105,6 @@ impl VIN {
     }
 
     fn get_transliteration(ch: &char, ch_index: usize) -> Result<u8, Error> {
-        // Numeric digits use their own digits as transliteration
         if ch.is_ascii_digit() {
             return Ok(ch.to_digit(10).unwrap() as u8);
         }
@@ -146,28 +144,16 @@ impl VIN {
     }
 
     pub fn checksum(&self) -> Result<char, Error> {
-        // transliterate
-        // multiply each number by its weight
-        // sum the products
-        // divide the sum by 11 and take the remainder for the check digit
-
         let vin = self.get_vin();
         let mut products = Vec::new();
 
-        // 1. Transliterate
-        //    - Convert character to its number representation
-        // 2. Get weight
-        //    - Get the weight of the character based on its index in the vin
-        //    - We add one since index starts at 0
         for (index, ch) in vin.chars().enumerate() {
             let trans = VIN::get_transliteration(&ch, index)?;
             let weight = VIN::get_weight(index + 1);
             products.push((trans * weight) as u16);
         }
 
-        // Take sum and mod the sum by 11.
-        // If the remainder is 10, check digit is X,
-        // otherwise it is the remainder.
+        // A remainder of 10 is written as X.
         let sum: u16 = products.iter().sum();
         let check_digit = (sum % 11) as u8;
         let check_char = if check_digit == 10 {
@@ -176,12 +162,6 @@ impl VIN {
             char::from_digit(check_digit as u32, 10).unwrap()
         };
 
-        // Check if the check digit in the vin
-        // is the calculated check digit.
-        // If not, throw an error.
-        // If so, return the check digit.
-
-        // Ninth character in the vin is the check digit
         let check_char_from_vin = vin.chars().nth(8).unwrap();
         if check_char_from_vin == check_char {
             Ok(check_char_from_vin)
@@ -193,17 +173,8 @@ impl VIN {
         }
     }
 
-    /*
-       declare
-       @descriptor varchar(17) = dbo.fVinDescriptor(@vin)
-
-       if LEN(@vin) > 3
-       Begin
-           set @keys = SUBSTRING(@vin, 4, 5)
-           if LEN(@vin) > 9
-               set @keys  = @keys + '|' + SUBSTRING(@vin, 10, 8)
-       end
-    */
+    // The same key NHTSA's own decoder makes: characters 4 to 8, then `|` and 10
+    // onwards.
     pub fn as_key(&self) -> &str {
         self.key_cache.get_or_init(|| {
             let vin = self.get_vin();

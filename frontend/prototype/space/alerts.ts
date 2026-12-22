@@ -1,7 +1,5 @@
-// Alerts: a limit on a reading, and saying so when it's crossed. Checked on
-// every reading as it arrives, whatever screen is open. Kept on this computer,
-// never part of a Space. An alert only tells you; it never does anything to
-// the car.
+// Alerts: a limit on a reading, checked on every reading as it arrives, whatever screen is
+// open. Kept on this computer, never part of a Space. An alert never does anything to the car.
 
 import { createStore } from "../../src/lib/store";
 import { connection } from "../../src/state/connection";
@@ -49,13 +47,10 @@ interface Crossing {
 
 export const alerts = createStore({
   list: load(),
-  /** Past their limit now, by id. */
   over: new Map<string, Crossing>(),
 });
 
 let car: string | null = null;
-
-// ------------------------------------------------------------------ units
 
 /** The unit a reading is shown in: as it last came, or as Preferences says. */
 export function shownUnit(source: Pick<SourceInfo, "id" | "unit">): string {
@@ -71,8 +66,6 @@ export function limitText(alert: Alert) {
   const unit = shownUnit({ id: alert.source, unit: alert.unit });
   return `${alert.above ? "above" : "below"} ${tidy(toShown(alert.limit, alert.unit, unit)).toLocaleString()}${unit && ` ${unit}`}`;
 }
-
-// --------------------------------------------------------------- the list
 
 const applies = (alert: Alert) => alert.on && (alert.car === null || alert.car === car);
 
@@ -117,8 +110,6 @@ export function setAlertCar(id: string | null) {
   }
   ask();
 }
-
-// --------------------------------------------------------------- checking
 
 /** Whether a value is past the limit. Coming back takes a little more, so one
  *  sitting on the limit doesn't go off again and again. */

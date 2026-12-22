@@ -1,9 +1,7 @@
-// Quick scan: everything the separate pages read, asked one after the other,
-// and shown together on the homepage. A convenience: it asks the way those
-// pages do, so they are filled in too, and it only reads.
+// Quick scan: everything the separate pages read, asked one after the other. It asks the way
+// those pages do, so they are filled in too, and it only reads.
 //
-// The result stays after disconnecting, and the last ones of each car are
-// kept on this computer, by VIN, to look back at and to say what changed.
+// The last results of each car are kept on this computer, by VIN.
 
 import { changesSince, carCheckReport, type CarCheckResult, type CheckValue, type ComputerFaults, type Odometer } from "../lib/carCheck";
 import { saveFile } from "../lib/saveFile";
@@ -37,8 +35,6 @@ export interface Running {
   stopping: boolean;
 }
 
-// ------------------------------------------------------------------ saved
-
 const KEY = "obdium.carChecks";
 /** Together they stay well under what the browser part may store. */
 const KEPT = 60;
@@ -71,13 +67,11 @@ export const carCheck = createStore({
   /** Whether the result is how the car is now: read in this connection, and
    *  its codes weren't cleared since. */
   current: false,
-  /** Why the last scan has no result. */
   problem: null as string | null,
   /** The scans kept of each car, by VIN, newest first. */
   history: load(),
 });
 
-/** Keeps a finished scan. The oldest ones make room, but never a car's last. */
 function keep(result: CarCheckResult & { vin: string }) {
   const { history } = carCheck.get();
   const next: History = { ...history, [result.vin]: [result, ...(history[result.vin] ?? [])].slice(0, KEPT_PER_CAR) };
@@ -95,7 +89,6 @@ function save(history: History) {
   }
 }
 
-/** Forgets the scans of one car. */
 export function forgetCarCheck(vin: string) {
   const { [vin]: _, ...others } = carCheck.get().history;
   save(others);
@@ -123,8 +116,6 @@ dtcs.subscribe(() => {
   const { clearOutcome } = dtcs.get();
   if (carCheck.get().current && (clearOutcome === "cleared" || clearOutcome === "partly")) carCheck.set({ current: false });
 });
-
-// --------------------------------------------------------------- checking
 
 const answering = () => connection.get().connected && !connection.get().vehicleQuiet;
 

@@ -1,5 +1,5 @@
-// What happens on screen when an agent changes a Space: the sidebar and the
-// open Space follow at once, and a notice says what happened and takes it back.
+// When an agent changes a Space, the sidebar and the open Space follow at once, and a notice
+// says what happened and takes it back.
 
 import * as api from "../../src/spaces/api";
 import type { SpaceDocument } from "../../src/spaces/types";

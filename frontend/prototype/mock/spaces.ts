@@ -1,12 +1,6 @@
-// The prototype's stand-in for the backend's Space commands
-// (backend/src/bridge/spaces.rs), kept in memory and lost on reload.
-//
-// It answers with the same shapes and follows the same rules as the Rust
-// store where they show: new Spaces get a fresh id and revision 1, a save
-// must name the revision it was made from, delete moves to a trash, pins
-// and "opened" live in the index. It checks only the basics (name, widget
-// count, the grid, overlaps); the full validation is Rust's, tested there.
-// The preview uses browser file input and download instead of native dialogs.
+// The prototype's stand-in for the backend's Space commands (backend/src/bridge/spaces.rs),
+// kept in memory and lost on reload. It checks only the basics; the full validation is Rust's,
+// tested there.
 
 import type { IndexEntry, LibraryView, LoadedSpace, SpaceDocument, SpacesError } from "../../src/spaces/types";
 
@@ -68,9 +62,8 @@ export function createMockSpaces(count: number) {
   const trash = new Map<string, { stored: Stored; deletedAt: string }>();
   let seeded: Promise<void> | null = null;
 
-  // The generated library, built the first time a command is called (the
-  // modules it uses listen for backend events, so they load after the
-  // bridge is in place).
+  // Built the first time a command is called: the modules it uses listen for backend events,
+  // so they load after the bridge is in place.
   const seed = () =>
     (seeded ??= (async () => {
       const [{ generateSpaces }, { newDocument }, { templateWidgets }] = await Promise.all([

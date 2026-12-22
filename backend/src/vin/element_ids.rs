@@ -1,10 +1,5 @@
-/// A file containing an enum
-/// that include a list of commonly used ElementIds.
-///
-/// These element id's are from the Element table
-/// located in the NHTSA local database and used
-/// to retrieve specific information about an ELEMENT
-/// from the Patterns table alongside a key and VinSchemaId.
+/// Ids from the Element table of NHTSA's database, which say what a row of the Pattern
+/// table describes.
 use num_enum::TryFromPrimitive;
 
 #[derive(Debug, Copy, Clone, TryFromPrimitive)]

@@ -1,7 +1,3 @@
-// VIN screen: decode a VIN into what it says about the car. The VIN is
-// shown taken apart (which characters mean what), and the details are
-// grouped by what they're about, each with a word on what it means.
-
 import { useEffect, useState } from "react";
 import { scrollFade } from "../lib/scrollFade";
 import { createStore, useStore } from "../lib/store";
@@ -120,7 +116,6 @@ const SECTIONS: { title: string; about: string; keys: string[] }[] = [
   },
 ];
 
-/** The parts of a 17-character VIN and what each one says. */
 const VIN_PARTS: { from: number; to: number; name: string; about: string }[] = [
   { from: 0, to: 3, name: "Maker", about: "Who built it and where" },
   { from: 3, to: 8, name: "Model", about: "Model, body, engine and safety equipment, in the maker's own code" },
@@ -130,8 +125,7 @@ const VIN_PARTS: { from: number; to: number; name: string; about: string }[] = [
   { from: 11, to: 17, name: "Serial", about: "The car's own number" },
 ];
 
-/** The file keeps the format it always had: the backend's names, the VIN
- *  included, values in capitals. */
+/** The file keeps its old format: the backend's names, the VIN included, values in capitals. */
 async function exportDetails(vin: string, details: Detail[]) {
   const vinObject: Record<string, string> = {};
   if (vin) vinObject.vin = vin;
@@ -180,7 +174,6 @@ export function Vin() {
         VIN decoding
       </div>
       <div className="connection-details">Look up a car by its VIN</div>
-      {/* The field first, then what to do with it, as in a search form. */}
       <form
         className="button-row vin-row"
         onSubmit={(event) => {

@@ -25,8 +25,7 @@ static CAR: Mutex<(Option<Arc<CarReadings>>, u32)> = Mutex::new((None, 0));
 static CHECK: AtomicU32 = AtomicU32::new(0);
 static CHECKING: AtomicBool = AtomicBool::new(false);
 
-/// What this car answered when it was checked, as the window remembers it.
-/// With a number that changes when it does.
+/// What this car answered when it was checked, with a number that changes when it does.
 static ANSWERED: Mutex<(Option<Arc<HashSet<String>>>, u32)> = Mutex::new((None, 0));
 
 pub fn answered() -> (Arc<HashSet<String>>, u32) {
@@ -46,7 +45,6 @@ struct WhichCar {
     year: Option<i32>,
 }
 
-/// Looking up cars needs no connection.
 pub fn listen(window: &Arc<WebviewWindow>) {
     window.listen("maker-answered", |event| {
         let ids = serde_json::from_str(event.payload()).ok().map(Arc::new);
@@ -102,10 +100,8 @@ struct Progress<'a> {
     first: usize,
     answers: Vec<Answer<'a>>,
     finished: bool,
-    /// Ended before every request was tried
     stopped: bool,
     problem: Option<&'static str>,
-    /// What the car's computers did, once it has finished
     computers: Option<Computers>,
     /// How the adapter reached the engine computer: "alone", "everyone" when
     /// it can only ask all of them, or "no". None if it wasn't tested.
@@ -115,11 +111,9 @@ struct Progress<'a> {
     /// Once it has finished: what the car was asked, whatever it made of it.
     /// For the next check of this car to leave out.
     tried: Vec<String>,
-    /// What was just asked, and how it went (`chatter.rs`)
     said: Option<Said>,
 }
 
-/// What the last check of this car found out.
 #[derive(Deserialize, Default)]
 struct Before {
     #[serde(default)]
@@ -128,7 +122,6 @@ struct Before {
     reached: Option<String>,
 }
 
-/// Leaves out what the car was asked before and didn't answer.
 fn left_to_try(
     car: &CarReadings,
     tried: &HashSet<String>,
@@ -143,7 +136,6 @@ fn left_to_try(
     (order.into_iter().filter(wanted).collect(), first)
 }
 
-/// Tries every request on the car's list once.
 pub fn listen_check(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
     window_stop(window);
     let client = Arc::clone(window);

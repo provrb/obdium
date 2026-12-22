@@ -1,5 +1,4 @@
-// Tells the backend which readings are on screen, so it asks the car for
-// those and nothing else. Only source ids cross the bridge.
+// Which readings are on screen, so the backend asks the car for those and nothing else.
 
 import { createStore } from "../lib/store";
 import { emit } from "../tauri";
@@ -8,7 +7,6 @@ import { dashboard, type Card } from "./readings";
 import { ui, type ScreenId } from "./ui";
 
 export const onScreen = createStore({
-  /** The open Space's readings. */
   space: [] as string[],
   /** The readings on open graphs. They keep their history on other screens. */
   graphs: [] as string[],
@@ -78,7 +76,6 @@ connection.subscribe(() => {
   wasConnected = connected;
 });
 
-/** For a list that shows live values while it is open. */
 export function showList() {
   onScreen.set(({ lists }) => ({ lists: lists + 1 }));
   return () => onScreen.set(({ lists }) => ({ lists: lists - 1 }));

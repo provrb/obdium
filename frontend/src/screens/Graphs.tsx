@@ -1,6 +1,5 @@
-// Graphs screen: every live reading is listed on the left with its current
-// value. Clicking one opens a graph of it on the right (up to four), and
-// dragging one onto a graph replaces what that graph shows.
+// Clicking a reading opens a graph of it (up to four), and dragging one onto a graph replaces
+// what that graph shows.
 
 import {
   CategoryScale,
@@ -32,8 +31,7 @@ Chart.register(LineController, LineElement, PointElement, LinearScale, CategoryS
 
 const MAX_GRAPHS = 4;
 
-// How far the pointer must move before a press on a reading becomes a drag
-// instead of a click.
+// Moving further than this before letting go is a drag, not a click.
 const DRAG_THRESHOLD = 6;
 
 // The reading list can be dragged wider or narrower, within these limits.
@@ -43,8 +41,7 @@ const LIST_MAX_WIDTH = 520;
 
 const chartFont = { family: "Montserrat, Arial, sans-serif", size: 11 };
 
-// The backend already rounds each reading to the decimals its unit is worth
-// (two for volts, three for ratios), so show them all.
+// The backend already rounds each reading to the decimals its unit is worth.
 function formatValue(value: number | null | undefined) {
   if (value === null || value === undefined || Number.isNaN(value)) return "";
   return Number(value).toLocaleString(undefined, { maximumFractionDigits: 3 });
@@ -60,9 +57,7 @@ function hexToRgba(hex: string, alpha: number) {
 
 interface OpenGraph {
   id: number;
-  /** Upper-case reading name. */
   reading: string;
-  /** How much it shows, in seconds. */
   window: number;
 }
 
@@ -94,12 +89,10 @@ export function Graphs() {
   const query = useSearchQuery("graphs");
   const theme = useStore(settings, (s) => s.values.theme);
 
-  // Keep the list in alphabetical order.
   const list = [...readings.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   const matches = list.filter((reading) => reading.name.includes(query)).length;
   useEffect(() => reportMatches("graphs", matches), [matches, query]);
 
-  // Any change to what is listed or open puts the usual hint back.
   useEffect(() => setHintOverride(null), [graphs.length, readings.size]);
 
   let hint: string;
@@ -127,8 +120,8 @@ export function Graphs() {
     setGraphs(next);
   };
 
-  // Puts `name` on the graph `id`. A reading is only ever on one graph, so
-  // if it was already open elsewhere the two graphs trade places.
+  // A reading is only ever on one graph, so if it was already open elsewhere the two trade
+  // places.
   const replaceGraph = (id: number, name: string) => {
     const target = graphsRef.current.find((graph) => graph.id === id);
     if (!target || target.reading === name) return;
@@ -155,8 +148,6 @@ export function Graphs() {
     else if (!openGraph(name)) setHintOverride("Four graphs is the limit. Close one, or drag this onto one");
   };
 
-  // A press on a reading is a click (open or close its graph) unless the
-  // pointer moves, in which case the reading is being dragged to a graph.
   const startPress = (pressEvent: ReactPointerEvent, name: string) => {
     if (pressEvent.button !== 0) return;
     pressEvent.preventDefault();
@@ -219,7 +210,6 @@ export function Graphs() {
       if (card) {
         replaceGraph(Number(card.dataset.graphId), name);
       } else if (overArea && !graphOf(name)) {
-        // Dropped on empty space: open it as a new graph if there is room.
         if (!openGraph(name)) setHintOverride("Four graphs are open. Drop it on one to replace it");
       }
     };
@@ -229,7 +219,6 @@ export function Graphs() {
     document.addEventListener("pointercancel", onRelease);
   };
 
-  // Dragging the strip between the list and the graphs resizes the list.
   const startResize = (pressEvent: ReactPointerEvent) => {
     if (pressEvent.button !== 0 || !sidebar.current) return;
     pressEvent.preventDefault();
@@ -310,7 +299,6 @@ export function Graphs() {
           title="Drag to resize the list. Double-click to reset."
           onPointerDown={startResize}
           onDoubleClick={() => {
-            // Back to the default width.
             setListWidth(null);
             try {
               localStorage.removeItem(LIST_WIDTH_KEY);
@@ -320,8 +308,7 @@ export function Graphs() {
           }}
         ></div>
 
-        {/* The graph area arranges itself by how many graphs are open (see
-            graphs.css): one fills it, two stack, three and four form a grid. */}
+        {/* See graphs.css for how the area arranges itself. */}
         <div className={dragging ? "graph-area dragging" : "graph-area"} id="graph-area" data-count={graphs.length}>
           <div className="graph-empty" id="graph-empty" style={graphs.length === 0 ? undefined : { display: "none" }}>
             CLICK ANYTHING ON THE LEFT TO GRAPH IT.
@@ -338,17 +325,15 @@ export function Graphs() {
   );
 }
 
-/** Markers on a graph: which point each is at, and its note. */
 type Marks = Map<number, string>;
 
 function createChart(canvas: HTMLCanvasElement, marks: { current: Marks }) {
-  // Every graph is drawn in the same colour.
   const graphColour = tokenColour("--graph");
   const markColour = tokenColour("--warn");
   const faint = tokenColour("--faint");
 
-  // What is being graphed and its unit are shown in the card's header, so
-  // the chart itself only needs quiet axes and the line.
+  // The name and unit are in the card's header, so the chart only needs quiet axes and the
+  // line.
   const axis = {
     border: { display: false },
     grid: { color: tokenColour("--raised-3"), drawTicks: false },
@@ -387,7 +372,6 @@ function createChart(canvas: HTMLCanvasElement, marks: { current: Marks }) {
           // `true` shades towards zero, which for readings below zero is
           // above the line.)
           fill: "start",
-          // Fades from the line down to nothing.
           backgroundColor: (context: ScriptableContext<"line">) => {
             const area = context.chart.chartArea;
             if (!area) return "transparent";

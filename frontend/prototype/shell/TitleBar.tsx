@@ -1,9 +1,5 @@
-// The window's own title bar, in place of the system's: the app's name on
-// the left, minimize, maximize and close on the right, and everything in
-// between drags the window (double-click maximizes it).
-//
-// macOS keeps its own traffic lights, drawn over the left end of this bar
-// (backend/tauri.macos.conf.json), so there the name moves over for them.
+// The window's own title bar, in place of the system's. macOS draws its traffic lights over
+// the left end of it (backend/tauri.macos.conf.json), so there the name moves over for them.
 
 import { Logo } from "./Logo";
 import { useEffect, useState, type ReactNode } from "react";

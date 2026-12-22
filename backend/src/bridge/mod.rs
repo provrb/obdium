@@ -24,7 +24,6 @@ pub static ACTIVE_OBD: Lazy<Mutex<Option<Arc<Mutex<OBD>>>>> = Lazy::new(|| Mutex
 /// would answer every request once per connection made so far).
 static CONNECTION_LISTENERS: Lazy<Mutex<Vec<EventId>>> = Lazy::new(|| Mutex::new(Vec::new()));
 
-/// Marks a handler as belonging to the current connection.
 pub(crate) fn for_connection(id: EventId) {
     CONNECTION_LISTENERS.lock().unwrap_or_else(|p| p.into_inner()).push(id);
 }
@@ -32,7 +31,6 @@ pub(crate) fn for_connection(id: EventId) {
 pub(crate) static CUSTOM_PIDS_TRACKED: Lazy<Mutex<HashMap<String, CustomPid>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
 
-/// Removes the current connection's event handlers.
 pub fn unlisten_events(window: &Arc<WebviewWindow>) {
     let ids: Vec<EventId> = std::mem::take(
         &mut *CONNECTION_LISTENERS.lock().unwrap_or_else(|p| p.into_inner()),
@@ -42,11 +40,6 @@ pub fn unlisten_events(window: &Arc<WebviewWindow>) {
     }
 }
 
-// Structs that are used as payloads between frontend and backend.
-
-/// Very brief vehicle information
-/// No detailed information- use VehicleInfoExtended
-/// with the VIN struct for that instead.
 #[derive(Serialize, Deserialize, Clone)]
 struct VehicleInfo {
     vin: String,
@@ -65,12 +58,6 @@ pub(crate) struct CustomPid {
     pub equation: String,
 }
 
-/// All relevant information about a
-/// vehicle.
-///
-/// Essential when the frontend
-/// requests vehicle info about a VIN but
-/// can't use the VIN struct and it's methods.
 #[derive(Serialize, Deserialize, Clone, Default)]
 struct VehicleInfoExtended {
     error_msg: String,
@@ -118,8 +105,6 @@ struct VehicleInfoExtended {
     vehicle_manufacturer: String,
 }
 
-/// Tells the frontend the serial port
-/// connection status.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 struct ConnectionStatus {
@@ -131,7 +116,6 @@ struct ConnectionStatus {
     serial_port: String,
     baud_rate: u32,
     protocol: u8,
-    /// Why the vehicle isn't answering, from what the adapter said.
     reason: Option<String>,
 }
 
@@ -149,8 +133,7 @@ struct Setting {
     t_id: String,
     checked: bool,
 
-    // Optional data to send
-    // Used for record_requests file pat
+    // The file path, for record_requests
     data: Option<String>,
 }
 
@@ -163,13 +146,11 @@ struct Dtc {
     permanant: bool,
     /// "STORED" (service 03), "PENDING" (07) or "PERMANENT" (0A)
     status: String,
-    /// What the status means, in plain words
     status_meaning: String,
     /// What can be read from the code itself (generic or manufacturer
     /// specific, subsystem)
     #[serde(skip_deserializing)]
     offline: Option<obdium::explain::OfflineExplanation>,
-    /// Built-in causes and symptoms, for standard codes
     guide: Option<obdium::explain::CodeGuide>,
     location: String,
 }

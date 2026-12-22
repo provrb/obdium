@@ -1,14 +1,9 @@
 //! Sharing Spaces: export to a `.obdspace` file and import one.
 //!
-//! A document never holds the VIN, readings, recordings, file paths, device
-//! ids or which car it's linked to; those live elsewhere. What a person
-//! types can still contain them, so export reviews the document first:
-//! private notes are left out unless the person chooses to include them, and
-//! anything that looks like a VIN is pointed out by path.
-//!
-//! An imported file is untrusted: it goes through the same size, depth,
-//! format and validation checks as everything else, any error refuses it,
-//! and it gets a new id so it can't replace an existing Space.
+//! What a person types can hold private things, so export leaves out private notes unless
+//! they choose to include them, and points out anything that looks like a VIN. An
+//! imported file is untrusted: any error refuses it, and it gets a new id so it can't
+//! replace an existing Space.
 
 use serde::Serialize;
 
@@ -21,7 +16,6 @@ use super::validate::Report;
 pub struct ExportReview {
     /// Notes widgets marked private that have text: left out unless chosen.
     pub private_notes: Vec<String>,
-    /// Notes widgets marked shared: included.
     pub shared_notes: Vec<String>,
     /// JSON pointer paths to text that looks like a VIN.
     pub possible_vins: Vec<String>,
@@ -29,7 +23,6 @@ pub struct ExportReview {
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ExportOptions {
-    /// The person chose to include notes marked private.
     pub include_private_notes: bool,
 }
 
@@ -90,7 +83,6 @@ fn notes_text(widget: &super::model::WidgetDoc) -> Option<(&str, bool)> {
     Some((text, shared))
 }
 
-/// What an export would contain, for the person to check before saving.
 pub fn review(doc: &SpaceDocument) -> ExportReview {
     let mut review = ExportReview::default();
     for (id, widget) in &doc.widgets {
@@ -110,8 +102,7 @@ pub fn review(doc: &SpaceDocument) -> ExportReview {
     review
 }
 
-/// The bytes of an exported Space: a new id, revision 0, and private notes
-/// emptied unless the person chose to include them.
+/// Gets a new id and revision 0.
 pub fn export(doc: &SpaceDocument, options: ExportOptions) -> serde_json::Result<Vec<u8>> {
     let mut out = doc.clone();
     out.id = new_id();
@@ -129,7 +120,6 @@ pub fn export(doc: &SpaceDocument, options: ExportOptions) -> serde_json::Result
 #[derive(Debug)]
 pub struct Imported {
     pub doc: SpaceDocument,
-    /// Warnings worth showing: unknown widgets, missing readings.
     pub report: Report,
 }
 

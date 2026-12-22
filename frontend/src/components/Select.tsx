@@ -17,8 +17,10 @@ interface Props {
   disabled?: boolean;
 }
 
-/** A dropdown the app draws itself. It behaves as the native one does:
- *  arrows, Home, End and typing a letter move, Enter picks, Escape leaves. */
+/**
+ * Behaves as the native one does: arrows, Home, End and typing a letter move, Enter picks,
+ * Escape leaves.
+ */
 export function Select({ options, value, onChange, label, id, className, disabled }: Props) {
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(0);

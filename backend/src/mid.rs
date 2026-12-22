@@ -37,7 +37,6 @@ pub struct MonitorTest {
     pub min: Option<f64>,
     pub max: Option<f64>,
     pub unit: &'static str,
-    /// Digits after the decimal point worth showing.
     pub decimals: u8,
     pub outcome: Outcome,
     /// For misfire counts: the cylinder, or 0 for all of them together.
@@ -203,7 +202,6 @@ fn decode_record(ecu: &str, record: &[u8]) -> MonitorTest {
     }
 }
 
-/// The results in a reply to `06 <monitor>`, from every computer.
 fn decode_results(raw: &str, monitor: u8) -> Vec<MonitorTest> {
     whole_messages(raw)
         .iter()
@@ -232,7 +230,6 @@ fn decode_supported(raw: &str, base: u8) -> u32 {
 }
 
 impl OBD {
-    /// The monitors the car keeps results for.
     pub fn supported_monitors(&mut self) -> Vec<u8> {
         let mut monitors = Vec::new();
         for base in (0..=0xE0u8).step_by(0x20) {
@@ -247,8 +244,7 @@ impl OBD {
         monitors
     }
 
-    /// Every result the car keeps. Takes a request per monitor, so a few
-    /// seconds in all.
+    /// Takes a request per monitor, so a few seconds in all.
     pub fn monitor_tests(&mut self) -> Vec<MonitorTest> {
         let mut results = Vec::new();
         for monitor in self.supported_monitors() {

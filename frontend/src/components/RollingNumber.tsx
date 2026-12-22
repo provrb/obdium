@@ -1,5 +1,5 @@
-// A count that rolls to its next value like the wheels of a combination lock.
-// For counts that only go up, while the user watches them.
+// A count that rolls to its next value like the wheels of a combination lock. Only for counts
+// that go up.
 
 import { useEffect, useRef, useState } from "react";
 
@@ -13,8 +13,7 @@ export interface Wheel {
   turn: number;
 }
 
-/** The wheels for a number on its way from one whole number to another, the
- *  leftmost first. Each turns while the one to its right goes from 9 to 0. */
+/** The leftmost first. Each turns while the one to its right goes from 9 to 0. */
 export function wheels(value: number): Wheel[] {
   const places = String(Math.ceil(value)).length;
   return Array.from({ length: places }, (_, i) => {

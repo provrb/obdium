@@ -72,9 +72,7 @@ impl OBD {
         })
     }
 
-    // Returns 2 values
-    // Voltage being given to the sensor
-    // Short term fuel trim
+    // Voltage, then short term fuel trim.
     pub fn read_oxygen_sensor(&mut self, sensor: &SensorNumber) -> (Scalar, Scalar) {
         let command = match sensor {
             SensorNumber::Sensor1 => Command::new_pid(b"0114"),
@@ -111,15 +109,7 @@ impl OBD {
         )
     }
 
-    // Returns 2 values
-    // ABCD stands for the bytes in the payload and
-    // what they represent.
-    //
-    // AB (AB Bytes) - Air-Fuel equivalance ratio
-    // CD (CD Bytes) - Voltage
-    //
-    // Unlike read_oxygen_sensor, this doesn't return the
-    // short term fuel trim.
+    // Air-fuel equivalence ratio, then voltage.
     pub fn read_oxygen_sensor_abcd(&mut self, sensor: &SensorNumber) -> (Scalar, Scalar) {
         let command = match sensor {
             SensorNumber::Sensor1 => Command::new_pid(b"0124"),
@@ -145,8 +135,7 @@ impl OBD {
         )
     }
 
-    // Read from sensor a and b
-    // If a sensor is not supported it will return 0
+    // Sensors A and B. One that isn't supported reads 0.
     pub fn read_mass_air_flow_sensor(&mut self) -> (Scalar, Scalar) {
         let mut data = (Scalar::no_data(), Scalar::no_data());
         let response = self.query(Command::new_pid(b"0166"));

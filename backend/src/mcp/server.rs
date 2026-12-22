@@ -15,7 +15,6 @@ pub struct RunningServer {
 }
 
 impl RunningServer {
-    /// The URL an MCP client should be pointed at.
     pub fn url(&self) -> String {
         format!("http://{}/mcp", self.addr)
     }
@@ -24,7 +23,6 @@ impl RunningServer {
         self.addr.port()
     }
 
-    /// Closes every agent session and stops listening.
     pub fn stop(self) {
         self.shutdown.cancel();
     }

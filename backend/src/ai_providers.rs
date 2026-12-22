@@ -1,16 +1,7 @@
-//! The AI services that can explain a trouble code.
-//!
-//! Two kinds:
-//! - **APIs** (Claude, OpenAI, Gemini), called over HTTPS with the user's own
-//!   key. Each enforces [`explanation_schema`] with its structured output
-//!   feature.
-//! - **Agent apps** the user already has installed and signed in to
-//!   (Claude Code, Codex). OBDium runs them headless, in an empty temporary
-//!   folder, with their tools switched off (Claude Code) or in their
-//!   read-only sandbox (Codex), so they can't touch the user's files.
-//!
-//! All of them get the same instructions and context (see `crate::explain`),
-//! and every reply is checked with [`AiExplanation::validated`].
+//! The AI services that can explain a trouble code: APIs called with the user's own key,
+//! and agent apps they have installed. Agent apps run headless in an empty temporary
+//! folder, with their tools switched off (Claude Code) or in their read-only sandbox
+//! (Codex), so they can't touch the user's files.
 
 use std::{
     ffi::OsString,
@@ -24,7 +15,6 @@ use serde_json::{json, Value};
 
 use crate::explain::{explanation_schema, AiExplanation, ExplanationRequest, INSTRUCTIONS};
 
-/// How long an explanation may take before OBDium gives up.
 const TIMEOUT: Duration = Duration::from_secs(240);
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,7 +50,6 @@ impl Provider {
         Self::ALL.into_iter().find(|p| p.id() == id)
     }
 
-    /// Shown in the app, e.g. in "Explained by Claude Code".
     pub fn name(self) -> &'static str {
         match self {
             Provider::Claude => "Claude",
@@ -82,12 +71,10 @@ impl Provider {
         }
     }
 
-    /// API providers need a key; agent apps use the app's own sign-in.
     pub fn uses_key(self) -> bool {
         self.program().is_none()
     }
 
-    /// The command an agent app is run with.
     pub fn program(self) -> Option<&'static str> {
         match self {
             Provider::ClaudeCode => Some("claude"),
@@ -96,7 +83,6 @@ impl Provider {
         }
     }
 
-    /// Where to create an API key.
     pub fn key_url(self) -> Option<&'static str> {
         match self {
             Provider::Claude => Some("https://console.anthropic.com/settings/keys"),
@@ -106,8 +92,8 @@ impl Provider {
         }
     }
 
-    /// A quick sanity check on a pasted key, so an obvious mix-up (an
-    /// OpenAI key in the Claude field) is caught before it is saved.
+    /// Catches an obvious mix-up, like an OpenAI key in the Claude field, before it is
+    /// saved.
     pub fn check_key(self, key: &str) -> Result<(), String> {
         let ok = match self {
             Provider::Claude => key.starts_with("sk-ant-"),
@@ -122,7 +108,6 @@ impl Provider {
         }
     }
 
-    /// Who an explanation is credited to, e.g. "Claude (claude-opus-5-5)".
     pub fn credit(self) -> String {
         match self.model() {
             Some(model) => format!("{} ({model})", self.name()),
@@ -130,8 +115,6 @@ impl Provider {
         }
     }
 }
-
-// ---------------------------------------------------------------- parsing
 
 /// Parses the JSON an AI wrote. Agent apps sometimes wrap it in a code
 /// fence or a sentence, so only the outermost `{...}` is read.
@@ -147,7 +130,6 @@ pub fn parse_explanation_json(text: &str) -> Result<AiExplanation, String> {
         .validated()
 }
 
-/// Anthropic Messages API reply.
 pub fn parse_claude_reply(reply: &Value) -> Result<AiExplanation, String> {
     match reply["stop_reason"].as_str() {
         Some("refusal") => return Err("Claude declined to explain this code.".into()),
@@ -164,7 +146,6 @@ pub fn parse_claude_reply(reply: &Value) -> Result<AiExplanation, String> {
     parse_explanation_json(&text)
 }
 
-/// OpenAI Responses API reply.
 pub fn parse_openai_reply(reply: &Value) -> Result<AiExplanation, String> {
     if reply["status"] == "incomplete" {
         let reason = reply["incomplete_details"]["reason"].as_str().unwrap_or("unknown");
@@ -223,7 +204,6 @@ pub fn parse_gemini_reply(reply: &Value) -> Result<AiExplanation, String> {
     parse_explanation_json(&text)
 }
 
-/// Claude Code `--output-format json` result.
 pub fn parse_claude_code_output(stdout: &str) -> Result<AiExplanation, String> {
     let result: Value = serde_json::from_str(stdout.trim())
         .map_err(|_| "Claude Code didn't return a result.".to_string())?;
@@ -248,10 +228,6 @@ pub fn parse_claude_code_output(stdout: &str) -> Result<AiExplanation, String> {
     parse_explanation_json(result["result"].as_str().unwrap_or(""))
 }
 
-// ------------------------------------------------------------------- APIs
-
-/// The user message for agent apps, which can't take a separate system
-/// prompt: the instructions, the facts, and the answer format.
 fn app_prompt(request: &ExplanationRequest) -> String {
     format!(
         "{INSTRUCTIONS}\n\n{}\n\nReply with only a JSON object that matches this JSON schema, \
@@ -275,11 +251,8 @@ fn http_error(provider: Provider, status: u16, reply: &Value) -> String {
     }
 }
 
-/// Explains a code with an API provider and the user's key.
-///
-/// Claude and OpenAI stream their answer: `on_partial` is called a few
-/// times a second with the explanation written so far (see
-/// [`explain_with_app`]). Gemini answers in one piece.
+/// Claude and OpenAI stream their answer: `on_partial` is called a few times a second
+/// with the explanation written so far. Gemini answers in one piece.
 pub async fn explain_with_key(
     provider: Provider,
     key: &str,
@@ -320,7 +293,6 @@ pub async fn explain_with_key(
                 "fallbacks": "default"
             })),
 
-        // OpenAI Responses API with a strict JSON schema.
         Provider::Openai => client
             .post("https://api.openai.com/v1/responses")
             .bearer_auth(key)
@@ -340,8 +312,7 @@ pub async fn explain_with_key(
                 }
             })),
 
-        // Gemini Interactions API with a JSON response format. `store:
-        // false` asks Google not to keep the interaction.
+        // `store: false` asks Google not to keep the interaction.
         Provider::Gemini => client
             .post("https://generativelanguage.googleapis.com/v1beta/interactions")
             .header("x-goog-api-key", key)
@@ -373,7 +344,6 @@ pub async fn explain_with_key(
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| value.contains("text/event-stream"));
 
-    // A streamed answer: server-sent events, each a `data: {json}` line.
     if streaming && (200..300).contains(&status) {
         let mut response = response;
         let mut stream = ApiStream::new(provider);
@@ -433,7 +403,6 @@ pub async fn explain_with_key(
 ///   text; `response.completed` carries the whole reply.
 pub struct ApiStream {
     provider: Provider,
-    /// The answer's JSON text so far.
     pub text: String,
     /// Set once the reply says how it ended, if that settles the result.
     outcome: Option<Result<AiExplanation, String>>,
@@ -494,7 +463,6 @@ impl ApiStream {
         false
     }
 
-    /// The explanation, once the stream has ended.
     pub fn finish(self) -> Result<AiExplanation, String> {
         match self.outcome {
             Some(outcome) => outcome,
@@ -503,13 +471,10 @@ impl ApiStream {
     }
 }
 
-// ------------------------------------------------------------- agent apps
-
 /// The error for an agent app whose sign-in is missing or has expired. The
 /// app offers its SIGN IN button when it sees this.
 pub const NOT_SIGNED_IN: &str = "Claude Code isn't signed in.";
 
-/// How long the user gets to finish signing in in their browser.
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Keeps a console window from flashing up on Windows.
@@ -543,9 +508,8 @@ pub fn app_signed_in(provider: Provider, program: &Path, path: Option<&OsString>
     parse_auth_status(&String::from_utf8_lossy(&output.stdout))
 }
 
-/// Signs in to an agent app: runs its own sign-in, which opens the user's
-/// browser, and waits for them to finish there. OBDium never sees the
-/// account or its credentials; the app stores its own sign-in.
+/// Runs the app's own sign-in, which opens the user's browser. OBDium never sees the
+/// account or its credentials.
 pub async fn sign_in_app(
     provider: Provider,
     program: &Path,
@@ -586,8 +550,8 @@ pub async fn sign_in_app(
     }
 }
 
-/// An empty folder for one run, removed afterwards, so the agent app has
-/// no project files or instructions to pick up.
+/// An empty folder for one run, so the agent app has no project files or instructions to
+/// pick up.
 struct ScratchDir(PathBuf);
 
 impl ScratchDir {
@@ -608,14 +572,9 @@ impl Drop for ScratchDir {
     }
 }
 
-/// Explains a code by running an installed agent app headless.
-///
-/// `program` is the app's executable and `path` the PATH to run it with
-/// (some need `node`), both found by the caller.
-///
-/// Claude Code streams its answer: `on_partial` is called a few times a
-/// second with the explanation written so far (the same shape as the final
-/// one, with later fields still missing), so the app can show it growing.
+/// `program` is the app's executable and `path` the PATH to run it with, since some need
+/// `node`. Claude Code streams its answer to `on_partial`, with later fields still
+/// missing.
 pub async fn explain_with_app(
     provider: Provider,
     program: &Path,
@@ -640,13 +599,9 @@ pub async fn explain_with_app(
     command.creation_flags(CREATE_NO_WINDOW);
 
     match provider {
-        // Print mode with a JSON schema, every built-in and MCP tool
-        // switched off, and none of the user's MCP servers loaded.
-        //
-        // Tuned for speed, since the user is waiting: low effort (about
-        // half the time of the default, measured), OBDium's short
-        // instructions in place of Claude Code's long coding prompt, and
-        // no skills or saved session to load or write.
+        // Tuned for speed, since the user is waiting: low effort (about half the time of
+        // the default, measured), OBDium's short instructions in place of the long
+        // coding prompt, and no skills, MCP servers or saved session to load.
         Provider::ClaudeCode => {
             command
                 .arg("-p")
@@ -655,8 +610,6 @@ pub async fn explain_with_app(
                 .args(["--effort", "low"])
                 .arg("--disable-slash-commands")
                 .arg("--no-session-persistence")
-                // One JSON event per line, including the answer as it
-                // is being written.
                 .args(["--output-format", "stream-json"])
                 .arg("--verbose")
                 .arg("--include-partial-messages")
@@ -668,8 +621,7 @@ pub async fn explain_with_app(
                 .args(["--max-turns", "5"])
                 .stdin(Stdio::null());
         }
-        // Non-interactive mode in the read-only sandbox, with the answer
-        // held to the schema. The prompt goes in on stdin.
+        // The prompt goes in on stdin.
         Provider::Codex => {
             let schema_file = dir.0.join("schema.json");
             std::fs::write(&schema_file, explanation_schema().to_string())
@@ -719,13 +671,11 @@ pub async fn explain_with_app(
     parse_explanation_json(&String::from_utf8_lossy(&output.stdout))
 }
 
-/// How often the growing explanation is passed on while it streams.
 const PARTIAL_EVERY: Duration = Duration::from_millis(150);
 
-/// Reads Claude Code's `stream-json` output: one JSON event per line. The
-/// answer arrives as the input of a `StructuredOutput` tool call, written
-/// piece by piece, and the last line is the same result object the plain
-/// `json` format prints.
+/// Reads Claude Code's `stream-json` output: the answer arrives as the input of a
+/// `StructuredOutput` tool call, written piece by piece, and the last line is the same
+/// object the plain `json` format prints.
 async fn read_claude_code_stream(
     child: &mut tokio::process::Child,
     on_partial: &(dyn Fn(Value) + Send + Sync),
@@ -849,7 +799,6 @@ pub fn complete_partial_json(text: &str) -> Option<Value> {
         }
     }
 
-    // In the middle of a string value: show what there is of it.
     if in_string && !is_key {
         let mut closed = text.to_string();
         if escaped {
@@ -870,8 +819,6 @@ pub fn complete_partial_json(text: &str) -> Option<Value> {
         .ok()
         .filter(Value::is_object)
 }
-
-// -------------------------------------------------------------------- tests
 
 #[cfg(test)]
 mod tests {
@@ -968,7 +915,6 @@ mod tests {
         let error = json!({"is_error": true, "result": "Credit balance is too low"});
         assert!(parse_claude_code_output(&error.to_string()).unwrap_err().contains("Credit balance"));
 
-        // An expired or missing sign-in says how to fix it.
         for message in [
             "Failed to authenticate: OAuth session expired and could not be refreshed",
             "Not logged in · Please run /login",
@@ -980,8 +926,6 @@ mod tests {
 
     #[test]
     fn partial_json_is_completed() {
-        // Every prefix of a real answer either isn't ready yet or is a
-        // valid object.
         let full = sample().to_string();
         let mut ready = 0;
         for end in (0..=full.len()).filter(|i| full.is_char_boundary(*i)) {
@@ -999,7 +943,6 @@ mod tests {
         assert_eq!(partial(r#"{"summary": "Misfire.", "sever"#), json!({"summary": "Misfire."}));
         assert_eq!(partial(r#"{"summary": "a \"#)["summary"], "a ");
         assert_eq!(partial(r#"{"summary": "caf\u00"#), json!({}));
-        // lists and objects in progress
         assert_eq!(
             partial(r#"{"likely_causes": [{"cause": "Coil", "detail": "Weak"#),
             json!({"likely_causes": [{"cause": "Coil", "detail": "Weak"}]})
@@ -1099,7 +1042,6 @@ mod tests {
         assert!(prompt.contains("\"likely_causes\""));
     }
 
-    /// The scratch folder is removed when the run ends.
     #[test]
     fn scratch_dir_is_cleaned_up() {
         let path = {

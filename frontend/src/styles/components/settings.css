@@ -1,5 +1,4 @@
-/* Preferences: groups of rows, each framed like the lists on the other
-   screens. Two columns while there is room, then one. */
+/* Two columns while there is room, then one. */
 
 .set-scroll {
   flex: 1 1 auto;
@@ -68,7 +67,6 @@
   margin: 0;
 }
 
-/* All the choices side by side; the chosen one is filled. */
 .set-choice {
   flex: none;
   display: flex;
@@ -201,8 +199,7 @@
   color: var(--dim);
 }
 
-/* Searching: groups with no matching rows go away, and what's left reads
-   as one list. */
+/* Searching: groups with no matching rows go away. */
 .set-group:not(:has(.set-row)) {
   display: none;
 }

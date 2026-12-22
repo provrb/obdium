@@ -1,5 +1,4 @@
-// My cars: every car OBDium has connected to, what you call it, and the Space
-// it opens. Its alerts and maker readings come back with it by themselves.
+// Every car OBDium has connected to, what you call it, and the Space it opens.
 
 import { Pencil, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";

@@ -1,6 +1,3 @@
-// PID List screen: every PID OBDium knows about, whether this vehicle
-// supports it, and the user's own custom PIDs.
-
 import { ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { sourceForLegacy } from "../../prototype/space/sources";
@@ -71,8 +68,8 @@ function saveCustomPids() {
   }
 }
 
-// The backend forgets custom PIDs when the app closes, so hand the saved
-// ones back to it: shortly after launch, and again on every connection.
+// The backend forgets custom PIDs when the app closes, so hand the saved ones back to it on
+// launch and on every connection.
 function trackSavedPids() {
   pids.get().customPids.forEach((pid) => emit("track-custom-pid", pid));
 }
@@ -96,9 +93,8 @@ function removeCustomPid(name: string) {
   saveCustomPids();
   emit("remove-custom-pid", name);
 
-  // Its card on the dashboard would otherwise sit there, frozen. A reading
-  // that was already on its way can put the card back, so clear it again
-  // once the backend has had time to stop.
+  // A reading that was already on its way can put the card back, so clear it again once the
+  // backend has had time to stop.
   removeCard(name);
   setTimeout(() => removeCard(name), 2000);
 }
@@ -124,7 +120,6 @@ function entries(indexPids: IndexPid[], customPids: CustomPid[], asked: boolean)
     unit: pid.unit,
   }));
 
-  // The user's own PIDs first, then what the vehicle supports, then the rest.
   const order: Record<Kind, number> = { custom: 0, supported: 1, known: 1, unsupported: 2 };
   return [...custom, ...index].sort((a, b) => order[a.kind] - order[b.kind]);
 }
@@ -138,14 +133,12 @@ const FILTERS: { filter: Filter; label: string }[] = [
   { filter: "custom", label: "Custom" },
 ];
 
-// Shown in caps by pid-list.css.
 const TAGS: Record<Kind, string> = { supported: "Supported", unsupported: "Not supported", custom: "Custom", known: "" };
 
 export function Pids() {
   const { indexPids, customPids, asked } = useStore(pids, (s) => s);
   const [filter, setFilter] = useState<Filter>("all");
   const [formOpen, setFormOpen] = useState(false);
-  // Keys of rows whose details are open.
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const query = useSearchQuery("edit");
 
@@ -269,8 +262,7 @@ function Detail({ label, value }: { label: string; value: string }) {
   );
 }
 
-// Grouped by what they measure, so you look in one row instead of reading a
-// list of thirty.
+// Grouped by what they measure.
 const UNIT_GROUPS: { name: string; units: string[] }[] = [
   { name: "Temperature", units: ["°C", "°F"] },
   { name: "Speed", units: ["RPM", "km/h", "mph"] },
@@ -365,7 +357,6 @@ interface FormValues {
   unit: string;
 }
 
-// The first thing still wrong with the form, or null when it can be tracked.
 function formProblem({ name, mode, pid, equation }: FormValues, customPids: CustomPid[]): string | null {
   if (!name) return "Enter a name. It is shown on Live data.";
   if (customPids.some((other) => other.name.toUpperCase() === name.toUpperCase())) {
@@ -384,13 +375,10 @@ function formProblem({ name, mode, pid, equation }: FormValues, customPids: Cust
   return null;
 }
 
-/** Adding a PID of your own: a panel between the toolbar and the list,
- *  the fields in one row, and the command it will send worked out as you
- *  type. */
+/** The command it will send is worked out as you type. */
 function PidForm({ customPids, onClose }: { customPids: CustomPid[]; onClose: () => void }) {
   const [raw, setRaw] = useState({ name: "", mode: "", pid: "", equation: "" });
   const [unit, setUnit] = useState("");
-  // What's wrong shows after trying to add, not while the form is empty.
   const [tried, setTried] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
 

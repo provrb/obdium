@@ -1,6 +1,5 @@
-// Learning names, as it goes: one bar in four colours (learned, waiting for
-// the car to change, no standard match, not settled yet), what to do next,
-// and once over, what it found.
+// One bar in four colours: learned, waiting for the car to change, no standard match, not
+// settled yet.
 
 import { Lightbulb } from "lucide-react";
 import { useEffect, useState } from "react";

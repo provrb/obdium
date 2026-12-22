@@ -24,7 +24,6 @@ const FIRST_YEAR: i32 = 1996;
 const LAST_YEAR: i32 = 2027;
 /// Bit 0 is 1996.
 const EVERY_YEAR: i64 = (1 << (LAST_YEAR - FIRST_YEAR + 1)) - 1;
-/// What the polling ids of maker requests start with.
 pub const REQUEST: &str = "maker-request.";
 
 /// What is sent, and the CAN ids it goes to and comes back from: three hex
@@ -56,7 +55,6 @@ impl Request {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Confidence {
-    /// On this model, for this model year
     Confirmed,
     OtherYears,
     OtherModel,
@@ -73,10 +71,8 @@ pub struct Reading {
     pub system: String,
     pub unit: String,
     pub decimals: usize,
-    /// The range it can have, where that is known.
     pub low: Option<f64>,
     pub high: Option<f64>,
-    /// Words for its values, for readings like the selected gear.
     pub states: Option<BTreeMap<i64, String>>,
     pub confidence: Confidence,
     /// How a technician knows it: "7E0 22 1940".
@@ -93,8 +89,8 @@ pub struct Reading {
     /// (`idents.rs`).
     #[serde(skip)]
     pub text: Option<Text>,
-    /// Asked of computers a car may well not have, so the window only hears
-    /// of it once it's answered. Its id says what it is.
+    /// Asked of computers a car may well not have, so the window only hears of it once
+    /// it's answered.
     #[serde(skip)]
     pub hidden: bool,
     /// Another model's, from a computer this car has too (`find`).
@@ -123,12 +119,12 @@ pub struct CarReadings {
     pub year: Option<i32>,
     #[serde(skip)]
     pub requests: Vec<Request>,
-    /// For each request, how many of the make's models are known to answer it
-    /// in this model year
+    /// For each request, how many of the make's models are known to answer it in this
+    /// model year
     #[serde(skip)]
     known: Vec<i64>,
-    /// Those in blocks come last. The window isn't told about them until the
-    /// car has answered: there are thousands, and their ids say it all.
+    /// Those in blocks come last. The window isn't told about them until the car has
+    /// answered: there are thousands.
     #[serde(serialize_with = "listed")]
     pub readings: Vec<Reading>,
     /// Which of them can fill the readings every car shares, best first
@@ -156,7 +152,6 @@ pub struct Make {
     pub models: Vec<String>,
 }
 
-/// One value, ready to show.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Value {
     pub value: f32,
@@ -195,7 +190,6 @@ impl Bits {
 }
 
 impl Reading {
-    /// The plain number in a reply, in the reading's own unit.
     pub fn number(&self, data: &[u8]) -> Option<f64> {
         let range = self.low.zip(self.high).filter(|_| self.states.is_none());
         self.bits.decode(data, range)
@@ -303,7 +297,6 @@ fn fit(listed: &str, model: &str) -> Option<usize> {
     (model[0].len() >= 3 && listed == [digit.to_string(), "series".into()]).then_some(1)
 }
 
-/// Every make and model there is, to pick from by hand.
 pub fn cars() -> sqlite::Result<Vec<Make>> {
     let db = open()?;
     let mut makes: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -375,13 +368,11 @@ pub fn find(make: &str, model: &str, year: Option<i32>) -> sqlite::Result<Option
     // One reading per id, and the way of working it out that fits best.
     let mut ids: HashMap<String, (usize, Choice)> = HashMap::new();
     let mut signals: HashMap<i64, usize> = HashMap::new();
-    // For a model that isn't listed, also what the make's other models are
-    // known to have in that year. The make's own list leaves some of it out.
-    // For one that is, what the make's other models get from the computers
-    // this one has too, besides the engine and gearbox, whose lists go with
-    // the engine: a dashboard or climate computer is often the same part
-    // across models, and the model's own list is often short. They come
-    // last, so the model's own reading wins where both have one.
+    // For a model that isn't listed, also what the make's other models have in that
+    // year. For one that is, what they get from the computers this one has too, besides
+    // the engine and gearbox: a dashboard or climate computer is often the same part
+    // across models. They come last, so the model's own reading wins where both have
+    // one.
     let mut rows = db.prepare(
         "SELECT r.id AS rid, s.id AS sid, r.to_id, r.from_id, r.extended, r.tester, r.code,
                 s.name, s.system, s.first, s.length, s.little, s.signed, s.mul, s.div, s.plus,
@@ -542,14 +533,11 @@ fn spaced(hex: &str) -> String {
 }
 
 impl CarReadings {
-    /// Whether it is one of General Motors' makes.
     pub fn is_gm(&self) -> bool {
         const GM: [&str; 6] = ["Buick", "Cadillac", "Chevrolet", "GMC", "Holden", "Vauxhall / Opel"];
         GM.contains(&self.make.as_str())
     }
 
-    /// Adds every value of every block its older computers could have, who each
-    /// of them is and its faults.
     fn add_blocks(&mut self) {
         for (computer, name) in blocks::COMPUTERS {
             for block in (1..=blocks::LAST).filter(|&block| !blocks::identifies(computer, block)) {
@@ -582,8 +570,6 @@ impl CarReadings {
         }
     }
 
-    /// For each computer that is asked the newer way (UDS), who it is and its
-    /// faults.
     fn add_identities(&mut self) {
         let mut computers: Vec<Request> = Vec::new();
         for request in &self.requests {
@@ -600,7 +586,6 @@ impl CarReadings {
         }
     }
 
-    /// Adds a request whose reply holds texts, and a reading for each.
     fn add_texts(&mut self, request: &Request, computer: &str, hidden: bool, texts: &[(&str, &str, Text)]) {
         let (service, rest) = request.code.split_at(2);
         for (name, system, text) in texts {
@@ -688,7 +673,6 @@ impl CarReadings {
             .collect()
     }
 
-    /// The request a polling id stands for, by index.
     pub fn index_of(&self, id: &str) -> Option<usize> {
         let index = id.strip_prefix(REQUEST)?.parse().ok()?;
         (index < self.requests.len()).then_some(index)
@@ -698,14 +682,9 @@ impl CarReadings {
         self.readings.iter().filter(move |reading| reading.request == request)
     }
 
-    /// Requests in the order to try them, and how many of them come first
-    /// because they can fill a reading every car shares. Those are the ones
-    /// people look for, so nobody has to wait for the rest to see them.
-    ///
-    /// In both parts the surest go first, and one computer at a time, since
-    /// changing computer costs several commands. What another model of the
-    /// same year answers counts as sure, because a computer that stays silent
-    /// is given up on (`survey.rs`).
+    /// Requests in the order to try them, and how many of them come first because they
+    /// can fill a reading every car shares. The surest go first, and one computer at a
+    /// time, since changing computer costs several commands.
     pub fn to_try(&self) -> (Vec<usize>, usize) {
         let mut main = vec![false; self.requests.len()];
         for one in self.common.values().flatten() {
@@ -760,7 +739,6 @@ mod tests {
         assert_eq!(little.decode(&data, None), Some(0x3412 as f64));
         let signed = Bits { signed: true, div: 10.0, plus: 1.0, ..bits(16, 16) };
         assert_eq!(signed.decode(&data, None), Some(-9.0));
-        // 32 signed bits is as long as it gets.
         let long = Bits { signed: true, ..bits(0, 32) };
         assert_eq!(long.decode(&[0xFF; 4], None), Some(-1.0));
     }
@@ -772,7 +750,6 @@ mod tests {
         assert_eq!(sensor.decode(&[0x00], None), None);
         assert_eq!(sensor.decode(&[0xFF], None), None);
         assert_eq!(sensor.decode(&[0x50], None), Some(40.0));
-        // Too short a reply, too.
         assert_eq!(bits(0, 16).decode(&[0x12], None), None);
         assert_eq!(bits(0, 8).decode(&[], None), None);
     }
@@ -835,11 +812,9 @@ mod tests {
         let plan = car.plan(&Demand { all: false, sources, ..Default::default() }, &[]);
         assert_eq!(plan.len(), 1);
         assert_eq!(car.index_of(&plan[0].id), Some(index));
-        // Nothing on screen, nothing asked.
         assert!(car.plan(&Demand { all: true, ..Default::default() }, &[]).is_empty());
     }
 
-    /// Replies recorded on 2018 Encores, and what they can and can't mean.
     #[test]
     fn an_encores_values_make_sense() {
         let car = find("Buick", "Encore", Some(2018)).unwrap().unwrap();
@@ -883,7 +858,6 @@ mod tests {
         assert_eq!(value("7E0 22 232C", &[0x3A]), Some(18.0));
     }
 
-    /// Every correction that names values has to name what the car sends.
     #[test]
     fn a_gear_is_named_by_what_was_sent() {
         let word = |make, model, technical: &str, sent: u8| {
@@ -931,7 +905,6 @@ mod tests {
         }
     }
 
-    /// Plain readings are extra: what they're read from stays on the list.
     #[test]
     fn plain_readings_take_nothing_away() {
         for (make, model) in [("Buick", "Encore"), ("Volkswagen", "Golf"), ("Toyota", "Camry")] {
@@ -947,7 +920,6 @@ mod tests {
             rows.bind((1, car.make.as_str())).unwrap();
             rows.bind((2, car.model.as_str())).unwrap();
             rows.next().unwrap();
-            // Who each computer is and its faults are added to the list.
             let plain = car.readings.iter().filter(|reading| reading.text.is_none() && !reading.borrowed).count();
             assert_eq!(plain as i64, rows.read::<i64, _>("n").unwrap(), "{make}");
             assert!(!car.common.is_empty(), "{make}");

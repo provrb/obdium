@@ -1,8 +1,5 @@
-// What Quick scan makes of what it read: what needs a look, what changed since
-// the last check of the same car, and the report. Nothing here asks the car.
-//
-// Values are kept in standard units (km, °C, kPa) and converted when shown,
-// so checks made with other units chosen can be compared.
+// What Quick scan makes of what it read. Values are kept in standard units (km, °C, kPa) and
+// converted when shown, so checks made with other units chosen can be compared.
 
 import { preferredUnit, toShown } from "../../prototype/space/units";
 import { statusOf, type Test } from "../state/readiness";
@@ -43,7 +40,6 @@ export interface CarCheckResult {
   car: string | null;
   vin: string | null;
   demo: boolean;
-  /** Ended before everything was read. */
   stopped: boolean;
   codes: CheckCode[] | null;
   light: boolean | null;
@@ -54,7 +50,6 @@ export interface CarCheckResult {
   /** From each computer that says, besides the codes every car shares. */
   faults: ComputerFaults[];
   changes: Change[];
-  /** When the check it was compared with was made. */
   comparedWith: number | null;
 }
 
@@ -63,7 +58,6 @@ export interface Finding {
   level: "problem" | "note";
   text: string;
   why?: string;
-  /** The page with the whole story. */
   screen?: ScreenId;
   /** The row of the homepage it belongs to, where there is no such page. */
   part?: Part;
@@ -87,7 +81,6 @@ export const valueOf = (check: CarCheckResult, id: string) => check.values?.find
 
 const DECIMALS: Record<string, number> = { V: 1, psi: 1 };
 
-/** A value in the units chosen in Preferences: "143,201 km". */
 export function shown(value: number, standard: string, units: UnitPreferences) {
   const unit = preferredUnit(standard, units);
   const digits = DECIMALS[unit] ?? 0;
@@ -95,9 +88,6 @@ export function shown(value: number, standard: string, units: UnitPreferences) {
   return unit === "%" ? `${text}%` : unit ? `${text} ${unit}` : text;
 }
 
-// ------------------------------------------------------------------ rows
-
-/** The readings with a row of their own, in order, in words for this page. */
 const ROWS: [id: string, name: string][] = [
   ["obd.01.42", "Battery voltage"],
   ["adapter.voltage", "Battery voltage, at the plug"],
@@ -131,8 +121,6 @@ export function readingRows(check: CarCheckResult, units: UnitPreferences) {
   });
 }
 
-// --------------------------------------------------------------- mileage
-
 /** The mileage to go by: the standard one, or the surest computer's. */
 export function mileage(check: CarCheckResult): number | null {
   return (check.odometers.find((one) => one.sure) ?? check.odometers[0])?.km ?? null;
@@ -146,8 +134,6 @@ export function mileageDiffers(check: CarCheckResult) {
   const sure = check.odometers.filter((one) => one.sure);
   return sure.some((one) => apart(one.km, sure[0].km));
 }
-
-// -------------------------------------------------------------- findings
 
 /** A few misfires happen on healthy engines, so those aren't pointed out. */
 export const MISFIRES = 10;
@@ -243,8 +229,6 @@ export function verdict(check: CarCheckResult, all: Finding[]): string {
   return unread(check).length || check.stopped ? "Nothing stood out in what was read" : "Nothing stood out";
 }
 
-// --------------------------------------------------------------- changes
-
 /** What is new and what is gone. A part missing in either check is left
  *  out: not having read it says nothing. */
 export function changesSince(before: CarCheckResult, now: CarCheckResult, units: UnitPreferences): Change[] {
@@ -292,11 +276,8 @@ export function changesSince(before: CarCheckResult, now: CarCheckResult, units:
   return changes;
 }
 
-// ---------------------------------------------------------------- report
-
 export const when = (at: number) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
-/** Which computer keeps a mileage. */
 export const odometerName = (one: Odometer) => one.computer ?? "Standard reading";
 
 /** Plain text, for a mechanic. Without the VIN. */

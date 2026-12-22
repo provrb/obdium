@@ -1,5 +1,4 @@
-// The last group on Preferences: the interface's name, what it is, and the
-// exact build to paste into a bug report.
+// The interface's name and the exact build to paste into a bug report.
 
 import { useState } from "react";
 import { SettingsGroup, SettingsRow } from "../../src/screens/Settings";

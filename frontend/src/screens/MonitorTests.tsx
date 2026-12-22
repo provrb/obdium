@@ -1,6 +1,3 @@
-// Test results: what the car measured when it tested its own parts (service
-// 06), next to the limits the maker set, and misfires per cylinder.
-
 import { useEffect } from "react";
 import { NotConnected } from "../components/NotConnected";
 import { scrollFade } from "../lib/scrollFade";
@@ -33,8 +30,7 @@ export function MonitorTests() {
   const open = useStore(ui, (s) => s.screen === SCREEN);
   const query = useSearchQuery(SCREEN);
 
-  // Asked for on the first visit; after that only with Refresh, since the
-  // car is kept busy for a few seconds.
+  // Only asked for on the first visit, since the car is kept busy for a few seconds.
   useEffect(() => {
     if (open && connected && !quiet && !tests && !loading) refreshMonitorTests();
   }, [open, connected, quiet, tests, loading]);

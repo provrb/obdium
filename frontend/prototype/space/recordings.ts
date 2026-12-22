@@ -1,7 +1,6 @@
-// Recording what OBDium reads, and playing it back. The backend writes the
-// file as the readings come in (backend/src/recordings.rs). To play one, its
-// readings take the place of the live ones in telemetry.ts and a timer moves
-// the moment being looked at.
+// The backend writes the file as the readings come in (backend/src/recordings.rs). To play
+// one, its readings take the place of the live ones in telemetry.ts and a timer moves the
+// moment being looked at.
 
 import { createStore } from "../../src/lib/store";
 import { connection, disconnectElm, vehicle } from "../../src/state/connection";
@@ -47,15 +46,12 @@ export const player = createStore({
   open: null as Recording | null,
   playing: false,
   speed: 1,
-  /** The one being opened. */
   opening: null as string | null,
 });
 
 const problem = (key: string, text: string) => (error: unknown) => {
   notify({ key, kind: "problem", text, why: typeof error === "string" ? error : undefined });
 };
-
-// ------------------------------------------------------------------- list
 
 export async function loadRecordings() {
   try {
@@ -87,8 +83,6 @@ export async function deleteRecording(id: string) {
     problem("recordings", "Couldn't delete the recording.")(error);
   }
 }
-
-// -------------------------------------------------------------- recording
 
 /** The window's id for the car in use, set by cars.ts. */
 let carId: string | null = null;
@@ -159,7 +153,6 @@ function keepReading() {
 }
 onScreen.subscribe(keepReading);
 
-// The markers of the recording being made or played are saved as they change.
 let savedMarkers = markers.get().list;
 markers.subscribe(() => {
   const { list } = markers.get();
@@ -178,8 +171,6 @@ markers.subscribe(() => {
     invoke("recording_set_markers", { id: active.recording.id, markers: inside }).catch(problem("markers", "Couldn't save the marker."));
   }
 });
-
-// --------------------------------------------------------------- playback
 
 interface Track {
   key: string;
@@ -294,7 +285,6 @@ function disconnected() {
   });
 }
 
-/** Opens a recording and starts it. Ends the connection, demo or car. */
 export async function openRecording(id: string): Promise<boolean> {
   if (player.get().opening) return false;
   player.set({ opening: id });

@@ -207,12 +207,7 @@ impl OBD {
             .map_no_data(|r| Scalar::new(r.a_value(), Unit::Percent, None))
     }
 
-    // Returns 5 values.
-    // idle - torque at idle
-    // engine_point_1 - torque at engine point 1
-    // engine_point_2 - torque at engine point 2
-    // engine_point_3 - torque at engine point 3
-    // engine_point_4 - torque at engine point 4
+    // Torque at idle, then at engine points 1 to 4.
     pub fn engine_percent_torque_data(&mut self) -> (Scalar, Scalar, Scalar, Scalar, Scalar) {
         let response = self.query(Command::new_pid(b"0164"));
         if response.payload_size() < 5 {

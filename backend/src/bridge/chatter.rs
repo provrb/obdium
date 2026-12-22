@@ -1,6 +1,5 @@
-//! What OBDium just asked the car during a check, and how it went, in plain
-//! terms. The window shows it as a conversation while the check runs. This
-//! only describes what the check already sent: it sends nothing itself.
+//! What a check just asked the car and how it went, in plain terms. It only describes
+//! what was already sent.
 
 use obdium::computers::Reply;
 use obdium::idents;
@@ -10,7 +9,6 @@ use serde::Serialize;
 /// The requests that ask a computer who it is. Never the VIN (1A 90, F190).
 const WHO: [&str; 4] = [idents::KWP_WHO, idents::UDS_PART, idents::UDS_VERSION, idents::UDS_NAME];
 const FAULTS: [&str; 2] = [idents::KWP_FAULTS, idents::UDS_FAULTS];
-/// How many fault codes to name before "…".
 const CODES: usize = 2;
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -20,18 +18,14 @@ pub struct Said {
     /// "who" (are you), "faults" (any stored), "block" (of values) or
     /// "reading" (one of its readings)
     pub ask: &'static str,
-    /// For "block": which one
     pub block: Option<u8>,
-    /// For "reading": its name
     pub reading: Option<String>,
     /// "answered", "refused" or "silent"
     pub outcome: &'static str,
-    /// For who it is and its faults: what it said, short
     pub text: Option<String>,
 }
 
-/// What the request at `index` was, and what came of it. None where nothing
-/// went to the car.
+/// None where nothing went to the car.
 pub fn said(car: &CarReadings, index: usize, reply: &Reply) -> Option<Said> {
     let request = car.requests.get(index)?;
     let code = request.code.as_str();
@@ -73,7 +67,6 @@ pub fn said(car: &CarReadings, index: usize, reply: &Reply) -> Option<Said> {
     Some(Said { to, ask, block: block.filter(|_| ask == "block"), reading, outcome, text })
 }
 
-/// The faults in a line: "None stored", or how many and the first codes.
 fn short_faults(faults: &str) -> String {
     let lines: Vec<&str> = faults.lines().filter(|line| !line.trim().is_empty()).collect();
     if lines.is_empty() || faults == "None stored" {
@@ -128,7 +121,6 @@ mod tests {
         let block = said(&car, index_of(&car, tp20("17", "2103")), &Reply::Silent).unwrap();
         assert_eq!((block.ask, block.block, block.outcome, block.text), ("block", Some(3), "silent", None));
 
-        // An ordinary reading goes by its name, and says nothing of its value.
         let index = index_of(&car, |request| request.tp20().is_none() && request.code.starts_with("22") && !WHO.contains(&request.code.as_str()));
         let reading = said(&car, index, &Reply::Data(vec![1, 2, 3, 4])).unwrap();
         assert_eq!((reading.ask, reading.outcome, reading.text), ("reading", "answered", None));

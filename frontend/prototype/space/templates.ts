@@ -1,7 +1,5 @@
-// What a new Space's widgets read, by template. Used when a Space is made
-// from a template, and by the mock backend to fill in the prototype's
-// generated library. Widgets beyond a template's list get readings by
-// kind, in turn.
+// What a new Space's widgets read, by template. Widgets beyond a template's list get readings
+// by kind, in turn.
 
 import type { LayoutRect, WidgetKind } from "../shell/library";
 import type { Widget } from "./document";

@@ -12,7 +12,6 @@ import { Screen } from "./Screen";
 
 const quietButton = { backgroundColor: "var(--raised-3)", width: 105, marginTop: -5 };
 
-/** A card as it was at the moment being looked at. */
 function pastCard(card: Card): Card {
   const key = seriesKey(card.name);
   const value = valueThen(key);
@@ -56,7 +55,6 @@ export function Dashboard() {
         {reported.map((card) => (
           <ReadingCard key={card.name} card={card} hidden={!isMatch(card)} />
         ))}
-        {/* Most cars report only some of these. A search looks through them too. */}
         {empty.length > 0 && query === "" && (
           <div className="no-data-row">
             <button type="button" className="agent-small-btn" aria-expanded={showEmpty} onClick={() => setShowEmpty(!showEmpty)}>
@@ -70,9 +68,10 @@ export function Dashboard() {
   );
 }
 
-/** About how wide "66700 KPA" is, in ems of the number's own size (digits are
- *  Montserrat bold, the unit is 0.42 as big). Lets the line shrink to fit its
- *  card instead of wrapping the unit and making the whole row taller. */
+/**
+ * About how wide "66700 KPA" is, in ems of the number's own size (digits are Montserrat bold,
+ * the unit is 0.42 as big). Lets the line shrink to fit its card instead of wrapping.
+ */
 function lineEms(value: string, unit: string) {
   let ems = 0;
   for (const char of value) ems += /[.,-]/.test(char) ? 0.4 : 0.68;
@@ -80,7 +79,6 @@ function lineEms(value: string, unit: string) {
 }
 
 const ReadingCard = memo(function ReadingCard({ card, hidden }: { card: Card; hidden: boolean }) {
-  // A scalar with no data (see the backend) is shown as N/A, without a unit.
   const noData = card.unit.toLowerCase() === "no data";
   const value = noData ? "N/A" : (card.text ?? String(card.value));
   return (

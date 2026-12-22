@@ -1,7 +1,5 @@
-// Checks types.ts against the JSON schemas Rust writes (schema.json). Each
-// map below must list every field of its type, marked required or optional
-// as the TypeScript type has it: the compiler checks the map against the
-// type, and this test checks the map against Rust's schema.
+// Checks types.ts against the JSON schemas Rust writes (schema.json). The compiler checks each
+// map below against the type, and this test checks the map against Rust's schema.
 
 import { describe, expect, it } from "vitest";
 import schema from "./schema.json";

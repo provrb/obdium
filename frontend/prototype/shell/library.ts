@@ -1,8 +1,6 @@
-// The library index the sidebar, palette and library read: one small entry
-// per Space, never a Space's document. An entry carries its layout as
-// rectangles and widget kinds, enough to draw a preview with no data in it.
-// It comes from the backend's Space store (src/spaces/api.ts); in the
-// prototype the mock backend generates it (a count picked in the viewer).
+// The library index the sidebar, palette and library read: one small entry per Space, with its
+// layout as rectangles and widget kinds, enough to draw a preview with no data in it. It comes
+// from the backend's Space store (src/spaces/api.ts).
 
 import { createStore } from "../../src/lib/store";
 import * as api from "../../src/spaces/api";
@@ -16,7 +14,6 @@ import { templateWidgets } from "../space/templates";
  *  kept as it is. */
 export type WidgetKind = "value" | "graph" | "gauge" | "bar" | "list" | "status" | "codes" | "readiness" | "vehicle" | "tires" | "notes" | "unknown";
 
-/** A widget's place on the Space's 12-column grid. */
 export interface LayoutRect {
   x: number;
   y: number;
@@ -190,12 +187,10 @@ export function generateSpaces(count: number): SpaceEntry[] {
 
 export const library = createStore({
   spaces: [] as SpaceEntry[],
-  /** Deleted in the last 30 days, newest first. */
   trash: [] as TrashEntry[],
   loaded: false,
 });
 
-/** Says why a Space command was refused. */
 export function reportSpacesError(error: unknown) {
   const message = api.isSpacesError(error) ? error.message : String(error);
   const first = api.isSpacesError(error) ? error.report?.issues.find((issue) => issue.severity === "error") : undefined;
@@ -285,7 +280,6 @@ export function togglePin(id: string) {
   });
 }
 
-/** Brings a Space back from the trash. False if it couldn't be. */
 export async function restoreSpace({ id, pinned }: { id: string; pinned?: boolean }) {
   try {
     await api.restore(id);
@@ -303,7 +297,6 @@ export async function restoreSpace({ id, pinned }: { id: string; pinned?: boolea
 /** Takes away "moved to the trash" and its Undo, once that's out of date. */
 const endDeleted = (id: string) => [`deleted-${id}`, `agent-space-${id}`].forEach(endNotice);
 
-/** Deletes Spaces in the trash for good. */
 export async function eraseSpaces(ids: string[]) {
   try {
     await api.erase(ids);
@@ -314,7 +307,6 @@ export async function eraseSpaces(ids: string[]) {
   await loadLibrary();
 }
 
-/** Moves a Space to the trash, where it's kept for 30 days. */
 export async function deleteSpace(id: string) {
   const before = library.get().spaces;
   library.set({ spaces: before.filter((space) => space.id !== id) });

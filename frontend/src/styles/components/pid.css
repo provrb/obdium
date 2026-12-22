@@ -1,9 +1,3 @@
-/* 
-    A row containing a title and dropdown arrow.
-    On click, this row expands to show pid details.
-    "Glows" when hovered.
-*/
-
 .pid-container:hover .info-row,
 .pid-container:hover .pid-details {
   background-color: var(--hover);

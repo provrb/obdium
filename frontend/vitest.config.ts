@@ -1,7 +1,6 @@
 import { defineConfig } from "vitest/config";
 
-// Unit tests: pure logic only (the grid, the Space types against Rust's
-// schema). Screens are checked in the running app and the prototype.
+// Pure logic only. Screens are checked in the running app and the prototype.
 export default defineConfig({
   test: {
     include: ["src/**/*.test.ts", "prototype/**/*.test.ts"],

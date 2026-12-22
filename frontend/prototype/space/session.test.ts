@@ -1,6 +1,3 @@
-// Looking back, markers, recordings, alerts and cars, against the real
-// stores with a pretend backend.
-
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const backend = vi.hoisted(() => {

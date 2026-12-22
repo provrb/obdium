@@ -1,7 +1,5 @@
-// Trouble codes: the scanned codes, what each one means, and explanations
-// for this specific car from the AI service picked in Preferences (an API
-// with the user's key, or an installed agent app). Explanations an agent
-// sends over MCP show up here too.
+// Trouble codes, what each one means, and AI explanations of them. Explanations an agent sends
+// over MCP show up here too.
 
 import { saveFile, whyNotSaved } from "../lib/saveFile";
 import { createStore } from "../lib/store";
@@ -42,7 +40,6 @@ export const lookUpCodes = (query: string) =>
     return [] as CodeMatch[];
   });
 
-/** What the car answered to the clear request. */
 export type ClearOutcome = "cleared" | "refused" | "wrongConditions" | "partly" | "noAnswer" | "demoMode";
 
 export interface FreezeFrame {
@@ -81,7 +78,6 @@ export interface AiProvider {
 
 const PROVIDER_KEY = "obdium.aiProvider";
 const STORE_KEY = "obdium.dtcExplanations";
-/** As sent by the backend. */
 export const NOT_SIGNED_IN = "Claude Code isn't signed in.";
 
 function readProvider(): string | null {
@@ -103,25 +99,21 @@ function readSaved(): Record<string, ShownExplanation> {
 }
 
 export const dtcs = createStore({
-  /** As sent by the backend's update-dtcs. */
   codes: [] as Dtc[],
   /** A scan has finished in this connection, or the last one if none is open. */
   scanned: false,
   scanning: false,
-  /** Waiting for the car to answer a clear request. */
   clearing: false,
   /** Stays on screen until the next scan. */
   clearOutcome: null as ClearOutcome | null,
   filter: "all" as "all" | DtcStatus,
   /** "P0300|STORED" */
   openRows: new Set<string>(),
-  /** Codes waiting on the AI service. */
   explaining: new Set<string>(),
   /** Code -> the explanation written so far. */
   partials: new Map<string, Explanation>(),
   /** Code -> message. */
   errors: new Map<string, string>(),
-  /** Code whose setup popup is showing. */
   keySetupFor: null as string | null,
   /** Code to explain once a key is saved or sign-in is done. */
   explainAfterKey: null as string | null,
@@ -134,16 +126,12 @@ export const dtcs = createStore({
   chosenProvider: readProvider(),
   /** Make, model and year once the VIN is decoded. */
   vehicle: null as { make: string; model: string; year: number | null } | null,
-  /** From the last scan. */
   freezeFrame: null as FreezeFrame | null,
-  /** When the last scan finished. */
   scannedAt: null as Date | null,
   saved: readSaved(),
 });
 
 const hideAi = () => settings.get().values.hideAi;
-
-// ---------------------------------------------------------------- helpers
 
 export const rowId = (dtc: Dtc) => `${dtc.name}|${dtc.status}`;
 const known = (value: string | null | undefined) => Boolean(value) && value !== "??";
@@ -155,9 +143,8 @@ export const knownMake = () => {
   return known(make) ? titleCase(make!) : null;
 };
 
-// Some titles are one maker's meaning of a code that means something else on
-// other makes: "Ford: SCP (J1850) Invalid or Missing Data for Engine RPM".
-// Keep in step with MAKER_BRANDS in backend/src/explain.rs.
+// Some titles are one maker's meaning of a code that means something else on other makes. Keep
+// in step with MAKER_BRANDS in backend/src/explain.rs.
 const MAKER_BRANDS: Record<string, string[]> = {
   Ford: ["FORD", "LINCOLN", "MERCURY"],
   GM: ["CHEVROLET", "GMC", "BUICK", "CADILLAC", "PONTIAC", "OLDSMOBILE", "SATURN", "HUMMER", "HOLDEN", "OPEL", "VAUXHALL"],
@@ -183,8 +170,7 @@ export function otherMakersMeaning(code: Pick<Dtc, "description">, make = knownM
   return labelled && make && !isMakersCar(labelled.maker, make) ? labelled : null;
 }
 
-/** The title to show for a code on this car. Another maker's meaning is
- *  never shown as if it were what the code means here. */
+/** Another maker's meaning is never shown as if it were what the code means here. */
 export function codeTitle(code: Pick<Dtc, "description">, make = knownMake()): string {
   if (!hasDescription(code)) return "No description available";
   if (otherMakersMeaning(code, make)) return "Meaning depends on the maker";
@@ -194,8 +180,10 @@ export function codeTitle(code: Pick<Dtc, "description">, make = knownMake()): s
   return labelled && make ? labelled.meaning : code.description!;
 }
 
-/** What to say about a code whose meaning depends on the maker, or null.
- *  `lookup`: a code from OBDium's list, not read from this car. */
+/**
+ * Null when its meaning doesn't depend on the maker. `lookup`: a code from OBDium's list, not
+ * read from this car.
+ */
 export function makerNote(code: Pick<Dtc, "description" | "offline" | "guide">, lookup = false, make = knownMake()): string | null {
   const other = otherMakersMeaning(code, make);
   if (other) {
@@ -269,8 +257,6 @@ const ORDER: Record<string, number> = { STORED: 0, PERMANENT: 1, PENDING: 2 };
 export const byStatusThenCode = (a: { status: string; name?: string; code?: string }, b: typeof a) =>
   ORDER[a.status] - ORDER[b.status] || (a.name ?? a.code ?? "").localeCompare(b.name ?? b.code ?? "");
 
-// -------------------------------------------------------------- the rows
-
 export function toggleRow(id: string) {
   const openRows = new Set(dtcs.get().openRows);
   if (openRows.has(id)) openRows.delete(id);
@@ -290,13 +276,9 @@ function withoutItem<T>(set: Set<T>, item: T) {
   return next;
 }
 
-// ---------------------------------------------------------- explanations
-
-/** The code the setup popup is open for. */
 export function setupCode(): string | null {
-  // The popup shows for the code whose EXPLAIN was pressed while no AI
-  // service was ready, or for one that just failed because the app's
-  // sign-in expired.
+  // The code whose EXPLAIN was pressed while no AI service was ready, or one that just failed
+  // because the app's sign-in expired.
   if (hideAi()) return null;
   const { keySetupFor, errors } = dtcs.get();
   if (keySetupFor) return keySetupFor;
@@ -336,7 +318,6 @@ export function explain(code: string, again = false) {
   emit("explain-dtc", { code, provider: provider.id });
 }
 
-/** From the setup popup: save the pasted key, then explain `code`. */
 export function saveKeyAndExplain(code: string, key: string) {
   dtcs.set({ explainAfterKey: code });
   emit("set-api-key", { provider: currentProvider().id, key });
@@ -403,7 +384,6 @@ listen<{ providers?: AiProvider[]; error?: string | null }>("ai-status", (status
     aiError: status.error || null,
   });
 
-  // Finish what the setup popup started.
   const code = dtcs.get().explainAfterKey;
   if (!code) return;
   dtcs.set({ explainAfterKey: null });
@@ -424,8 +404,6 @@ const aiPoll = setInterval(() => {
   }
   emit("get-ai-status");
 }, 700);
-
-// ------------------------------------------------------------- scanning
 
 // Sent just before the codes of a scan.
 listen<FreezeFrame | null>("freeze-frame", (payload) => dtcs.set({ freezeFrame: payload || null }));
@@ -458,9 +436,7 @@ listen<{ make: string; model: string; year: number | null }>("vehicle-details", 
   dtcs.set({ vehicle: { make, model, year } });
 });
 
-// Codes stay on screen after disconnecting, so they can be read, explained
-// and exported away from the car. They belong to one car, though: a new
-// connection starts with none.
+// Codes belong to one car: a new connection starts with none.
 let wasConnected = false;
 connection.subscribe(() => {
   const { connected } = connection.get();
@@ -511,8 +487,6 @@ listen<Exclude<ClearOutcome, "cleared"> | null>("clear-dtcs-result", (failure) =
   if (rescan) setTimeout(() => isConnected() && emit("get-dtcs"), 1500);
 });
 
-// --------------------------------------------------------------- export
-
 function exportRows() {
   return dtcs.get().codes.map((dtc) => {
     const shown = hideAi() ? null : explanationFor(dtc.name);
@@ -534,8 +508,7 @@ function textReport() {
   const { codes, scannedAt } = dtcs.get();
   const lines: string[] = [];
   const rule = (title: string) => lines.push("", title, "-".repeat(title.length));
-  // Wraps at about 76 characters so it reads well anywhere. A `marker`
-  // ("1. ") starts the first line, and later lines line up after it.
+  // A `marker` ("1. ") starts the first line, and later lines line up after it.
   const wrap = (text: unknown, indent: string, marker = "") => {
     const words = String(text).split(/\s+/).filter(Boolean);
     let prefix = indent + marker;

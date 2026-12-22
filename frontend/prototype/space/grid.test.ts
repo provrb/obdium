@@ -53,8 +53,8 @@ describe("grid", () => {
   });
 
   it("finds room for a copy of a widget without hanging", () => {
-    // The copy of a widget used to be placed using its own position as the
-    // size, so every spot looked taken and the search never ended.
+    // A widget's position must not be taken for its size, or every spot looks taken and the
+    // search never ends.
     const items = [w("a", 2, 4, 3, 3)];
     expect(firstFree(items, items[0])).toEqual({ x: 0, y: 0 });
     expect(besides(items, items[0])).toEqual({ x: 5, y: 4 });

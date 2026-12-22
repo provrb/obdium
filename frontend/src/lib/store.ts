@@ -1,9 +1,8 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * A minimal external store. State lives outside React, so Tauri event
- * handlers can update it without a component being mounted, and components
- * re-render only when the slice they select changes.
+ * State lives outside React, so Tauri event handlers can update it without a component being
+ * mounted, and components re-render only when the slice they select changes.
  */
 export interface Store<T> {
   get(): T;
@@ -29,7 +28,7 @@ export function createStore<T extends object>(initial: T): Store<T> {
   };
 }
 
-/** Subscribes a component to `select(state)`; compare with Object.is. */
+/** Compared with Object.is. */
 export function useStore<T, S>(store: Store<T>, select: (state: T) => S): S {
   return useSyncExternalStore(store.subscribe, () => select(store.get()));
 }

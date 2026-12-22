@@ -1,5 +1,3 @@
-// Hands this car's maker readings to Spaces, as readings like any other.
-
 import { commonFrom, maker, type MakerReading } from "../../src/state/maker";
 import { setMakerSources, type SourceInfo } from "./sources";
 

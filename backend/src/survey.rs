@@ -1,5 +1,5 @@
-//! Working through a car's maker requests: which are still worth sending, and
-//! what each computer made of them.
+//! Working through a car's maker requests: which are still worth sending, and what each
+//! computer made of them.
 
 use std::collections::BTreeMap;
 
@@ -15,20 +15,16 @@ const IGNORED_BUT_THERE: u32 = 40;
 
 #[derive(Default)]
 struct Computer {
-    /// It answers standard requests.
     there: bool,
     replied: bool,
     answered: bool,
     ignored: u32,
-    /// It ignored something at any time.
     silent: bool,
     impossible: bool,
 }
 
-/// How many computers did what.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
 pub struct Computers {
-    /// Gave at least one value
     pub answered: usize,
     /// Replied, but only to say they don't have it
     pub refused: usize,
@@ -42,7 +38,6 @@ pub struct Survey {
     asked: Vec<String>,
 }
 
-/// What tells a computer from the others.
 fn address(request: &Request) -> (String, String) {
     let second = request.tp20().map_or(request.extended.clone(), String::from);
     (request.to.clone(), second)
@@ -79,7 +74,6 @@ impl Survey {
         self.computer(request).there = there;
     }
 
-    /// Whether it's no use to ask.
     pub fn skips(&mut self, request: &Request) -> bool {
         let computer = self.computer(request);
         let most = if computer.there { IGNORED_BUT_THERE } else { IGNORED };
@@ -151,7 +145,6 @@ mod tests {
         }
     }
 
-    /// Works through a whole list against a car that answers as `car` says.
     fn check(list: &crate::maker::CarReadings, car: impl Fn(&Request) -> Reply) -> (Survey, usize) {
         let mut survey = Survey::default();
         let mut found = 0;

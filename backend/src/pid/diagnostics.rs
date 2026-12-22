@@ -131,7 +131,6 @@ pub struct TroubleCode {
     pub dtc: String,
     pub description: String,
 
-    /// Is this a permanant OBD code or a pending one ?
     pub permanant: bool,
 }
 
@@ -158,9 +157,8 @@ impl TroubleCode {
     }
 
     pub fn set_description(&mut self) {
-        self.description = "none".to_string(); // default
+        self.description = "none".to_string();
 
-        // connect to trouble code data base
         let con = match open_code_database() {
             Ok(con) => con,
             Err(err) => {
@@ -169,7 +167,6 @@ impl TroubleCode {
             }
         };
 
-        // query description for 'dtc'
         let query = "SELECT desc FROM codes WHERE id = ?";
         let mut statement = match con.prepare(query) {
             Ok(statement) => statement,
@@ -254,11 +251,9 @@ pub struct FreezeFrameReading {
     pub value: String,
 }
 
-/// The snapshot the engine computer saved when a code was set (service 02,
-/// frame 0): the conditions at the moment of the fault.
+/// The snapshot the engine computer saved when a code was set (service 02, frame 0).
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct FreezeFrame {
-    /// The code that caused the snapshot, e.g. "P0301"
     pub code: String,
     pub readings: Vec<FreezeFrameReading>,
 }
@@ -272,7 +267,6 @@ pub struct CodeScan {
     pub incomplete: bool,
 }
 
-/// What a freeze frame reading's bytes mean.
 enum Reading {
     /// value = f(A, B), in `unit`, shown with `decimals`
     Number(fn(f32, f32) -> f32, Unit, usize),
@@ -304,7 +298,6 @@ const FREEZE_FRAME_PIDS: [(u8, &str, Reading); 19] = [
     (0x42, "Battery voltage", Reading::Number(|a, b| (256.0 * a + b) / 1000.0, Unit::Volts, 1)),
 ];
 
-/// A freeze frame value as shown: "2150 RPM", "+7.8%", "21 min 24 s".
 fn format_reading(name: &str, scalar: &Scalar, decimals: usize) -> String {
     // Fuel trims are read as "adding" or "taking away" fuel; show the sign.
     if name.contains("fuel trim") {
@@ -325,7 +318,6 @@ fn format_reading(name: &str, scalar: &Scalar, decimals: usize) -> String {
     }
 }
 
-/// Fuel system status (PID 03, byte A) in plain words.
 pub fn fuel_system_status(a: u8) -> Option<&'static str> {
     Some(match a {
         0x01 => "Open loop (engine still warming up)",
@@ -338,11 +330,8 @@ pub fn fuel_system_status(a: u8) -> Option<&'static str> {
 }
 
 impl OBD {
-    /// The freeze frame: the code that caused it and the conditions saved
-    /// with it. `None` when the car has no freeze frame stored.
-    ///
-    /// Asks which service 02 PIDs the car supports first, then reads only
-    /// those of [`FREEZE_FRAME_PIDS`], so a scan stays quick.
+    /// `None` when the car has no freeze frame stored. Reads only the PIDs the car
+    /// supports, so a scan stays quick.
     pub fn get_freeze_frame(&mut self) -> Option<FreezeFrame> {
         let (ecu, code) = self.freeze_frame_cause()?;
         let supported = self.freeze_frame_supported_pids(&ecu);
@@ -450,7 +439,6 @@ impl OBD {
         self.read_trouble_codes("07").0
     }
 
-    /// Codes from service 03, 07 or 0A, and whether a reply came back broken.
     fn read_trouble_codes(&mut self, service: &str) -> (Vec<TroubleCode>, bool) {
         let (reply_service, permanant) = match service {
             "07" => (0x47, false),
@@ -502,11 +490,8 @@ impl OBD {
             .reduce(|all, one| all | one)
     }
 
-    /// Sends a request and returns the adapter's raw reply text (up to the
-    /// `>` prompt), or an empty string on failure.
-    ///
-    /// In demo mode the reply comes from the recorded requests file, and
-    /// while recording it is saved there, like every other request.
+    /// The adapter's raw reply, up to the `>` prompt, or an empty string on failure. In
+    /// demo mode it comes from the recorded requests file.
     pub(crate) fn request_raw(&mut self, request: &str) -> String {
         let mut command = Command::new_arb(request);
         if self.replay_requests {
@@ -537,13 +522,13 @@ impl OBD {
         clear_reply(&raw).map_err(Error::DTCClearFailed)
     }
 
-    /// The monitor bytes of PID 01 (since codes were cleared) or 41 (this
-    /// drive), from every computer together. The gearbox often answers too,
-    /// with no monitors of its own, and must not hide the engine's.
+    /// The monitor bytes of PID 01 (since codes were cleared) or 41 (this drive), from
+    /// every computer together: the gearbox often answers too, with no monitors of its
+    /// own.
     ///
-    /// B: bits 0 to 2 are the monitors there are, bits 4 to 6 the ones still
-    /// to finish, bit 3 a diesel. C: the engine's own monitors. D: which of
-    /// those are still to finish.
+    /// B: bits 0 to 2 are the monitors there are, bits 4 to 6 the ones still to finish,
+    /// bit 3 a diesel. C: the engine's own monitors. D: which of those are still to
+    /// finish.
     pub(crate) fn monitor_bytes(&mut self, pid: u8) -> Option<[u8; 3]> {
         let raw = self.request_raw(&format!("01{pid:02X}"));
         whole_messages(&raw)
@@ -572,28 +557,20 @@ impl OBD {
     }
 
     // See https://en.wikipedia.org/wiki/OBD-II_PIDs#Service_01_PID_01
-    //
-    // Common tests are components, fuel system and misfire.
-    // If a response is invalid, Tests will have the name "Unknown"
     pub fn get_common_tests_status(&mut self) -> [Test; 3] {
         let Some([b, ..]) = self.monitor_bytes(0x01) else {
             return [Test::no_data(); 3];
         };
         let drive = self.monitor_bytes(0x41).map(|[b, ..]| b);
 
-        // A set bit means there, or still to finish.
         [("Components", 0x04), ("Fuel System", 0x02), ("Misfire", 0x01)].map(|(name, bit)| Test {
             this_drive: drive.and_then(|d| Self::this_drive(d & bit, d & bit << 4)),
             ..Test::new(name, b & bit != 0, b & bit << 4 == 0)
         })
     }
 
-    // These tests are engine-type specific
-    // Tests will differ if the engine type
-    // is compression vs. spark ignition
-    //
-    // For Compression engines, two tests are reserved.
-    // If a response is invalid, Tests will have the name "Unknown"
+    // Which tests there are depends on whether the engine is spark or compression
+    // ignition.
     pub fn get_advanced_tests_status(&mut self) -> [Test; 8] {
         let Some([b_byte, c_byte, d_byte]) = self.monitor_bytes(0x01) else {
             return [Test::no_data(); 8];
@@ -609,7 +586,6 @@ impl OBD {
             let bit = 1 << (7 - index);
             let available = (c_byte & bit) != 0;
 
-            // Complete will only be able to be true if the test is available
             let complete = if available {
                 (d_byte & bit) == 0
             } else {
@@ -672,7 +648,6 @@ impl OBD {
 
     /// The same, or None when the car didn't answer.
     pub fn check_engine_light(&mut self) -> Option<bool> {
-        // Any computer can turn it on, not just the engine's.
         let raw = self.request_raw("0101");
         answers("0101", &raw).iter().map(|(_, data)| data[0] & 0x80 != 0).reduce(|all, one| all | one)
     }
@@ -737,21 +712,15 @@ impl OBD {
         })
     }
 
-    /// Stored (confirmed) DTCs, service 03. These are the codes that turn on
-    /// the check engine light.
-    ///
-    /// Always asks every ECU: the MIL count in PID 0101 only reflects the
-    /// first ECU to answer, so gating on it can hide e.g. transmission codes.
+    /// Stored (confirmed) DTCs, service 03. Always asks every ECU: the MIL count in PID
+    /// 0101 only reflects the first to answer, so going by it can hide e.g. transmission
+    /// codes.
     pub fn get_trouble_codes(&mut self) -> Vec<TroubleCode> {
         self.read_trouble_codes("03").0
     }
 
-    /// Decodes an ELM327 reply to service 03, 07 or 0A into trouble codes.
-    ///
-    /// `reply_service` is the positive reply byte (0x43, 0x47 or 0x4A).
-    /// Handles CAN (11 and 29 bit headers, single and multi-frame ISO-TP,
-    /// several ECUs answering at once) and the older J1850/ISO 9141/KWP
-    /// format. Codes reported by several ECUs are listed once.
+    /// `reply_service` is the positive reply byte (0x43, 0x47 or 0x4A). Codes reported by
+    /// several ECUs are listed once.
     pub fn decode_trouble_codes(raw: &str, reply_service: u8, permanant: bool) -> Vec<TroubleCode> {
         Self::check_trouble_codes(raw, reply_service, permanant).0
     }
@@ -795,10 +764,9 @@ impl OBD {
         messages.retain(|(ecu, _, framing)| !(*framing == Framing::IsoTp && broken.contains(ecu)));
         let incomplete = !broken.is_empty();
 
-        // Header-less lines: a 7 byte line can only be legacy (a CAN single
-        // frame holds at most 6), so one is enough to decide the whole reply.
-        // Otherwise treat them as CAN, but only accept lines whose count byte
-        // matches their length, so a cut-off line is dropped, not guessed.
+        // Header-less lines: a 7 byte line can only be legacy (a CAN single frame holds
+        // at most 6). Otherwise only lines whose count byte matches their length are
+        // used, so a cut-off one is dropped.
         let bare_is_legacy = messages
             .iter()
             .any(|(_, p, f)| *f == Framing::Bare && p.len() == 7);
@@ -997,16 +965,13 @@ fn parse_hex_tokens(tokens: &[&str]) -> Option<Vec<u8>> {
         .collect()
 }
 
-/// Turns the ELM327's text reply into one payload per ECU message.
+/// Turns the ELM327's text reply into one payload per ECU message, as `(ecu, payload,
+/// framing)`.
 ///
-/// Understands, per line:
-/// - CAN 11 bit with headers: `7E8 06 43 02 01 33 01 71` (ISO-TP framed)
-/// - CAN 29 bit with headers: `18 DA F1 10 06 43 ...` (ISO-TP framed)
-/// - J1850 / ISO 9141 / KWP with headers: `48 6B 10 43 01 33 00 00 00 00 CS`
-/// - headers off: `43 01 01 33`, or multi-frame `00A` / `0: 43 ...` / `1: ...`
-///
-/// Lines that are not hex (`SEARCHING...`, `NO DATA`, `STOPPED`) are ignored.
-/// Returns `(ecu, payload, framing)` with the ISO-TP PCI bytes removed.
+/// - CAN 11 bit: `7E8 06 43 02 01 33 01 71` (ISO-TP framed)
+/// - CAN 29 bit: `18 DA F1 10 06 43 ...` (ISO-TP framed)
+/// - J1850 / ISO 9141 / KWP: `48 6B 10 43 01 33 00 00 00 00 CS`
+/// - headers off: `43 01 01 33`, or `00A` / `0: 43 ...` / `1: ...`
 pub(crate) fn reassemble_iso_tp(raw: &str) -> Vec<(String, Vec<u8>, Framing)> {
     join_frames(raw, false).0
 }
@@ -1089,7 +1054,6 @@ fn join_frames(raw: &str, whole: bool) -> (Vec<Message>, Vec<String>) {
             continue;
         }
 
-        // Work out the header (if any) and the ISO-TP frame.
         let (ecu, frame, iso_tp): (String, &[&str], bool) = if tokens[0].len() == 3 {
             (tokens[0].to_string(), &tokens[1..], true)
         } else if tokens.len() >= 5 && tokens[0] == "18" && tokens[1] == "DA" {
@@ -1122,7 +1086,6 @@ fn join_frames(raw: &str, whole: bool) -> (Vec<Message>, Vec<String>) {
 
         let pci = bytes[0];
         match pci >> 4 {
-            // single frame
             0x0 => {
                 let len = (pci & 0x0F) as usize;
                 if whole && bytes.len() < 1 + len {
@@ -1132,7 +1095,6 @@ fn join_frames(raw: &str, whole: bool) -> (Vec<Message>, Vec<String>) {
                 let end = (1 + len).min(bytes.len());
                 done.push((ecu, bytes[1..end].to_vec(), Framing::IsoTp));
             }
-            // first frame
             0x1 if bytes.len() >= 2 => {
                 let len = (((pci & 0x0F) as usize) << 8) | bytes[1] as usize;
                 // A new message before the last one ended: that one lost its end.
@@ -1143,7 +1105,6 @@ fn join_frames(raw: &str, whole: bool) -> (Vec<Message>, Vec<String>) {
                 partial.push((ecu.clone(), len, bytes[2..].to_vec()));
                 finish_if_complete(&mut partial, &mut done, &ecu);
             }
-            // consecutive frame
             0x2 => {
                 let expected = next.entry(ecu.clone()).or_default();
                 let in_order = *expected == pci & 0x0F;
@@ -1170,7 +1131,6 @@ fn join_frames(raw: &str, whole: bool) -> (Vec<Message>, Vec<String>) {
             drop_partial(&mut partial, &ecu);
         }
     } else {
-        // Keep whatever arrived of messages that were cut short.
         done.extend(partial.into_iter().map(|(e, _, b)| (e, b, Framing::IsoTp)));
     }
     (done, broken)

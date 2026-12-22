@@ -78,16 +78,13 @@ pub enum AdapterKind {
     Bluetooth,
 }
 
-/// One place an adapter may be, found by [`OBD::scan_adapters`].
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SerialPortCandidate {
     /// What to connect to: a port name, or a [`link::Address`].
     pub name: String,
     pub kind: AdapterKind,
-    /// The name the device gives itself, for Bluetooth LE.
     pub label: Option<String>,
-    /// The speed an ELM327 answered at, if one did.
     pub baud_rate: Option<u32>,
     /// Whether an ELM327 answered. Bluetooth LE devices are only seen, not
     /// asked, until they are connected to.
@@ -179,21 +176,18 @@ pub struct OBD {
     pub(crate) requests_path: String,
     pub(crate) record_requests: bool,
     pub(crate) replay_requests: bool,
-    /// The recorded requests file, read once for replaying (see `replay.rs`).
     pub(crate) recorded_replies: Option<crate::replay::RecordedReplies>,
 
     pub(crate) unit_preferences: UnitPreferences,
 
     /// When an ECU last answered anything (see `has_vehicle_data`).
     last_vehicle_reply: Option<std::time::Instant>,
-    /// Whether the vehicle is currently answering, as last decided by
-    /// `check_vehicle_responding`. A working adapter may outlive an ECU session.
+    /// As last decided by `check_vehicle_responding`. A working adapter may outlive an
+    /// ECU session.
     vehicle_responding: bool,
     last_vehicle_probe: Option<std::time::Instant>,
 
-    /// What the adapter was told to talk to one computer (see `computers.rs`).
     pub(crate) aim: crate::computers::Aim,
-    /// A conversation with a Volkswagen computer (see `tp20.rs`).
     pub(crate) channel: Option<crate::tp20::Channel>,
 
     /// The protocol the adapter is set to now. On Automatic this moves to
@@ -204,7 +198,6 @@ pub struct OBD {
     found_on: Option<u8>,
     /// Whether a K-line wake-up has failed since the car last answered.
     k_line_tried: bool,
-    /// Why the car last stayed silent, as far as the adapter said.
     silence: Option<Silence>,
     /// How long to wait for a reply, and how long once the adapter says it
     /// is searching for the car or waking it up.
@@ -217,7 +210,6 @@ pub struct OBD {
 /// misses K-line cars that answer when asked on their protocol directly.
 const FALLBACK_PROTOCOLS: [u8; 4] = [0, 5, 4, 3];
 
-/// Why the car didn't answer, going by what the adapter replied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Silence {
     /// The adapter tried to wake the car on the one-wire K-line.
@@ -230,7 +222,6 @@ pub enum Silence {
     Wiring,
     /// The adapter reached the car, but nothing answered the request.
     NoData,
-    /// The adapter gave no reason.
     Unknown,
 }
 
@@ -356,7 +347,6 @@ fn voltage_is_not_an_ecu_reply() {
 }
 
 impl OBD {
-    /// Test hook: an `OBD` that talks to the given (fake) serial port.
     #[cfg(test)]
     pub(crate) fn with_port(port: Box<dyn serialport::SerialPort>) -> Self {
         Self {
@@ -392,7 +382,6 @@ impl OBD {
             self.k_line_tried = false;
         }
         if port == "DEMO MODE" {
-            // No connection required
             self.replay_requests = true;
             self.connection = Some(Box::new(DemoLink));
 
@@ -474,14 +463,12 @@ impl OBD {
         parse_voltage(&self.read_until(b'>').ok()?)
     }
 
-    /// Whether the vehicle was answering at the last check. The adapter can
-    /// stay connected over USB after the ignition is turned off; this is how
-    /// the app tells the two apart.
+    /// The adapter can stay connected over USB after the ignition is turned off; this is
+    /// how the app tells the two apart.
     pub fn vehicle_responding(&self) -> bool {
         self.vehicle_responding
     }
 
-    /// Why the car isn't answering, in plain words, if the adapter said.
     pub fn silence_reason(&self) -> Option<String> {
         if self.vehicle_responding {
             return None;
@@ -511,7 +498,6 @@ impl OBD {
         Ok(reply)
     }
 
-    /// Records whether the car answered, and on which protocol.
     fn note_answer(&mut self, answered: bool) {
         self.vehicle_responding = answered;
         if answered {
@@ -539,21 +525,13 @@ impl OBD {
         }
     }
 
-    /// The protocol the adapter is set to now.
     pub fn adapter_protocol(&self) -> u8 {
         self.adapter_protocol
     }
 
-    /// Re-checks whether the vehicle is answering and returns the result.
-    ///
-    /// Cheap when live data is flowing: any ECU reply in the last
-    /// `quiet_after` counts. Otherwise sends `0100` (supported by every
-    /// OBD-II vehicle), at most once per `quiet_after`, so a car that was
-    /// turned off is noticed, and one turned back on is picked up again.
-    ///
-    /// On Automatic, until the car first answers, each check tries the next
-    /// protocol, K-line included. It stays on the one that answers, so a car
-    /// turned off and on again is picked up as quickly as before.
+    /// Cheap when live data is flowing: any reply in the last `quiet_after` counts.
+    /// Otherwise sends `0100` at most once per `quiet_after`. On Automatic, until the car
+    /// first answers, each check tries the next protocol, K-line included.
     pub fn check_vehicle_responding(&mut self, quiet_after: Duration) -> bool {
         if self.replay_requests {
             return true;
@@ -600,8 +578,7 @@ impl OBD {
         }
     }
 
-    /// Names of every serial port the operating system reports, whether or
-    /// not anything answers on it.
+    /// Every port the operating system reports, whether or not anything answers on it.
     pub fn list_serial_ports() -> Vec<String> {
         let mut names: Vec<String> = match serialport::available_ports() {
             Ok(ports) => ports.into_iter().map(|port| port.port_name).collect(),
@@ -678,11 +655,8 @@ impl OBD {
         None
     }
 
-    /// Lists every serial port and checks each one for an ELM327.
-    ///
-    /// Ports that do not answer are still returned (with `is_elm` false), so
-    /// the user can pick one by hand when the check does not recognise their
-    /// adapter.
+    /// Ports that do not answer are still returned (with `is_elm` false), so the user can
+    /// pick one by hand.
     pub fn scan_serial_ports() -> Vec<SerialPortCandidate> {
         let handles: Vec<_> = Self::list_serial_ports()
             .into_iter()
@@ -699,16 +673,14 @@ impl OBD {
             .filter_map(|handle| handle.join().ok())
             .collect();
 
-        // Adapters first, then everything else, each group in name order.
         candidates.sort_by(|a, b| b.is_elm.cmp(&a.is_elm).then_with(|| a.name.cmp(&b.name)));
 
         println!("Ports: {:?}", candidates);
         candidates
     }
 
-    /// Looks everywhere an adapter can be: serial ports, Wi-Fi and Bluetooth
-    /// LE, all at once. Ones that answered come first, then Bluetooth LE
-    /// devices that look like adapters, then everything else.
+    /// Serial ports, Wi-Fi and Bluetooth LE, all at once. Ones that answered come first,
+    /// then Bluetooth LE devices that look like adapters.
     pub fn scan_adapters() -> Vec<SerialPortCandidate> {
         let wifi = std::thread::spawn(link::scan_wifi);
         let bluetooth = std::thread::spawn(link::scan_bluetooth);
@@ -738,7 +710,6 @@ impl OBD {
         found
     }
 
-    /// The serial ports an ELM327 answered on, with the baud rate it used.
     pub fn get_open_serial_ports() -> Vec<(String, u32)> {
         Self::scan_serial_ports()
             .into_iter()
@@ -747,11 +718,7 @@ impl OBD {
     }
 
     pub fn init(&mut self) -> Result<(), Error> {
-        // Initialization commands to send before
-        // full communication can be established.
-        // Without these, requests will always time out,
-        // and the ECU wont understand what we're asking for.
-        // Furthermore, causes unexpected behaviour when parsing the response.
+        // Without these, requests time out and the response can't be parsed.
         let commands = vec![
             Command::new_at(b"ATZ"),  // Reset all
             Command::new_at(b"ATE0"), // Echo off
@@ -760,11 +727,7 @@ impl OBD {
         ];
 
         for mut command in commands {
-            // Cannot proceed with the initialization.
-            // Refer to above. Furthermore, if we don't send a command
-            // and read the buffer and then get junk values,
-            // the program will be messed up.
-            // Ensure the intiialization is 100% valid.
+            // Stop here: a wrong reply now would put every later one out of step.
 
             let response = if self.replay_requests {
                 self.get_recorded_response(&command)
@@ -793,12 +756,8 @@ impl OBD {
         Ok(())
     }
 
-    /// Toggles whether PID requests are redirected to freeze frame (service 02).
-    ///
-    /// If `self.freeze_frame_query` is `true`, all service 01 PID requests
-    /// will be redirected to service 02 (freeze frame).
-    ///
-    /// Returns the updated value of `freeze_frame_query`.
+    /// While `state` is true, service 01 requests go to service 02 (freeze frame)
+    /// instead.
     pub fn query_freeze_frame(&mut self, state: bool) {
         self.freeze_frame_query = state
     }
@@ -837,8 +796,6 @@ impl OBD {
     }
 
     pub fn send_command(&mut self, req: &mut Command) -> Result<(), Error> {
-        // We don't need to send a command since we already
-        // know what the respond will be.
         if self.replay_requests {
             return Ok(());
         }
@@ -851,7 +808,6 @@ impl OBD {
         self.write_line(&cmd)
     }
 
-    /// Sends a line to the adapter as it is.
     pub(crate) fn write_line(&mut self, line: &[u8]) -> Result<(), Error> {
         let stream = match &mut self.connection {
             Some(stream) => stream,
@@ -869,7 +825,6 @@ impl OBD {
         match stream.write_all(&cmd) {
             Ok(()) => (),
 
-            // Connection dropped
             Err(_) => self.connection = None,
         }
 
@@ -952,16 +907,12 @@ impl OBD {
             None => return Err(Error::NoConnection),
         };
 
-        // NOTE: the input buffer is already cleared in `send_command` *before*
-        // the request is written. Clearing it again here (after the write) can
-        // throw away the adapter's reply if it arrives quickly.
+        // Don't clear the input buffer here: `send_command` already did, and doing it
+        // after the write can throw away a quick reply.
 
-        // The ELM327 can go quiet for several seconds while it is
-        // "SEARCHING..." for the vehicle's protocol, so a single read timeout
-        // must not end the response. Keep reading until the prompt arrives or
-        // an overall deadline passes. Once it says it is searching, or waking
-        // a K-line car ("BUS INIT"), wait longer: anything sent before it
-        // finishes would cancel the search, and it would never find the car.
+        // The ELM327 can go quiet for several seconds while "SEARCHING..." or waking a
+        // K-line car ("BUS INIT"), so one read timeout must not end the response.
+        // Anything sent before it finishes would cancel the search.
         let started = std::time::Instant::now();
         let mut deadline = started + self.reply_deadline;
         let mut searching = false;

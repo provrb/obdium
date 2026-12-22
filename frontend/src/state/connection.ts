@@ -1,6 +1,4 @@
-// The ELM327 connection: what the header and Connect screen show, the
-// choices on the Connect screen, and what happens when the backend reports a
-// connection or disconnection (connection-status).
+// The ELM327 connection, and the choices on the Connect screen.
 
 import { createStore } from "../lib/store";
 import { emit, listen, sleep } from "../tauri";
@@ -27,8 +25,7 @@ export const DEMO_PORT = "DEMO MODE";
 /** "serial" is USB, or Bluetooth paired as a COM port. */
 export type AdapterKind = "serial" | "wifi" | "bluetooth";
 
-/** What kind of adapter an address (or something typed) leads to. Follows
- * `Address::parse` in backend/src/link/mod.rs. */
+/** Follows `Address::parse` in backend/src/link/mod.rs. */
 export function adapterKind(port: string): AdapterKind {
   if (port.startsWith("ble:")) return "bluetooth";
   if (port.startsWith("wifi:") || /^\d{1,3}(\.\d{1,3}){3}(:\d+)?$/.test(port.trim())) return "wifi";
@@ -72,7 +69,6 @@ interface ConnectionStatus {
   protocol?: number | string;
   message?: string;
   vehicleResponding?: boolean;
-  /** Why the vehicle isn't answering, from what the adapter said. */
   reason?: string | null;
 }
 
@@ -84,7 +80,6 @@ export const connection = createStore({
   headerIcon: "/assets/icons/not-connected.png",
   vehicleQuiet: false,
   details: "Not connected",
-  /** The last attempt failed, and `details` says why. */
   failed: false,
   demo: false,
   /** Recording and replaying responses only works with a real adapter. */
@@ -132,13 +127,12 @@ export function refreshSerialPorts() {
   emit("get-serial-ports");
 }
 
-// Demo mode shows a baud rate of 0. When moving to a real port whose speed
-// is not known, start from the most common ELM327 speed.
+// Demo mode shows a baud rate of 0. For a real port whose speed is not known, start from the
+// most common one.
 function useDefaultBaudRateIfUnset() {
   if (connection.get().baudRate.trim() === "0") connection.set({ baudRate: "38400" });
 }
 
-/** Demo mode in one step, for someone with no adapter. */
 export function startDemo() {
   chooseSerialPort(DEMO_PORT);
   connectWithChoices();
@@ -155,8 +149,7 @@ export function chooseSerialPort(name: string) {
   else useDefaultBaudRateIfUnset();
 }
 
-// The USB adapter can stay connected while the car stops answering
-// (ignition off). Show that instead of claiming a working connection.
+// The USB adapter can stay connected while the car stops answering (ignition off).
 function showVehicleState(payload: ConnectionStatus) {
   const port = payload.serialPort || "";
   const label = portLabel(port);
@@ -244,7 +237,6 @@ listen<ConnectionStatus>("connection-status", async (payload) => {
   }
 
   if (!isConnected()) {
-    // A connect attempt failed. Say why, and let the user try again.
     connection.set({ connectDisabled: false });
     if (payload.message) {
       connection.set({ details: payload.message, failed: true });
@@ -296,8 +288,6 @@ listen<SerialPortList | null>("update-serial-ports", (payload) => {
   if (found && !connected && !connectDisabled && serialPort === "") chooseSerialPort(found.name);
 });
 
-// ------------------------------------------------------------- vehicle
-
 export interface VehicleDetails {
   vin: string;
   make: string;
@@ -309,7 +299,6 @@ export const vehicle = createStore({ details: null as VehicleDetails | null });
 
 listen<VehicleDetails>("vehicle-details", (details) => vehicle.set({ details }));
 
-/** Connects at startup when Preferences says so. */
 export async function autoConnect() {
   // Give the backend a moment to start listening.
   await sleep(500);

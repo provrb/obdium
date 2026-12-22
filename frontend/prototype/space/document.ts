@@ -1,8 +1,5 @@
-// A Space's document: its widgets, where each sits on the 12-column grid,
-// what each reads and how it's set up. It's the .obdspace file, loaded and
-// saved through the backend's Space commands (src/spaces/api.ts), which
-// validate it in Rust. In the prototype the mock backend answers those
-// commands from memory.
+// A Space's document, loaded and saved through the backend's Space commands
+// (src/spaces/api.ts), which validate it in Rust.
 
 import { useEffect } from "react";
 import { createStore, useStore } from "../../src/lib/store";
@@ -22,9 +19,8 @@ export interface Widget {
   w: number;
   h: number;
   /**
-   * What it reads. For a Value, Gauge or Bar: candidates in order, the first one
-   * the vehicle supports is used. For a Graph: one source per series (up to
-   * 4). Readings list: one per row. Status: one status source. The rest: none.
+   * For a Value, Gauge or Bar: candidates in order, the first one the vehicle supports is
+   * used. For a Graph or Readings list, one each. Status: one status source.
    */
   bindings: string[];
   label?: string;
@@ -50,7 +46,6 @@ export interface Widget {
 }
 
 export const MAX_SERIES = 4;
-/** Rows in a Readings list. */
 export const MAX_ROWS = 12;
 export const MAX_WIDGETS = 200;
 
@@ -74,7 +69,6 @@ function ready(doc: SpaceDocument, readOnly: boolean): Loaded {
   return { status: "ready", doc, widgets: toWidgets(doc), readOnly };
 }
 
-/** Puts a saved document's name, layout and times into its library entry. */
 function refreshEntry(doc: SpaceDocument) {
   library.set(({ spaces }) => ({
     spaces: spaces.map((space) => {
@@ -127,18 +121,14 @@ export function useSpaceDocument(id: string | null): Loaded | undefined {
 }
 
 /**
- * Saves a Space's widgets. The screen shows them at once; if the save is
- * refused they're put back and the reason is shown.
- *
- * A save names the revision it was made from, so if the Space changed
- * elsewhere since it was opened (another window, an agent), nothing
- * is overwritten: the Space is reloaded instead.
+ * Shows the widgets at once; if the save is refused they're put back and the reason is shown.
+ * A save names the revision it was made from, so if the Space changed elsewhere since it was
+ * opened, nothing is overwritten: it is reloaded instead.
  */
 type SaveResult = "saved" | "reloaded" | "failed";
 const writes = new Map<string, Promise<SaveResult>>();
 
-// Publish immediately, then drain changes in revision order. Rapid changes
-// during an in-flight write only need one additional save of the latest state.
+// Rapid changes while a save is being written need only one more, of the latest state.
 export function saveWidgets(spaceId: string, widgets: Widget[]): Promise<SaveResult> {
   const current = docs.get().bySpace.get(spaceId);
   if (current?.status !== "ready" || current.readOnly) return Promise.resolve("failed");
@@ -176,7 +166,6 @@ async function flushWidgets(spaceId: string): Promise<SaveResult> {
   }
 }
 
-/** Renames a Space: a change to its document like any other. */
 export async function renameSpace(id: string, name: string) {
   if (writes.has(id) && await writes.get(id) !== "saved") return;
   const clean = name.trim().slice(0, 80);
@@ -192,5 +181,4 @@ export async function renameSpace(id: string, name: string) {
   }
 }
 
-/** Forgets a Space's loaded document (after it's deleted). */
 export const forgetDocument = (id: string) => put(id, null);

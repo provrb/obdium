@@ -1,10 +1,6 @@
-//! Learning names: reads a car's blocks over and over, each one next to a
-//! standard reading, so the window can see which block values move with
-//! which standard reading. The window does the matching (state/learn.ts);
-//! this only asks and says what came back, and when.
-//!
-//! Only reads, like everything else. Normal polling stops while it runs, as
-//! it does for a check.
+//! Learning names: reads a car's blocks over and over, each next to a standard reading,
+//! so the window can see which values move together (state/learn.ts). Normal polling
+//! stops while it runs.
 
 use obdium::computers::Reply;
 use obdium::maker::CarReadings;
@@ -49,16 +45,13 @@ struct Sample {
     id: String,
     value: f32,
     unit: String,
-    /// Milliseconds since learning started
     at: u64,
 }
 
 #[derive(Serialize, Clone, Default)]
 struct Progress {
     samples: Vec<Sample>,
-    /// Rounds through every wanted block so far
     rounds: u32,
-    /// The names of the standard readings, the first time they come
     names: Vec<(String, String)>,
     finished: bool,
     problem: Option<&'static str>,
@@ -92,7 +85,6 @@ pub fn listen(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
     }));
 }
 
-/// The requests that fill `ids`, once each, in the car's order.
 fn requests_for(car: &CarReadings, ids: &[String]) -> Vec<usize> {
     let wanted: HashSet<&str> = ids.iter().map(String::as_str).collect();
     let mut seen = HashSet::new();
@@ -111,7 +103,6 @@ fn learn(window: &WebviewWindow, obd: &Mutex<OBD>, car: &CarReadings, this: u32)
     let at = || began.elapsed().as_millis() as u64;
     let running = || LEARN.load(Ordering::SeqCst) == this;
 
-    // Only the standard readings this car has.
     let (fast, slow): (Vec<&str>, Vec<&str>) = {
         let mut obd = lock();
         let pids = obd.supported_pids();
@@ -168,8 +159,6 @@ fn learn(window: &WebviewWindow, obd: &Mutex<OBD>, car: &CarReadings, this: u32)
                     }
                 }
             }
-            // One that changes fast after every block, and one of the rest
-            // after every other.
             if let Some(id) = fast.get(next_fast % fast.len().max(1)) {
                 ask_standard(id, &mut progress);
                 next_fast += 1;

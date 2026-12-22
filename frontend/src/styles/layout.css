@@ -83,8 +83,7 @@
   animation: pulse 2s infinite ease-in-out;
 }
 
-/* Status bars along the bottom of the window. Each sits in its own grid
-   row (see `body`), so it takes up space rather than covering content. */
+/* Status bars along the bottom of the window, each in its own grid row (see `body`). */
 
 .demo-status {
   display: flex;

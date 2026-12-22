@@ -1,19 +1,16 @@
-// What OBDium is saying to the car while a check runs, in plain words, and
-// what the car says back: "Engine, who are you?" "07K 906 055 CL". Like
-// someone dubbing the sound of a dial-up modem. The backend says what each
-// request was (backend/src/bridge/chatter.rs); the words are made here.
+// What OBDium is saying to the car while a check runs, in plain words, and what the car says
+// back. The backend says what each request was (backend/src/bridge/chatter.rs); the words are
+// made here.
 //
-// A car answers far faster than anyone reads, so it is played one exchange
-// at a time, with a beat before each answer. What comes meanwhile waits: who
-// a computer is and its faults all of it, in turn, and of the rest only the
-// latest.
+// A car answers far faster than anyone reads, so it is played one exchange at a time. What
+// comes meanwhile waits: who a computer is and its faults all of it, in turn, and of the rest
+// only the latest.
 
 import { createStore } from "../lib/store";
 import { listen } from "../tauri";
 import { computerName, computersOf } from "./computers";
 import { maker, type CarReadings } from "./maker";
 
-/** What was just asked, and how it went, as the backend tells it. */
 export interface Said {
   /** The computer's address: "7E0", or "01" for one spoken to the VW way. */
   to: string;
@@ -27,11 +24,8 @@ export interface Said {
 
 export interface Exchange {
   id: number;
-  /** The computer's address */
   to: string;
-  /** Who answers: the computer's name */
   speaker: string;
-  /** OBDium's line */
   asked: string;
   /** The car's: a few words of its own, then what it said */
   lead: string | null;
@@ -43,7 +37,6 @@ export interface Exchange {
   exact: boolean;
 }
 
-/** How many exchanges are kept to show: the one playing and the last. */
 export const KEPT = 2;
 /** The beat before the answer, then how long it stays before the next. */
 export const PAUSE = 420;
@@ -98,7 +91,6 @@ export const CLEAR = ["All clear, none stored.", "None stored. All good."];
 /** Each computer is sure of itself, faults and all. */
 export const FOUND = ["I have", "Yes,", "On record,"];
 
-/** What the car says back, in its own words around what it said. */
 export function heardLine({ ask, outcome, text }: Said, seed = 0): Pick<Exchange, "lead" | "heard" | "exact"> {
   const say = (heard: string) => ({ lead: null, heard, exact: false });
   if (outcome === "silent") return say(pick(SILENT, seed));
@@ -131,7 +123,6 @@ export function wait({ telling, latest }: Waiting, said: Said): Waiting {
   return { telling, latest: said };
 }
 
-/** The next to play, and what is left waiting. */
 export function nextUp({ telling, latest }: Waiting): [Said | null, Waiting] {
   if (telling.length) return [telling[0], { telling: telling.slice(1), latest }];
   return [latest, { telling, latest: null }];
@@ -167,7 +158,6 @@ listen<{ said?: Said | null; finished?: boolean }>("maker-check", ({ said, finis
   else play(said);
 });
 
-// A new check starts a new conversation.
 let checking = false;
 maker.subscribe(() => {
   const now = Boolean(maker.get().check);

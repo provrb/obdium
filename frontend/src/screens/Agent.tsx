@@ -1,6 +1,3 @@
-// Agent (MCP) screen: start the server, switch agents on or off, and watch
-// what a connected agent does with the vehicle.
-
 import { useLayoutEffect, useRef, useState } from "react";
 import { Switch } from "../components/Switch";
 import { scrollFade } from "../lib/scrollFade";
@@ -32,8 +29,6 @@ export function Agent() {
       <div className="agent-panes">
         <div className="agent-setup fades" ref={scrollFade}>
           <div className="agent-heading">SERVER</div>
-          {/* The server and what agents may do, as rows like the agents
-              below: a name, a note, and the control on the right. */}
           <div className="agent-clients agent-server">
             <div className={"agent-client" + (s.running ? " connected" : "")}>
               <span className="agent-client-dot"></span>
@@ -162,7 +157,6 @@ function ActivityFeed({ activity }: { activity: Map<string | number, Activity> }
   const pinned = useRef(true);
   const count = activity.size;
 
-  // Keep the view pinned to the newest entry unless the user scrolled up.
   const atBottom = () => {
     const el = list.current;
     return !el || el.scrollHeight - el.scrollTop - el.clientHeight < 40;

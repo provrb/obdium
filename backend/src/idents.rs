@@ -23,7 +23,6 @@ pub const UDS_VERSION: &str = "22F189";
 pub const UDS_NAME: &str = "22F197";
 pub const UDS_FAULTS: &str = "1902FF";
 
-/// How to read a text out of a reply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Text {
     /// Letters, from a place, of up to a length (0 for "to the end")
@@ -50,7 +49,6 @@ fn slice(data: &[u8], first: usize, length: usize) -> Option<&[u8]> {
     Some(if length == 0 { rest } else { rest.get(..length.min(rest.len()))? })
 }
 
-/// Printable letters, trimmed. None if there are none.
 fn letters(bytes: &[u8]) -> Option<String> {
     let text: String = bytes.iter().map(|&byte| if byte.is_ascii_graphic() { byte as char } else { ' ' }).collect();
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -119,7 +117,6 @@ fn symptom(state: u8) -> Option<&'static str> {
     })
 }
 
-/// One fault a line: its number, what it is and how it stands.
 fn kwp_faults(data: &[u8]) -> Option<String> {
     let (&count, records) = data.split_first()?;
     if records.len() != usize::from(count) * 3 {
@@ -133,7 +130,6 @@ fn kwp_faults(data: &[u8]) -> Option<String> {
         .map(|record| {
             let number = u16::from_be_bytes([record[0], record[1]]);
             let state = record[2];
-            // Its number, what it is, then how it stands
             let mut parts = vec![format!("{number:05}")];
             match standard_code(number) {
                 Some(code) => parts.push(meaning(&code).map_or(code.clone(), |meaning| format!("{code} {meaning}"))),
@@ -211,7 +207,6 @@ mod tests {
         assert!(lines[0].starts_with("16684 · P0300"), "{}", lines[0]);
         assert!(lines[0].ends_with("Implausible signal · present · warning light on"), "{}", lines[0]);
         assert_eq!(lines[1], "00285 · VW's own code · Implausible signal · intermittent");
-        // A count that doesn't fit what came
         assert_eq!(decode(Text::KwpFaults, &[2, 0x41, 0x2C, 0xE8]), None);
     }
 

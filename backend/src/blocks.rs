@@ -10,10 +10,8 @@
 use crate::maker::Request;
 use crate::tp20::OPEN;
 
-/// The computers asked for blocks, by the number every Volkswagen of these
-/// years gives them. A car has some of them, and each speaks either this way
-/// or the newer one, so the rest go quiet and the check stops asking them
-/// after a few tries.
+/// The computers asked for blocks, by the number every Volkswagen of these years gives
+/// them. A car has only some of them; the rest go quiet and are given up on.
 pub const COMPUTERS: [(&str, &str); 28] = [
     ("01", "Engine"),
     ("02", "Transmission"),
@@ -44,16 +42,13 @@ pub const COMPUTERS: [(&str, &str); 28] = [
     ("76", "Parking aid"),
     ("77", "Phone"),
 ];
-/// Blocks are numbered from 1 in one byte.
 pub const LAST: u8 = 255;
 /// The engine's blocks 80 to 82 say who the car is, not how it runs: 81 is
 /// the VIN. They are never asked for (`Request::tp20`).
 const ENGINE_IDENTITY: std::ops::RangeInclusive<u8> = 80..=82;
 pub const VALUES: usize = 8;
-/// The model years in which these computers were built.
 const YEARS: std::ops::RangeInclusive<i32> = 2003..=2015;
 
-/// Whether a car may have computers with blocks that are reached over CAN.
 pub fn may_have(make: &str, year: Option<i32>) -> bool {
     ["Volkswagen", "Audi", "SEAT", "Škoda"].contains(&make) && year.is_none_or(|year| YEARS.contains(&year))
 }
@@ -62,12 +57,10 @@ pub fn request(computer: &str, block: u8) -> Request {
     ask(computer, &format!("21{block:02X}"))
 }
 
-/// Whether a block says who the car is, so is never asked for.
 pub fn identifies(computer: &str, block: u8) -> bool {
     computer == "01" && ENGINE_IDENTITY.contains(&block)
 }
 
-/// Any other request to a computer of these, over VW TP 2.0.
 pub fn ask(computer: &str, code: &str) -> Request {
     Request { to: OPEN.into(), from: format!("2{computer}"), extended: String::new(), tester: String::new(), code: code.into() }
 }
@@ -105,7 +98,6 @@ pub fn value(data: &[u8], index: usize) -> Option<Field> {
     None
 }
 
-/// Printable text, trimmed. None if it's empty or isn't text.
 fn text(bytes: &[u8]) -> Option<Field> {
     let text = std::str::from_utf8(bytes).ok()?.trim();
     let printable = text.chars().all(|c| c.is_ascii_graphic() || c == ' ');
@@ -236,7 +228,6 @@ mod tests {
         assert_eq!(value(&data, 3), None);
         assert_eq!(value(&data, 4), Some(Field::Text("16151380 sec".into())));
         assert_eq!(value(&data, 5), None);
-        // Past the end, or a length longer than what came
         assert_eq!(value(&data, 8), None);
         assert_eq!(value(&[95, 20, b'a'], 0), None);
     }

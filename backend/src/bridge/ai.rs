@@ -1,10 +1,6 @@
-//! Trouble code explanations in the app: which AI services are ready (API
-//! keys in the OS keychain, installed agent apps), and the explain-dtc
-//! request that uses the one the user picked.
-//!
-//! Explanations an agent sends over MCP (`show_code_explanation`) arrive
-//! through `bridge::mcp` instead; both reach the frontend as
-//! `dtc-explanation` events.
+//! The explain-dtc request, and which AI services are ready. Explanations an agent sends
+//! over MCP arrive through `bridge::mcp`; both reach the frontend as `dtc-explanation`
+//! events.
 
 use std::sync::Arc;
 
@@ -45,10 +41,7 @@ struct ProviderStatus {
     /// "api" (needs a key) or "app" (an installed agent app)
     kind: &'static str,
     model: Option<&'static str>,
-    /// Ready to explain: a key is saved, or the app is installed and
-    /// signed in.
     ready: bool,
-    /// An installed app that needs signing in before it can explain.
     needs_sign_in: bool,
     /// The last 4 characters of a saved key, so the user can tell which.
     key_hint: Option<String>,
@@ -59,7 +52,6 @@ struct ProviderStatus {
 #[serde(rename_all = "camelCase")]
 struct AiStatus {
     providers: Vec<ProviderStatus>,
-    /// Set when saving or removing a key failed.
     error: Option<String>,
 }
 
@@ -158,8 +150,6 @@ pub fn listen_ai(window: &Arc<WebviewWindow>) {
         let _ = w.emit("ai-status", status(&w, result.err()));
     });
 
-    // Sign in to an installed agent app: it opens the user's browser, and
-    // the new status is sent once they finish (or give up).
     let w = Arc::clone(window);
     window.listen("ai-sign-in", move |event| {
         let provider = serde_json::from_str::<KeyPayload>(event.payload())
@@ -182,7 +172,6 @@ pub fn listen_ai(window: &Arc<WebviewWindow>) {
         });
     });
 
-    // Explain one code with the AI service the user picked.
     let w = Arc::clone(window);
     window.listen("explain-dtc", move |event| {
         let Ok(payload) = serde_json::from_str::<ExplainPayload>(event.payload()) else {
@@ -207,7 +196,6 @@ pub fn listen_ai(window: &Arc<WebviewWindow>) {
             };
 
             let request = explain::request_for(&code);
-            // Show the explanation as it is written.
             let on_partial = |partial: serde_json::Value| {
                 let _ = w.emit(
                     "dtc-explanation-partial",

@@ -1,5 +1,3 @@
-/* Regular button */
-
 .button-row {
   display: flex;
   gap: 8px;
@@ -52,8 +50,6 @@
 .set-key .btn {
   margin-top: 0;
 }
-
-/* Custom dropdown */
 
 .form-row {
   display: flex;
@@ -164,8 +160,6 @@
   display: flex;
   flex-direction: column;
 }
-
-/* Switch */
 
 .switch {
   position: relative;
@@ -278,9 +272,8 @@ input:disabled + .slider::before {
   color: var(--fainter);
 }
 
-/* Last entry of the port list. It reads as one more entry ("OTHER PORT...")
-   until clicked, then its text becomes a field to type a port name into,
-   with the same underline as the app's other inline fields. */
+/* Reads as one more entry ("OTHER PORT...") until clicked, then its text becomes a field to
+   type a port name into. */
 
 .dropdown-menu li.port-other {
   display: flex;

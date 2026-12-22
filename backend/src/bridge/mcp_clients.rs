@@ -14,20 +14,16 @@ use std::{
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
-/// Name OBDium registers itself under in every agent's config.
 const SERVER_NAME: &str = "obdium";
 
-/// Where agent apps keep their settings on this machine.
 #[derive(Clone, Debug)]
 pub struct ClientDirs {
-    /// The user's home folder.
     pub home: PathBuf,
     /// Per-user app config folder (`%APPDATA%`, `~/Library/Application
     /// Support` or `~/.config`).
     pub config: PathBuf,
     /// Per-user local data folder (`%LOCALAPPDATA%` on Windows).
     pub local: PathBuf,
-    /// Claude Code's `.claude.json`, where it keeps user-level servers.
     pub claude_code_config: PathBuf,
 }
 
@@ -50,39 +46,31 @@ impl ClientDirs {
     }
 }
 
-/// What the Agent screen shows for one agent app.
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientState {
     pub id: &'static str,
     pub name: &'static str,
-    /// Whether the app looks installed for this user.
     pub detected: bool,
-    /// Whether the app currently has an `obdium` server entry.
     pub enabled: bool,
 }
 
-/// How an app stores its MCP servers.
 enum Store {
     /// Claude Code: changed through its own CLI, because it rewrites its
     /// config file while running and a direct edit could be lost.
     ClaudeCode,
-    /// A JSON file with a map of servers under `section`.
     Json {
         file: fn(&ClientDirs) -> PathBuf,
         section: &'static str,
         entry: fn(&str) -> Value,
-        /// Pulls the server URL back out of an existing entry.
         url_of: fn(&Value) -> Option<&str>,
     },
-    /// Codex CLI: a `[mcp_servers.<name>]` table in a TOML file.
     CodexToml { file: fn(&ClientDirs) -> PathBuf },
 }
 
 struct Client {
     id: &'static str,
     name: &'static str,
-    /// Whether the app has been set up for this user.
     detected: fn(&ClientDirs) -> bool,
     store: Store,
 }
@@ -154,7 +142,6 @@ const CLIENTS: &[Client] = &[
     },
 ];
 
-/// The state of every supported agent app.
 pub fn list(dirs: &ClientDirs) -> Vec<ClientState> {
     CLIENTS
         .iter()
@@ -167,7 +154,6 @@ pub fn list(dirs: &ClientDirs) -> Vec<ClientState> {
         .collect()
 }
 
-/// Adds (`enabled`) or removes OBDium's server entry for one agent app.
 pub fn set(dirs: &ClientDirs, id: &str, enabled: bool, url: &str) -> Result<(), String> {
     let client = CLIENTS
         .iter()
@@ -192,7 +178,6 @@ pub fn resync(dirs: &ClientDirs, url: &str) -> Vec<String> {
         .collect()
 }
 
-/// The URL an app currently has registered for OBDium, if any.
 fn registered_url(client: &Client, dirs: &ClientDirs) -> Option<String> {
     match &client.store {
         Store::ClaudeCode => {
@@ -226,7 +211,6 @@ fn registered_url(client: &Client, dirs: &ClientDirs) -> Option<String> {
     }
 }
 
-/// Writes the entry for `url`, or removes it when `url` is `None`.
 fn apply(client: &Client, dirs: &ClientDirs, url: Option<&str>) -> Result<(), String> {
     match &client.store {
         Store::ClaudeCode => {
@@ -351,7 +335,6 @@ fn claude_desktop_dir(dirs: &ClientDirs) -> Option<PathBuf> {
             })
             .map(|package| package.join("LocalCache").join("Roaming").join("Claude")),
     );
-    // Everything else: the regular per-user config folder.
     candidates.push(dirs.config.join("Claude"));
 
     let in_use: Vec<PathBuf> = candidates
@@ -390,7 +373,6 @@ fn data_moved_away(folder: &Path) -> bool {
     })
 }
 
-/// Builds the command that runs Claude Code's `claude` tool.
 fn claude_command(home: &Path) -> Command {
     // On Windows `claude` may be a .cmd shim, which only `cmd` can launch.
     // Apps there inherit the user's PATH, so no searching is needed.
@@ -423,8 +405,7 @@ fn claude_command(home: &Path) -> Command {
     }
 }
 
-/// Every folder worth searching for a command line tool: this process's
-/// PATH, the PATH of the user's login shell, then the usual install spots.
+/// This process's PATH, the PATH of the user's login shell, then the usual install spots.
 #[cfg_attr(windows, allow(dead_code))]
 fn tool_search_folders(home: &Path) -> Vec<PathBuf> {
     static SHELL_PATH: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
@@ -479,7 +460,6 @@ fn between_markers(text: &str) -> Option<String> {
     (!value.is_empty()).then(|| value.to_string())
 }
 
-/// Drops empty and repeated folders, keeping the first of each.
 #[cfg_attr(windows, allow(dead_code))]
 fn merge_folders(folders: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
     let mut merged: Vec<PathBuf> = Vec::new();
@@ -491,7 +471,6 @@ fn merge_folders(folders: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
     merged
 }
 
-/// The first of `folders` that contains a file called `name`.
 #[cfg_attr(windows, allow(dead_code))]
 fn find_program(folders: &[PathBuf], name: &str) -> Option<PathBuf> {
     folders
@@ -500,9 +479,7 @@ fn find_program(folders: &[PathBuf], name: &str) -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
-/// Finds an installed command line tool, searching the same folders as agent
-/// setup, and returns it with the PATH to run it with (some tools need to
-/// find `node`).
+/// Returns the tool with the PATH to run it with, since some need to find `node`.
 pub fn locate_cli(home: &Path, name: &str) -> Option<(PathBuf, std::ffi::OsString)> {
     let folders = tool_search_folders(home);
     let names: Vec<String> = if cfg!(windows) {
@@ -515,7 +492,6 @@ pub fn locate_cli(home: &Path, name: &str) -> Option<(PathBuf, std::ffi::OsStrin
     Some((program, path))
 }
 
-/// Runs the `claude` command line tool and returns its error output on failure.
 fn claude(home: &Path, args: &[&str]) -> Result<(), String> {
     let output = claude_command(home)
         .args(args)
@@ -602,7 +578,6 @@ mod tests {
 
     const URL: &str = "http://127.0.0.1:8765/mcp";
 
-    /// Fresh home/config folders with every file-based app "installed".
     fn sandbox(name: &str) -> ClientDirs {
         let root = std::env::temp_dir().join(format!("obdium-mcp-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
@@ -645,7 +620,6 @@ mod tests {
             set(&dirs, id, false, URL).unwrap();
             assert!(!state(&dirs, id).enabled, "{id} should be off again");
 
-            // Switching off twice is fine.
             set(&dirs, id, false, URL).unwrap();
         }
     }

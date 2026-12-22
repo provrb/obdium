@@ -1,5 +1,3 @@
-// Dragging a graph sideways to look at an earlier moment.
-
 import { useRef, type PointerEvent } from "react";
 import { historyEnd, isRecorded, lookAt, now } from "./telemetry";
 

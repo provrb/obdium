@@ -1,6 +1,3 @@
-// Preferences: rows in framed groups, like Agent access. Each row has a
-// name, a line on what it does, and its control on the right.
-
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Select } from "../components/Select";
 import { Switch } from "../components/Switch";
@@ -71,8 +68,7 @@ const UNIT_CHOICES: { type: keyof UnitPreferences; label: string; items: { value
 
 const recordReplay = createStore({ recording: false, replaying: false });
 
-// Recording and replaying are each other's opposite: turning one on turns
-// the other off. The backend is told after a pause, as before the port.
+// Recording and replaying are each other's opposite: turning one on turns the other off.
 async function setRecordReplay(which: "record-responses" | "replay-responses", checked: boolean) {
   const other = which === "record-responses" ? "replay-responses" : "record-responses";
   const recording = which === "record-responses" ? checked : false;
@@ -92,9 +88,10 @@ async function setRecordReplay(which: "record-responses" | "replay-responses", c
 /** The group a row is in, so searching "units" finds all of them. */
 const GroupTitle = createContext("");
 
-/** Whether a row with this text matches the search: every word typed is in
- *  it, in any order. Rows that don't match aren't drawn, and a group with no
- *  rows left is hidden (settings.css). */
+/**
+ * Every word typed has to be in it, in any order. A group with no rows left is hidden
+ * (settings.css).
+ */
 function useMatch(...text: string[]) {
   const query = useSearchQuery("settings");
   const all = [useContext(GroupTitle), ...text].join(" ").toUpperCase();
@@ -126,7 +123,6 @@ export function SettingsRow({ label, hint, words = "", children }: { label: stri
   );
 }
 
-/** A row that stacks what it holds instead of putting it on the right. */
 function StackedRow({ words, children }: { words: string; children: ReactNode }) {
   return useMatch(words) ? <div className="set-row set-stack">{children}</div> : null;
 }
@@ -148,7 +144,6 @@ function ToggleRow({ id, label, hint, checked, disabled, onChange }: ToggleProps
   );
 }
 
-/** Every choice in view, one click each: there are at most four. */
 function UnitRow({ type, label, items }: (typeof UNIT_CHOICES)[number]) {
   const saved = useStore(settings, (s) => s.values.unitPreferences[type]);
   const current = items.find((item) => item.value.toLowerCase() === saved?.toLowerCase()) ?? items[0];
@@ -172,7 +167,6 @@ function UnitRow({ type, label, items }: (typeof UNIT_CHOICES)[number]) {
   );
 }
 
-/** A theme as a small picture of itself: its sidebar, page and colours. */
 function ThemeButton({ theme, chosen }: { theme: Theme; chosen: boolean }) {
   return (
     <button type="button" role="radio" aria-checked={chosen} className={chosen ? "set-theme on" : "set-theme"} onClick={() => updateSettings({ theme: theme.id })}>
@@ -201,7 +195,6 @@ function ThemeRow({ label, themes }: { label: string; themes: Theme[] }) {
   );
 }
 
-/** `about` is the last group, for a shell that has something to say there. */
 export function Settings({ about }: { about?: ReactNode }) {
   const values = useStore(settings, (s) => s.values);
   const logFilePath = useStore(settings, (s) => s.logFilePath);

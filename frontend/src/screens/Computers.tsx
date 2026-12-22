@@ -1,7 +1,4 @@
-// Computers: the car's control units as they hang off the diagnostic bus,
-// on the left, and the one picked beside them, with its readings in the rows
-// Maker readings uses. One click or an arrow key changes computer; there is
-// nothing to open and close.
+// The car's control units as they hang off the diagnostic bus, and the one picked beside them.
 
 import { Plug, Sparkles } from "lucide-react";
 import { useEffect, useState, type KeyboardEvent } from "react";
@@ -20,7 +17,6 @@ import { Screen } from "./Screen";
 
 const SCREEN = "computers";
 
-/** The computer picked last, so it's still picked when you come back. */
 let remembered: string | null = null;
 
 type Show = "answered" | "all";
@@ -44,7 +40,6 @@ function statusText(computer: Computer, checked: boolean, checking: boolean) {
   return `Not checked yet · ${total} reading${total === 1 ? "" : "s"} to try`;
 }
 
-/** While learning, what an unnamed value seems to be so far. */
 function hintFor(verdict: Verdict | undefined, reading: MakerReading) {
   if (!verdict || reading.confidence === "learned") return undefined;
   if (verdict.state === "maybe") return `Could be ${verdict.names.slice(0, 2).join(" or ")}`;
@@ -259,7 +254,6 @@ export function Computers() {
                       faults
                         .filter((line) => line !== "None stored")
                         .map((line) => {
-                          // Its number, what it is, then how it stands
                           const [code, what, ...state] = line.split(" · ");
                           return (
                             <div key={line} className="cmp-fault">

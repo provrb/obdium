@@ -1,6 +1,4 @@
-// The "⋯" menu on a Space, in the sidebar and on library cards: pin,
-// rename, delete. It appears on hover or focus, as in ChatGPT's and
-// Claude's chat lists.
+// The "⋯" menu on a Space, in the sidebar and on library cards.
 
 import { MoreHorizontal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -97,7 +95,7 @@ export function SpaceMenu({ space, onRename }: { space: SpaceEntry; onRename: ()
   );
 }
 
-/** The name as a field while renaming. Enter or leaving saves, Escape cancels. */
+/** Enter or leaving saves, Escape cancels. */
 export function RenameField({
   name,
   onDone,

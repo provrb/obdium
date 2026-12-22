@@ -1,10 +1,8 @@
-// The only module that talks to Tauri. Event names and payloads are the
-// backend's contract (backend/src/bridge/events.rs and friends) and must not
-// change in the port.
+// The only module that talks to Tauri. Event names and payloads are the backend's contract
+// (backend/src/bridge/events.rs and friends).
 //
-// Everything goes through a `Bridge`, which is Tauri in the app. The design
-// prototype (frontend/prototype) swaps in a mock bridge so the same screens
-// run in a plain browser.
+// Everything goes through a `Bridge`, so the design prototype can run the same screens in a
+// plain browser against a mock one.
 
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { emit as tauriEmit, listen as tauriListen } from "@tauri-apps/api/event";
@@ -19,7 +17,6 @@ export interface SaveOptions {
   filters: { name: string; extensions: string[] }[];
 }
 
-/** The app's own window, for the title bar the app draws itself. */
 export interface AppWindow {
   minimize(): void;
   toggleMaximize(): void;
@@ -35,7 +32,6 @@ export interface Bridge {
   save(options: SaveOptions): Promise<string | null>;
   writeFile(path: string, bytes: Uint8Array): Promise<void>;
   open(url: string): Promise<void>;
-  /** A backend command with one answer (only Spaces use these so far). */
   invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
 }
 
@@ -81,7 +77,6 @@ export function emit(event: string, payload?: unknown): void {
   bridge.emit(event, payload).catch((error) => console.error(`emit ${event}:`, error));
 }
 
-/** Listens for a backend event for the life of the app. */
 export function listen<T>(event: string, handler: (payload: T) => void): void {
   bridge.listen<T>(event, handler).catch((error) => console.error(`listen ${event}:`, error));
 }
@@ -96,7 +91,6 @@ export function writeText(path: string, text: string): Promise<void> {
   return bridge.writeFile(path, new TextEncoder().encode(text));
 }
 
-/** Opens a web page in the user's browser, not the app window. */
 export function openInBrowser(url: string | undefined): void {
   if (url) bridge.open(url).catch((error) => console.error("open:", error));
 }

@@ -1,12 +1,9 @@
-// Desktop and preview share timestamped update-card readings outside React.
-// Each widget subscribes to its source IDs.
-// - a missing value is a gap (null), never 0;
-// - every source has a state that says why it has no value;
-// - subscribers hear about changes at most once per animation frame.
+// Timestamped readings, outside React. A missing value is a gap (null), never 0, and every
+// source has a state that says why it has no value. Subscribers hear about changes at most
+// once per animation frame.
 //
-// Everything is read as of one moment, `now()`. Normally that is the present.
-// Looking back over the last ten minutes, or playing a recording, moves it,
-// and every widget and graph follows.
+// Everything is read as of one moment, `now()`. Looking back, or playing a recording, moves
+// it, and every widget and graph follows.
 
 import { useSyncExternalStore } from "react";
 import { createStore } from "../../src/lib/store";
@@ -24,7 +21,6 @@ export interface Sample {
   u?: string;
 }
 
-/** How far back the app remembers while it reads. */
 export const HISTORY_MS = 600_000;
 
 /** Ten minutes at the fastest rate a reading is asked for (4 a second). */
@@ -37,7 +33,6 @@ interface Series {
   version: number;
   /** A recording whose unit changed partway: samples carry their own. */
   mixed?: boolean;
-  /** See intervalOf. */
   spacing?: { version: number; ms: number };
 }
 
@@ -47,7 +42,6 @@ let frame = 0;
 /** Bumped by the clock, so ages ("4 s old") and graph windows move. */
 let clock = 0;
 
-/** The moment being looked at: null is the present. */
 export const view = createStore({ at: null as number | null });
 /** How long the open recording is. Null: not playing one. */
 let recorded: number | null = null;
@@ -79,8 +73,8 @@ function push(id: string, v: number | null, unit?: string) {
   notifySoon();
 }
 
-// A successful Mode 01 survey can rule out bindings. An empty response
-// is inconclusive, and must not suppress all readings on a quiet bus.
+// A successful Mode 01 survey can rule out bindings. An empty one is inconclusive, and must
+// not suppress all readings.
 export const unsupported = createStore({ ids: new Set<string>() });
 listen<{ mode: string; pid: string; supported: boolean }[] | null>("update-pids", rows => {
   if (!rows?.some(r => r.supported) || !connection.get().connected) return;
@@ -115,8 +109,7 @@ listen<{ name: string; value: number; unit: string }>("update-card", (payload) =
  *  Graphs screen can still draw them. */
 export const seriesKey = (name: string) => sourceForLegacy(name)?.id ?? `name:${name.trim().toUpperCase()}`;
 
-// When the link drops, every series gets a gap, so no line is drawn across
-// the time the app wasn't reading.
+// So no line is drawn across the time the app wasn't reading.
 let wasConnected = connection.get().connected;
 let wasQuiet = connection.get().vehicleQuiet;
 connection.subscribe(() => {
@@ -170,11 +163,9 @@ export interface RecordedSeries {
   samples: Sample[];
   unit: string;
   mixed: boolean;
-  /** Words for values, for readings like the selected gear. */
   states?: Record<string, string>;
 }
 
-/** Puts a recording in place of what was read live, at its first moment. */
 export function openRecorded(all: RecordedSeries[], length: number) {
   series.clear();
   unsupported.set({ ids: new Set() });
@@ -248,10 +239,11 @@ export function samplesOf(id: string): readonly Sample[] {
 /** Longer than this between two samples is a break, not a slow reading. */
 const BREAK_MS = 40_000;
 
-/** How often a reading comes in: as its source says or, when it was read less
- *  often than that (a slow adapter, or only for a recording), as its history
- *  shows. One gap in ten may be longer, so a page that was closed for a while
- *  doesn't count. */
+/**
+ * As its source says or, when it was read less often than that (a slow adapter, or only for a
+ * recording), as its history shows. One gap in ten may be longer, so a page that was closed
+ * for a while doesn't count.
+ */
 export function intervalOf(id: string): number {
   const named = sourceInfo(id)?.interval ?? 1000;
   const entry = series.get(id);
@@ -280,13 +272,10 @@ export function unitOf(id: string): string {
   return (entry?.mixed && samplesOf(id).findLast((s) => s.v !== null)?.u) || entry?.unit || sourceInfo(id)?.unit || "";
 }
 
-/** Re-renders when any of these sources changes, or the clock ticks. */
 export function useTelemetry(ids: readonly string[]) {
   const key = ids.join("|");
   return useSyncExternalStore(subscribe, () => `${clock}:${key}:${ids.map((id) => series.get(id)?.version ?? 0).join(",")}`);
 }
-
-// ------------------------------------------------------------------ states
 
 export type SourceState =
   | { kind: "live" }
@@ -336,7 +325,6 @@ export function stateOf(id: string): SourceState {
   return { kind: "live" };
 }
 
-/** The latest value, or null when there isn't one to show. */
 export function latest(id: string): number | null {
   const samples = samplesOf(id);
   return samples[samples.length - 1]?.v ?? null;
@@ -349,9 +337,10 @@ export function valueThen(id: string): number | null {
   return last && now() - last.t <= tooOld(id) ? last.v : null;
 }
 
-/** The first candidate this vehicle can give: bindings are ordered, so a
- *  shared Space can ask for boost pressure and fall back to manifold
- *  pressure on a car without it. */
+/**
+ * Bindings are ordered, so a shared Space can ask for boost pressure and fall back to manifold
+ * pressure on a car without it.
+ */
 export function resolve(candidates: readonly string[]): { id: string; fallback: boolean } | null {
   if (candidates.length === 0) return null;
   const index = candidates.findIndex((id) => stateOf(id).kind !== "unsupported");
@@ -379,7 +368,6 @@ export function describeState(state: SourceState): { label: string; tone: "good"
   }
 }
 
-/** Why there is no value, in a sentence, for the widget body. */
 export function explainState(state: SourceState): { title: string; detail: string } | null {
   switch (state.kind) {
     case "waiting":
@@ -399,10 +387,10 @@ export function explainState(state: SourceState): { title: string; detail: strin
   }
 }
 
-// ----------------------------------------------------------- derived values
-
-/** Engine running, from engine speed with hysteresis so idle wobble near
- *  the threshold doesn't flicker. Null when speed is unknown. */
+/**
+ * With hysteresis, so idle wobble near the threshold doesn't flicker. Null when speed is
+ * unknown.
+ */
 let running: boolean | null = null;
 export function engineRunning(): boolean | null {
   const state = stateOf("obd.01.0C");

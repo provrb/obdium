@@ -1,9 +1,6 @@
-//! Randomised and exhaustive tests for the trouble-code decoder.
-//!
-//! The reply generators below build ELM327 text the way real adapters print
-//! it (headers, ISO-TP framing, padding, interleaved ECUs, blank lines,
-//! "SEARCHING..."), from a known set of codes. The decoder must give back
-//! exactly that set.
+//! Randomised and exhaustive tests for the trouble code decoder. The generators build
+//! ELM327 text the way real adapters print it from a known set of codes, and the decoder
+//! must give back exactly that set.
 
 // The copy of the old decoder below is kept verbatim on purpose.
 #![allow(
@@ -16,8 +13,6 @@ use super::*;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::time::Duration;
-
-// ---------------------------------------------------------------- helpers
 
 /// Small deterministic PRNG (xorshift64*), so failures are reproducible.
 struct Rng(u64);
@@ -74,7 +69,6 @@ fn pad_byte(rng: &mut Rng) -> u8 {
     [0x00, 0xAA, 0x55, 0xCC, rng.byte()][rng.below(5) as usize]
 }
 
-/// ISO-TP frames (without CAN header) for one payload.
 fn iso_tp_frames(rng: &mut Rng, payload: &[u8], pad: bool) -> Vec<Vec<u8>> {
     let p = pad_byte(rng);
     let finish = |mut f: Vec<u8>| {
@@ -118,7 +112,6 @@ struct Case {
     expected: BTreeSet<String>,
 }
 
-/// Builds one random ELM327 reply to `reply_svc` (0x43/0x47/0x4A).
 fn random_reply(rng: &mut Rng, format: Format, reply_svc: u8) -> Case {
     // Header-less formats cannot tell ECUs apart, so real adapters only
     // produce them sensibly for one ECU.
@@ -211,7 +204,6 @@ fn random_reply(rng: &mut Rng, format: Format, reply_svc: u8) -> Case {
         per_ecu_lines.push(lines);
     }
 
-    // Interleave ECUs randomly, keeping each ECU's own order.
     let mut out = String::new();
     if rng.chance(30) {
         out.push_str("SEARCHING...\r");
@@ -243,8 +235,6 @@ fn decoded_set(raw: &str, svc: u8) -> BTreeSet<String> {
         .map(|c| c.dtc)
         .collect()
 }
-
-// ------------------------------------------------------------------ tests
 
 #[test]
 fn every_two_byte_value_formats_correctly() {
@@ -301,13 +291,11 @@ fn random_round_trips_all_formats() {
             "case {i} format {format:?} svc {svc:02X}\nraw: {:?}",
             case.raw
         );
-        // a good reply is never called incomplete
         assert!(
             !OBD::check_trouble_codes(&case.raw, svc, false).1,
             "case {i}: called incomplete\nraw: {:?}",
             case.raw
         );
-        // and a reply to a different service is never picked up
         let other = if svc == 0x43 { 0x47 } else { 0x43 };
         assert!(
             decoded_set(&case.raw, other).is_empty(),
@@ -331,7 +319,6 @@ fn truncated_and_garbage_replies_never_panic() {
     let mut ambiguous_misreads = 0;
     for i in 0..10000 {
         let case = random_reply(&mut rng, formats[i % formats.len()], 0x43);
-        // cut the reply at a random point, or sprinkle in adapter errors
         let cut = rng.below(case.raw.len() as u64 + 1) as usize;
         let mut raw = case.raw[..cut].to_string();
         if rng.chance(30) {
@@ -347,9 +334,9 @@ fn truncated_and_garbage_replies_never_panic() {
             );
         }
         let got = decoded_set(&raw, 0x43);
-        // Known, documented limit: a header-less legacy reply (the app always
-        // turns headers on) cut mid-line, with no complete line left, can be
-        // indistinguishable from a CAN reply. Count those separately.
+        // A known limit: a header-less legacy reply cut mid-line, with no complete line
+        // left, can look like a CAN one. Count those separately. (The app always turns
+        // headers on.)
         let format = formats[i % formats.len()];
         let complete_legacy_line_left = raw.split('\r').any(|l| l.split_whitespace().count() == 7);
         if matches!(format, Format::LegacyNoHeaders) && !complete_legacy_line_left {
@@ -358,7 +345,6 @@ fn truncated_and_garbage_replies_never_panic() {
             }
             continue;
         }
-        // every code it reports must be one that was really sent
         assert!(
             got.is_subset(&case.expected),
             "case {i}: invented codes from {raw:?}"
@@ -381,12 +367,8 @@ fn truncated_and_garbage_replies_never_panic() {
     }
 }
 
-// ------------------------------------------------- comparison with old code
-
-/// The decoder as it was before this fix (copied from git history), fed the
-/// same text `read_until` would have returned. Returns code strings.
+/// The decoder before it was rewritten, copied from git history.
 fn old_decoder(raw: &str) -> Vec<String> {
-    // --- old OBD::read_iso_tp_response, minus the serial read
     let mut payload = Vec::new();
     let mut response = raw.replace("SEARCHING...", "");
     let ecu_names: Vec<String> = response
@@ -426,7 +408,6 @@ fn old_decoder(raw: &str) -> Vec<String> {
     }
     let response = payload.join("");
 
-    // --- old OBD::decode_trouble_codes
     let binding = response.replace('\r', "").replace(' ', "");
     if !binding.contains("43") {
         return Vec::new();
@@ -493,21 +474,15 @@ fn new_decoder_vs_old_on_app_format() {
     assert_eq!(new_ok, total);
 }
 
-// ------------------------------------------- end to end with a fake adapter
-
-/// Fake ELM327: answers scripted requests, delivering replies a few bytes
-/// at a time with read timeouts in between, like a slow real adapter.
-///
-/// It keeps the protocol `ATSPn` set (`0` at first), and a reply scripted
-/// as `"n:REQUEST"` is given only on protocol n, before one scripted for
-/// any protocol. A [`PAUSE`] byte in a reply holds it up for a moment.
+/// Answers scripted requests a few bytes at a time with read timeouts in between, like a
+/// slow real adapter. A reply scripted as `"n:REQUEST"` is given only on protocol n,
+/// before one scripted for any protocol. A [`PAUSE`] byte holds a reply up for a moment.
 struct FakeElm {
     replies: Script,
     protocol: String,
     written: Vec<u8>,
     pending: VecDeque<u8>,
     tick: u32,
-    /// How long the adapter and car take to answer.
     latency: Duration,
     log: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
 }
@@ -759,7 +734,6 @@ fn adapter_survives_a_silent_ecu_and_recovers() {
     assert_eq!(*log.lock().unwrap(), ["0100", "ATI", "ATRV", "010C"]);
 }
 
-/// Holds up a [`FakeElm`] reply for [`PAUSE_FOR`].
 const PAUSE: u8 = 0x01;
 const PAUSE_FOR: Duration = Duration::from_millis(100);
 
@@ -781,7 +755,6 @@ fn car_on(protocol: &str, answer: &str) -> (OBD, std::sync::Arc<std::sync::Mutex
     fake_obd(&script)
 }
 
-/// Checks until the car answers, at most `tries` times, and says how many it took.
 fn checks_until_found(obd: &mut OBD, tries: usize) -> Option<usize> {
     (1..=tries).find(|_| obd.check_vehicle_responding(Duration::ZERO))
 }
@@ -822,7 +795,6 @@ fn a_k_line_car_is_found_on_its_own_protocol() {
         let log = log.lock().unwrap();
         assert_eq!(protocols_set(&log), wanted, "{protocol}");
         assert_eq!(obd.silence_reason(), None);
-        // And the next request goes out on it.
         assert_eq!(log.last().map(String::as_str), Some("0100"));
     }
 }
@@ -974,7 +946,6 @@ fn clear_reply_reads_every_computer() {
         ("7E8 03 7F 04 78 \r\r", Err(NoAnswer)),
         ("NO DATA\r\r", Err(NoAnswer)),
         ("", Err(NoAnswer)),
-        // Another service's reply says nothing about clearing.
         ("7E8 04 41 0C 44 80 \r\r", Err(NoAnswer)),
     ] {
         assert_eq!(clear_reply(raw), expected, "{raw:?}");
@@ -1015,7 +986,6 @@ fn a_car_that_does_not_say_has_everything_tried() {
     assert!(obd.supported_pids().worth_asking(0x0C));
 }
 
-/// Expected values worked out from the OBDb SAEJ1979 tables.
 #[test]
 fn readings_follow_the_standard() {
     use crate::scalar::Unit;
@@ -1116,8 +1086,6 @@ fn a_silent_car_is_not_a_car_without_codes() {
     let found: Vec<_> = scan.codes.iter().map(|(status, code)| (*status, code.dtc.as_str())).collect();
     assert_eq!(found, [("STORED", "P0700"), ("PENDING", "P0171")]);
 }
-
-// ------------------------------------------------- broken multi-frame replies
 
 fn checked(raw: &str, svc: u8) -> (BTreeSet<String>, bool) {
     let (codes, incomplete) = OBD::check_trouble_codes(raw, svc, svc == 0x4A);

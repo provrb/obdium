@@ -13,7 +13,6 @@ interface Props {
   labelStyle?: CSSProperties;
 }
 
-/** The app's toggle switch (styles in forms.css). */
 export function Switch({ label, id, checked, disabled, onChange, className, title, ariaLabel, labelStyle }: Props) {
   return (
     <label className={className ? `switch ${className}` : "switch"} title={title}>

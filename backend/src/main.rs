@@ -32,14 +32,8 @@ use crate::bridge::{
 
 use xz2::read::XzDecoder;
 
-/// Loads the `vpic.sqlite` file by decoding the
-/// `vpic.sqlite.xz` file.
-///
-/// This alternative was created to avoid having to break the bank
-/// paying for Git LFS to store a single, static 1.3GB file.
-///
-/// The VPIC sqlite database is critical for receiving information from a VIN
-/// in the VIN decoder.
+/// Unpacks the VIN database, 1.3 GB once unpacked. It ships compressed to avoid paying
+/// for Git LFS.
 fn unpack_vpic_database(db_path: &Path, xz_path: &Path) -> Result<(), Error> {
     // Unpacked under another name first, so a half-finished file is never
     // mistaken for the database.
@@ -83,7 +77,6 @@ fn load_vpic_database(window: &Arc<WebviewWindow>, db_path: &Path, xz_path: &Pat
 }
 
 fn connect_obd(window: &WebviewWindow, port: String, baud_rate: u32, protocol: u8) -> Option<OBD> {
-    // Try to connect obd
     use obdium::link::Address;
     let mut obd = OBD::new();
 
@@ -126,7 +119,6 @@ fn set_delete_logs_on_exit(on: bool) {
     obdium::logs::set_delete_on_exit(on);
 }
 
-/// Opens the system's file manager on a file OBDium just saved.
 #[tauri::command(async)]
 fn show_in_folder(path: std::path::PathBuf) -> Result<(), String> {
     use std::process::Command;
@@ -166,7 +158,6 @@ fn show_in_folder(path: std::path::PathBuf) -> Result<(), String> {
     Ok(())
 }
 
-/// Codes from the built-in list, for looking one up without a car.
 #[tauri::command(async)]
 fn look_up_codes(query: String) -> Vec<obdium::explain::CodeMatch> {
     obdium::explain::look_up_codes(&query, 20)
@@ -204,7 +195,6 @@ fn dashboard_zoom_grows_a_little_when_maximized() {
     assert!((dashboard_zoom(1920.0, 1032.0, true) - 1.25).abs() < 0.01);
     assert!((dashboard_zoom(2560.0, 1392.0, true) - 1.38).abs() < 0.01);
     assert_eq!(dashboard_zoom(3840.0, 2112.0, true), 1.4);
-    // A small screen has no room to grow.
     assert_eq!(dashboard_zoom(1280.0, 720.0, true), 1.0);
 }
 
@@ -241,7 +231,6 @@ fn main() {
             });
             let frontend_ready = Arc::new(AtomicBool::new(false));
 
-            // load app data dir for the first time
             let app_data_dir = app.path().app_data_dir()?;
             APP_DATA_DIR.get_or_init(|| app_data_dir.clone());
             std::fs::create_dir_all(&app_data_dir)?;
@@ -257,7 +246,6 @@ fn main() {
                 .unwrap();
 
             spawn(async move {
-                // Detect when the frontend is loaded
                 let frontend_ready_listener = Arc::clone(&frontend_ready);
                 window.listen("frontend-loaded", move |_| {
                     frontend_ready_listener.store(true, Ordering::SeqCst);
@@ -265,11 +253,8 @@ fn main() {
 
                 let window_arc = Arc::new(window);
 
-                // These only react to requests from the frontend, so they
-                // must be in place before the page loads: it asks for the
-                // serial port list (and may auto-connect) the moment it is
-                // ready, and a request sent before its listener exists is
-                // lost.
+                // In place before the page loads: it asks for the serial port list, and
+                // may auto-connect, the moment it is ready.
                 listen_decode_vin(&window_arc);
                 listen_send_ports(&window_arc);
                 listen_track_custom_pid(&window_arc);

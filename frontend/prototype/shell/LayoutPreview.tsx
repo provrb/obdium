@@ -1,6 +1,5 @@
-// A Space drawn from its layout alone: each widget is a tile with a sketch
-// of its kind (a number, a line, an arc). No readings, no mounts, so it is
-// cheap for hundreds of cards and can never show private data.
+// A Space drawn from its layout alone, with no readings, so it is cheap for hundreds of cards
+// and can never show private data.
 
 import type { LayoutRect } from "./library";
 
@@ -8,11 +7,8 @@ const CELL = 10; // 12 columns -> 120 units wide
 const ROW = 8;
 const GAP = 1.6;
 
-// Each sketch is the widget in miniature, the way a document thumbnail
-// shows text as lines: a title line top left, a number where the number
-// goes. Lines have square ends, like text, not rounded "pill" ends, and
-// they're neutral. Colour is kept for what stands for data: a graph's line
-// and a gauge's arc.
+// Each sketch is the widget in miniature. Lines are neutral with square ends, like text;
+// colour is kept for what stands for data.
 function Sketch({ r, accent }: { r: LayoutRect; accent: string }) {
   const x = r.x * CELL + GAP;
   const y = r.y * ROW + GAP;
@@ -28,7 +24,6 @@ function Sketch({ r, accent }: { r: LayoutRect; accent: string }) {
   let body;
   switch (r.kind) {
     case "value": {
-      // A large number with its unit, then the min and max line.
       const size = Math.min(4, h * 0.26);
       const base = y + h - pad - (h > 14 ? 3 : 0);
       body = (
@@ -96,7 +91,6 @@ function Sketch({ r, accent }: { r: LayoutRect; accent: string }) {
     }
     case "list":
     case "readiness":
-      // Rows of a name and what it says on the right.
       body = (
         <>
           {title}
@@ -131,7 +125,6 @@ function Sketch({ r, accent }: { r: LayoutRect; accent: string }) {
       );
       break;
     case "status": {
-      // One word.
       const cy = y + h - pad - 2;
       body = (
         <>
@@ -152,7 +145,6 @@ function Sketch({ r, accent }: { r: LayoutRect; accent: string }) {
       );
       break;
     case "codes":
-      // Rows of a code and its description, as the list shows them.
       body = (
         <>
           {title}
@@ -177,7 +169,6 @@ function Sketch({ r, accent }: { r: LayoutRect; accent: string }) {
   );
 }
 
-/** The layout at any size. */
 export function LayoutPreview({ layout, accent, rows }: { layout: LayoutRect[]; accent: string; rows?: number }) {
   const height = Math.max(rows ?? 0, ...layout.map((r) => r.y + r.h), 4) * ROW;
   return (

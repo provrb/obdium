@@ -1,7 +1,5 @@
-// Adding a widget, or changing what one reads: pick the kind, then the
-// reading. Readings are searched by name, by PID ("010C") or by category,
-// and each shows its value now, or says why there isn't one. While it is
-// open the car is asked for every reading it has, as on Live data.
+// Adding a widget, or changing what one reads. While it is open the car is asked for every
+// reading it has, as on Live data.
 
 import { Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -50,8 +48,7 @@ const accepts = (kind: WidgetKind, source: SourceInfo) =>
     : // A reading in words has no line to draw and no place on a dial.
       source.kind === "number" && (kind === "value" || kind === "list" || ((kind === "gauge" || kind === "bar" || kind === "graph") && !source.states));
 
-/** What a row says on its right: the value when there is one, otherwise
- *  the reason there isn't. */
+/** The value when there is one, otherwise the reason there isn't. */
 export function Reading({ source, state }: { source: SourceInfo; state: SourceState }) {
   if (source.kind === "status" && state.kind === "live") {
     let text = connectionText();
@@ -70,8 +67,7 @@ export function Reading({ source, state }: { source: SourceInfo; state: SourceSt
       </span>
     );
   }
-  // Nothing is reading it right now: the vehicle can give it, we just
-  // haven't asked.
+  // The vehicle can give it, nothing has asked for it yet.
   if (state.kind === "waiting") return <span className="pk-state">Not read yet</span>;
   return <span className="pk-state">{describeState(state).label}</span>;
 }
@@ -205,7 +201,6 @@ export function Picker({
               </span>
             )}
             {kind === "graph" && mode === "add" && (
-              // How several readings are shown: together, or a graph each.
               <div className="pk-layout" role="radiogroup" aria-label="Show the readings">
                 {[
                   { on: false, label: "One graph" },

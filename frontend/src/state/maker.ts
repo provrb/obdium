@@ -1,8 +1,5 @@
-// Maker readings: the ones only this maker's cars have. Which car's list is in
-// use, which of them the car answered, and which the user put on Live data.
-//
-// The requests themselves stay in the backend (backend/src/maker.rs). Here a
-// reading is only an id, a name and how to show it.
+// Maker readings: which car's list is in use, which of them the car answered, and which the
+// user put on Live data. The requests themselves stay in the backend (backend/src/maker.rs).
 
 import { createStore } from "../lib/store";
 import { emit, listen } from "../tauri";
@@ -50,7 +47,6 @@ export interface CarReadings extends WhichCar {
   common?: Record<string, number[]>;
 }
 
-/** How many of the car's computers did what when it was checked. */
 export interface Computers {
   answered: number;
   /** Replied, but only that they don't have it. */
@@ -67,7 +63,6 @@ export interface Check {
   total: number;
   /** How many of them come first: those for the readings every car shares. */
   first: number;
-  /** Readings found so far. */
   found: number;
   started: number;
 }
@@ -84,11 +79,9 @@ export const maker = createStore({
   /** Ids the car answered when it was checked. `null` until then. */
   answered: null as Set<string> | null,
   computers: null as Computers | null,
-  /** Null: not tested. */
   reached: null as Reached | null,
   /** Ids on Live data. */
   live: [] as string[],
-  /** The last value of each, while the app is open. */
   values: new Map<string, MakerValue | null>(),
   check: null as Check | null,
   /** The last check that got to the end, for showing that it did. */
@@ -101,15 +94,12 @@ export const maker = createStore({
   problem: null as string | null,
 });
 
-/** What a reading every car shares is read from: the best one the car
- *  answered, or before a check the first to try. Null: it has none. */
+/** The best one the car answered, or before a check the first to try. Null: it has none. */
 export function commonFrom(id: string): MakerReading | null {
   const { car, answered } = maker.get();
   const found = (car?.common?.[id] ?? []).map((index) => car!.readings[index]).filter(Boolean);
   return (answered?.size ? found.find((reading) => answered.has(reading.id)) : found[0]) ?? null;
 }
-
-// ------------------------------------------------------------------ saved
 
 // What was found out about each car, by VIN, on this computer only. Never
 // part of a Space or an export.
@@ -170,8 +160,6 @@ function save() {
     // It can be checked again.
   }
 }
-
-// -------------------------------------------------------------- which car
 
 /** What to restore once the backend has sent the list. */
 let restoring: Saved | null = null;
@@ -269,8 +257,6 @@ listen<CarReadings | null>("update-maker-readings", (listed) => {
   if (car) save();
 });
 
-// --------------------------------------------------------------- checking
-
 interface Progress {
   done: number;
   total: number;
@@ -288,8 +274,10 @@ interface Progress {
 let found = new Set<string>();
 let everything = false;
 
-/** Asks the car for its readings. After the first time only for those it
- *  answered and those it wasn't asked for yet, unless `all`. */
+/**
+ * After the first time it only asks for those the car answered and those it wasn't asked for
+ * yet, unless `all`.
+ */
 export function checkCar(all = false) {
   const { check, car, tried, reached } = maker.get();
   if (check || !car) return;
@@ -363,7 +351,6 @@ listen<{ source?: string; value: number; unit: string; text?: string }>("update-
   maker.set({ values });
 });
 
-/** Names block readings again, after names were learned or forgotten. */
 function renameBlocks() {
   const { car } = maker.get();
   if (!car) return;
@@ -394,8 +381,6 @@ onValues((latest) => {
   maker.set({ values });
 });
 
-// --------------------------------------------------------------- Live data
-
 /** Puts a reading on Live data and Graphs, or takes it off. */
 export function toggleLive(reading: MakerReading) {
   const { live } = maker.get();
@@ -410,7 +395,6 @@ export function toggleLive(reading: MakerReading) {
   }
 }
 
-/** Forgets what was found out about a car. */
 export function forgetCarReadings(vin: string) {
   const { last, cars } = load();
   delete cars[vin];

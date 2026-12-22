@@ -145,7 +145,6 @@ pub fn find(id: &str) -> Option<&'static Common> {
 pub struct Candidate {
     /// Index into `CarReadings::readings`
     pub reading: usize,
-    /// What its values mean, for gears and switches
     pub states: Option<BTreeMap<i64, String>>,
 }
 
@@ -230,7 +229,6 @@ pub fn values<'a>(
     })
 }
 
-/// A common reading that is wanted, and what it's read from right now.
 #[derive(Clone, Debug)]
 pub struct Filling {
     pub id: &'static str,
@@ -240,8 +238,7 @@ pub struct Filling {
     of: usize,
 }
 
-/// Remembers which candidate each common reading is read from while a
-/// connection lasts. One that never gave a value makes way for the next.
+/// A candidate that never gave a value makes way for the next.
 #[derive(Default)]
 pub struct Finder {
     at: HashMap<&'static str, usize>,
@@ -282,8 +279,8 @@ impl Finder {
         self.seen.contains(id)
     }
 
-    /// Notes whether a reading gave a value. False when there is another to
-    /// try first, so saying that there is no data would be too early.
+    /// False when there is another to try first, so saying that there is no data would be
+    /// too early.
     pub fn heard(&mut self, filling: &Filling, gave: bool) -> bool {
         if gave {
             self.seen.insert(filling.id);
@@ -421,11 +418,9 @@ mod tests {
             let plan = finder.plan(&encore, &none, &demand, |_| true);
             assert_eq!(plan.len(), 1);
             tried.insert(plan[0].candidate.reading);
-            // Only once all were tried is there no data.
             assert_eq!(finder.heard(&plan[0], false), nth == count);
         }
         assert_eq!(tried.len(), count);
-        // One that gave a value stays, also when it misses a beat.
         let plan = finder.plan(&encore, &none, &demand, |_| true);
         assert!(finder.heard(&plan[0], true) && finder.heard(&plan[0], false));
         let version = finder.version;
@@ -441,7 +436,6 @@ mod tests {
         let answered = HashSet::from([last]);
         assert_eq!(candidates(&encore, &answered, "car.gear").len(), 1);
         assert!(candidates(&encore, &answered, "car.gear_lever").is_empty());
-        // Live data lists it without being asked, once it's known to be there.
         let ids = |answered: &HashSet<String>| -> Vec<_> {
             Finder::default().plan(&encore, answered, &Demand::default(), |_| true).iter().map(|f| f.id).collect()
         };
