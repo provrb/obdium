@@ -43,6 +43,7 @@ let atrvTicker: number | null = null;
 let ticks = 0;
 let codes = DTCS.slice();
 let checking = false;
+let carCheckRun = 0;
 let makerWanted = new Set<string>();
 let makerListed = false;
 let makerTried: string[] = [];
@@ -199,6 +200,42 @@ const handlers: Record<string, (payload: unknown) => void> = {
   "stop-maker-check": () => {
     checking = false;
     send("maker-check", { done: 0, total: 1, answers: [], finished: true, stopped: true, problem: null, reached: "alone", tried: makerTried }, 50);
+  },
+  "car-check": (payload) => {
+    const { run, maker } = payload as { run: number; maker: boolean };
+    carCheckRun = run;
+    const total = 24;
+    const value = (id: string, name: string, value: number, unit: string) => ({ id, name, value, unit });
+    const check = (stopped: boolean) => ({
+      checkEngineLight: codes.length > 0,
+      values: [
+        value("obd.01.0C", "Engine speed", 760, "RPM"),
+        value("obd.01.42", "Control module voltage", 14.1, "V"),
+        value("obd.01.05", "Coolant temperature", 91, "°C"),
+        value("obd.01.31", "Distance since codes cleared", codes.length ? 2140 : 0, "km"),
+        ...(maker && !stopped ? MAKER_COMMON.filter(({ id }) => /transmission|tire/.test(id)).map(({ id, name, value: v, unit }) => value(id, name, v, unit)) : []),
+      ],
+      odometers: maker ? [{ computer: "7E0", km: 143180, sure: true }, { computer: "714", km: 143201, sure: false }] : [],
+      faults: maker && !stopped
+        ? [
+            { computer: "01", faults: ["16555 · P0171 System Too Lean (Bank 1) · present"] },
+            { computer: "03", faults: [] },
+            { computer: "17", faults: ["01314 · VW's own code · No signal or communication · intermittent"] },
+          ]
+        : [],
+      stopped,
+    });
+    const step = (done: number) => {
+      if (link === "not-connected") return;
+      if (carCheckRun !== run) return send("car-check-result", { run, check: check(true) });
+      send("car-check-progress", { run, done, total });
+      if (done < total) setTimeout(() => step(done + 1), 90);
+      else send("car-check-result", { run, check: check(false) }, 50);
+    };
+    setTimeout(() => step(1), 100);
+  },
+  "stop-car-check": () => {
+    carCheckRun = 0;
   },
   "maker-answered": (payload) => {
     answered = new Set(payload as string[]);

@@ -2599,3 +2599,163 @@ body {
   .maker-name span.learned { animation: none; }
   .learn-fill { transition: none; }
 }
+
+/* ------------------------------------------------------------- car check */
+
+.cc-intro {
+  max-width: 62ch;
+  margin-bottom: 8px;
+}
+.cc-intro p,
+.cc-note {
+  margin: 0 0 10px;
+  color: var(--quiet);
+  font: 13px/1.5 var(--ui);
+}
+.cc-steps {
+  max-width: 640px;
+}
+.cc-steps .readiness-progress {
+  margin-bottom: 10px;
+}
+.cc-result {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) transparent;
+}
+.cc-result > * {
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 760px;
+}
+.cc-verdict {
+  margin: 0 0 10px;
+  color: var(--text);
+  font: 600 18px/1.3 var(--ui);
+}
+.cc-findings {
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  overflow: hidden;
+}
+.cc-finding {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 9px 12px 9px 26px;
+  position: relative;
+  border: 0;
+  background: none;
+  text-align: left;
+  font: 13px/1.45 var(--ui);
+  color: var(--text);
+}
+.cc-finding + .cc-finding {
+  border-top: 1px solid var(--line);
+}
+.cc-finding::before {
+  content: "";
+  position: absolute;
+  left: 12px;
+  top: 15px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+.cc-finding.problem::before {
+  background: var(--warn);
+}
+.cc-finding b {
+  display: block;
+  font-weight: 500;
+}
+.cc-finding small {
+  display: block;
+  color: var(--quiet);
+  font-size: 12px;
+}
+button.cc-finding {
+  cursor: pointer;
+}
+button.cc-finding:hover {
+  background: var(--hover);
+}
+.cc-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.cc-head .agent-heading {
+  margin-bottom: 4px;
+}
+.cc-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--quiet);
+  font: 12px var(--ui);
+  cursor: pointer;
+}
+.cc-link:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+:is(.cc-link, .cc-finding):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+.cc-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 2px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+  font: 13px/1.45 var(--ui);
+  font-variant-numeric: tabular-nums;
+}
+.cc-row em {
+  flex: 0 0 auto;
+  max-width: 55%;
+  color: var(--quiet);
+  font-style: normal;
+  text-align: right;
+}
+.cc-row code {
+  margin-right: 6px;
+  font: 13px var(--mono);
+}
+.cc-row.bad em {
+  color: var(--bad);
+}
+.cc-row.waiting {
+  color: var(--faint);
+}
+.cc-row.done em {
+  color: var(--good);
+}
+.cc-fault {
+  margin: 0;
+  padding: 6px 2px 6px 14px;
+  border-bottom: 1px solid var(--line);
+  color: var(--quiet);
+  font: 12px/1.45 var(--ui);
+}
+.cc-change {
+  padding: 5px 2px;
+  color: var(--quiet);
+  font: 13px/1.45 var(--ui);
+}
+.cc-change.worse {
+  color: var(--warn);
+}
+.cc-change.better {
+  color: var(--good);
+}

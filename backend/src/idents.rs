@@ -98,6 +98,8 @@ fn meaning(code: &str) -> Option<String> {
 
 /// For a code whose meaning is VW's own and not published.
 const VW_OWN: &str = "VW's own code";
+/// The same for UDS, which other makes' computers are asked in too.
+const MAKERS_OWN: &str = "The maker's own code";
 
 /// What the low four bits of a KWP fault's state say went wrong, in the words
 /// VCDS prints them with.
@@ -168,7 +170,7 @@ fn uds_faults(data: &[u8]) -> Option<String> {
             let code = uds_code(record[0], record[1], record[2]);
             let state = record[3];
             let number = u32::from_be_bytes([0, record[0], record[1], record[2]]);
-            let mut parts = vec![code.clone(), meaning(&code[..5]).unwrap_or_else(|| VW_OWN.into())];
+            let mut parts = vec![code.clone(), meaning(&code[..5]).unwrap_or_else(|| MAKERS_OWN.into())];
             parts.push(if state & 0x01 != 0 { "present".into() } else if state & 0x04 != 0 { "pending".into() } else { "stored".into() });
             if state & 0x80 != 0 {
                 parts.push("warning light on".into());
@@ -227,7 +229,7 @@ mod tests {
         assert_eq!(uds_code(0x03, 0x00, 0x00), "P0300 00");
         // A stored one, and a test that hasn't run that isn't a fault
         let faults = decode(Text::UdsFaults, &[0xFF, 0xD1, 0x11, 0x00, 0x08, 0x03, 0x00, 0x00, 0x50]).unwrap();
-        assert_eq!(faults, "U1111 00 · VW's own code · stored · 13701376");
+        assert_eq!(faults, "U1111 00 · The maker's own code · stored · 13701376");
         assert_eq!(decode(Text::UdsFaults, &[0xFF]).as_deref(), Some("None stored"));
         assert_eq!(decode(Text::UdsFaults, &[0xFF, 1, 2]), None);
     }

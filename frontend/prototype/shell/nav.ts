@@ -17,6 +17,7 @@ export interface Page {
 }
 
 export const PAGES: Page[] = [
+  { screen: "car-check", title: "Car check", section: "diagnostics", aliases: ["full scan", "health check", "check everything", "scan all", "report", "inspection", "mileage"] },
   { screen: "dashboard", title: "Live data", section: "diagnostics", aliases: ["dashboard", "readings", "sensors", "gauges"] },
   { screen: "graphs", title: "Graphs", section: "diagnostics", aliases: ["charts", "plot"] },
   { screen: "recordings", title: "Recordings", section: "diagnostics", aliases: ["record", "playback", "replay", "log", "session", "drive"] },

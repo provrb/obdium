@@ -1,4 +1,5 @@
 pub mod ai;
+pub mod car_check;
 pub mod chatter;
 pub mod events;
 pub mod learn;

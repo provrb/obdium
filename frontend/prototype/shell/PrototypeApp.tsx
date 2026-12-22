@@ -7,6 +7,7 @@ import { useStore } from "../../src/lib/store";
 import { Notifications } from "../../src/components/Notifications";
 import { SearchBox } from "../../src/components/Header";
 import { Agent } from "../../src/screens/Agent";
+import { CarCheck } from "../../src/screens/CarCheck";
 import { Connect } from "../../src/screens/Connect";
 import { Dashboard } from "../../src/screens/Dashboard";
 import { Dtcs } from "../../src/screens/Dtcs";
@@ -60,6 +61,7 @@ export function PrototypeApp() {
         <SearchSlot />
         <Connect />
         <Dashboard />
+        <CarCheck />
         <Dtcs />
         <Pids />
         <Readiness />

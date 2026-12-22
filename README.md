@@ -107,6 +107,7 @@ Connect over **Bluetooth** or **Wi-Fi** as well as USB.
 | Feature | Description |
 | --- | --- |
 | **Spaces** | Pages you build from eleven kinds of widget: value, graph, gauge, bar, readings list, status, trouble codes, readiness, vehicle, tire pressure and notes. Deleted Spaces can be restored for 30 days. |
+| **Car Check** | A shortcut: one button reads codes, readiness, misfires, mileage, battery, temperatures and tires, so you don't have to open every page. Shows what needs a look first and what changed since the last check, and stays after you disconnect. |
 | **Live Data** | Every reading your car reports. Readings you have open are asked for more often. |
 | **Live Graphs** | Up to four readings at once, over 1, 5 or 10 minutes. |
 | **Looking Back** | Drag through the last ten minutes on Live data, Graphs and Spaces. |

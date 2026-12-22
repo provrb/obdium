@@ -33,7 +33,7 @@ export function CarsPage() {
     <Screen id="cars">
       {forgetting && (
         <Dialog title={`Forget ${carTitle(forgetting)}?`} close={() => setForgetting(null)}>
-          <p>This removes its name, its alerts and the maker readings found for it. Your Spaces and recordings stay.</p>
+          <p>This removes its name, its alerts, its last car check and the maker readings found for it. Your Spaces and recordings stay.</p>
           <footer>
             <button className="btn" data-focus onClick={() => setForgetting(null)}>
               Cancel

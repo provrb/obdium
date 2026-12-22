@@ -24,6 +24,7 @@ import {
   Search,
   SlidersHorizontal,
   SquareTerminal,
+  Stethoscope,
   TriangleAlert,
   type LucideIcon,
 } from "lucide-react";
@@ -63,6 +64,7 @@ const ICONS: Partial<Record<ScreenId, LucideIcon>> = {
   graphs: Activity,
   recordings: Disc,
   alerts: Bell,
+  "car-check": Stethoscope,
   "view-dtcs": TriangleAlert,
   "readiness-tests": ClipboardCheck,
   "monitor-tests": FlaskConical,
@@ -337,7 +339,7 @@ function ResizeHandle() {
 function Rail() {
   const screen = useStore(ui, (s) => s.screen);
   const hideAi = useStore(settings, (s) => s.values.hideAi);
-  const items = (["library", "dashboard", "graphs", "recordings", "alerts", "view-dtcs", "readiness-tests", "monitor-tests", "vin", "cars", "maker-readings", "edit", "terminal", "agent", "settings"] as ScreenId[]).filter(
+  const items = (["library", "car-check", "dashboard", "graphs", "recordings", "alerts", "view-dtcs", "readiness-tests", "monitor-tests", "vin", "cars", "maker-readings", "edit", "terminal", "agent", "settings"] as ScreenId[]).filter(
     (id) => id !== "agent" || !hideAi,
   );
   return (

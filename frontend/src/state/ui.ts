@@ -7,6 +7,7 @@ export type ScreenId =
   | "connect-settings"
   | "vin"
   | "dashboard"
+  | "car-check"
   | "view-dtcs"
   | "readiness-tests"
   | "monitor-tests"

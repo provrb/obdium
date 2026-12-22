@@ -3,6 +3,7 @@
 // recordings point at a car by an id of its own, never by the VIN.
 
 import { createStore } from "../../src/lib/store";
+import { forgetCarCheck } from "../../src/state/carCheck";
 import { connection, vehicle, type VehicleDetails } from "../../src/state/connection";
 import { forgetCarReadings } from "../../src/state/maker";
 import { ui } from "../../src/state/ui";
@@ -74,11 +75,12 @@ export function changeCar(id: string, change: Partial<Pick<Car, "name" | "openSp
   save(cars.get().list.map((car) => (car.id === id ? { ...car, ...change } : car)));
 }
 
-/** Forgets one, and the maker readings found for it. */
+/** Forgets one, its last car check and the maker readings found for it. */
 export function forgetCar(id: string) {
   const car = cars.get().list.find((one) => one.id === id);
   if (!car) return;
   forgetCarReadings(car.vin);
+  forgetCarCheck(car.vin);
   save(cars.get().list.filter((one) => one.id !== id));
   if (cars.get().current === id) use(null);
 }

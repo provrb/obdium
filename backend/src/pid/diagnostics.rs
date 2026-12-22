@@ -667,9 +667,14 @@ impl OBD {
     }
 
     pub fn has_check_engine_light(&mut self) -> bool {
+        self.check_engine_light().unwrap_or(false)
+    }
+
+    /// The same, or None when the car didn't answer.
+    pub fn check_engine_light(&mut self) -> Option<bool> {
         // Any computer can turn it on, not just the engine's.
         let raw = self.request_raw("0101");
-        answers("0101", &raw).iter().any(|(_, data)| data[0] & 0x80 != 0)
+        answers("0101", &raw).iter().map(|(_, data)| data[0] & 0x80 != 0).reduce(|all, one| all | one)
     }
 
     pub fn warm_ups_since_codes_cleared(&mut self) -> Scalar {
