@@ -17,7 +17,7 @@ export interface Page {
 }
 
 export const PAGES: Page[] = [
-  { screen: "car-check", title: "Quick scan", section: "diagnostics", aliases: ["car check", "full scan", "health check", "check everything", "scan all", "report", "inspection", "mileage"] },
+  { screen: "home", title: "Home", section: null, aliases: ["quick scan", "car check", "full scan", "health check", "check everything", "scan all", "report", "inspection", "mileage", "overview", "start"] },
   { screen: "view-dtcs", title: "Trouble codes", section: "diagnostics", aliases: ["dtc", "codes", "check engine", "freeze frame", "mil"] },
   { screen: "readiness-tests", title: "Emissions readiness", section: "diagnostics", aliases: ["monitors", "i/m", "smog", "inspection"] },
   { screen: "monitor-tests", title: "Misfires & self-tests", section: "diagnostics", aliases: ["test results", "mode 06", "mode 6", "cylinder", "on-board tests", "limits"] },
@@ -52,7 +52,7 @@ interface Saved {
 }
 
 function load(): Saved {
-  const fallback: Saved = { collapsed: false, width: 236, closed: [], showAllPinned: false, order: [] };
+  const fallback: Saved = { collapsed: false, width: 236, closed: ["spaces"], showAllPinned: false, order: [] };
   try {
     return { ...fallback, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
   } catch {

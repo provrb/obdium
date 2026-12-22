@@ -20,7 +20,7 @@ vi.mock("../tauri", () => ({
   appWindow: () => ({ close() {} }),
 }));
 const { carCheck, forgetCarCheck, startCarCheck, stopCarCheck } = await import("./carCheck");
-const { dtcs } = await import("./dtcs");
+const { clearDtcs, dtcs } = await import("./dtcs");
 
 const hear = (name: string, payload: unknown) => heard.get(name)!(payload);
 const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
@@ -43,6 +43,7 @@ function finish(read: object | null) {
 beforeEach(async () => {
   status({ connected: false });
   await settle();
+  for (const vin of Object.keys(carCheck.get().history)) forgetCarCheck(vin);
   saved.clear();
   sent.length = 0;
   status({});
@@ -124,6 +125,65 @@ describe("checking a car", () => {
     await finish(null);
     await over;
     expect(carCheck.get()).toMatchObject({ result: null, problem: expect.stringContaining("didn't answer") });
+  });
+
+  it("keeps the earlier scans of each car, and forgets them with it", async () => {
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    let now = 1000;
+    const scanOnce = async () => {
+      now++;
+      const over = startCarCheck();
+      await upTo(3);
+      await finish(READ);
+      await over;
+    };
+    for (const _ of Array(17)) await scanOnce();
+    const kept = () => carCheck.get().history;
+    expect(kept().GOLF.map((one) => one.at)).toEqual(Array.from({ length: 15 }, (_, i) => 1017 - i));
+    expect(JSON.parse(saved.get("obdium.carChecks")!).GOLF).toHaveLength(15);
+
+    status({ connected: false });
+    status({});
+    hear("vehicle-details", { ...GOLF, vin: "BUICK" });
+    await scanOnce();
+    expect([kept().GOLF.length, kept().BUICK.length, carCheck.get().result?.comparedWith]).toEqual([15, 1, null]);
+    forgetCarCheck("GOLF");
+    expect(Object.keys(kept())).toEqual(["BUICK"]);
+    expect(carCheck.get().result?.vin).toBe("BUICK");
+    forgetCarCheck("BUICK");
+    vi.restoreAllMocks();
+  });
+
+  it("knows when a result no longer says how the car is", async () => {
+    const over = startCarCheck();
+    await upTo(3, ["P0171"]);
+    await finish(READ);
+    await over;
+    expect(carCheck.get().current).toBe(true);
+    clearDtcs();
+    hear("clear-dtcs-result", "refused");
+    expect(carCheck.get().current).toBe(true);
+    clearDtcs();
+    hear("clear-dtcs-result", null);
+    expect(carCheck.get().current).toBe(false);
+
+    status({ connected: false });
+    status({});
+    hear("vehicle-details", GOLF);
+    expect(carCheck.get()).toMatchObject({ current: false, result: { vin: "GOLF" } });
+  });
+
+  it("drops the demo's result when leaving it", async () => {
+    status({ connected: false });
+    status({ serialPort: "DEMO MODE" });
+    const over = startCarCheck();
+    await upTo(3);
+    await finish(READ);
+    await over;
+    expect(carCheck.get().result).toMatchObject({ demo: true, vin: null });
+    status({ connected: false });
+    expect(carCheck.get().result).toBeNull();
+    expect(saved.has("obdium.carChecks")).toBe(false);
   });
 
   it("lists a fault once when the scan has it too", async () => {

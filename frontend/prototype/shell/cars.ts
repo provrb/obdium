@@ -75,7 +75,7 @@ export function changeCar(id: string, change: Partial<Pick<Car, "name" | "openSp
   save(cars.get().list.map((car) => (car.id === id ? { ...car, ...change } : car)));
 }
 
-/** Forgets one, its last car check and the maker readings found for it. */
+/** Forgets one, its scans and the maker readings found for it. */
 export function forgetCar(id: string) {
   const car = cars.get().list.find((one) => one.id === id);
   if (!car) return;
@@ -118,5 +118,5 @@ vehicle.subscribe(() => {
   // Only from where a connection starts. Anywhere else, someone is busy.
   const { screen } = ui.get();
   const space = car.openSpace && library.get().spaces.some((one) => one.id === car.openSpace) ? car.openSpace : null;
-  if (space && (screen === "connect-settings" || screen === "dashboard")) openSpace(space);
+  if (space && (screen === "home" || screen === "connect-settings" || screen === "dashboard")) openSpace(space);
 });

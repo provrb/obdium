@@ -1,4 +1,4 @@
-// What Car check makes of what it read: what needs a look, what changed since
+// What Quick scan makes of what it read: what needs a look, what changed since
 // the last check of the same car, and the report. Nothing here asks the car.
 //
 // Values are kept in standard units (km, °C, kPa) and converted when shown,
@@ -65,14 +65,22 @@ export interface Finding {
   why?: string;
   /** The page with the whole story. */
   screen?: ScreenId;
+  /** The row of the homepage it belongs to, where there is no such page. */
+  part?: Part;
 }
+
+export type Part = "mileage" | "battery" | "tires" | "service";
 
 export interface Change {
   kind: "worse" | "better" | "same";
   text: string;
+  /** A trouble code that is new (worse) or gone (better). */
+  code?: string;
+  /** How far it was driven, in km. */
+  driven?: number;
 }
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const list = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? ""));
 
 export const valueOf = (check: CarCheckResult, id: string) => check.values?.find((one) => one.id === id)?.value ?? null;
@@ -142,7 +150,7 @@ export function mileageDiffers(check: CarCheckResult) {
 // -------------------------------------------------------------- findings
 
 /** A few misfires happen on healthy engines, so those aren't pointed out. */
-const MISFIRES = 10;
+export const MISFIRES = 10;
 /** kPa. 180 is 26 psi, too low for about any car. */
 const TIRE_LOW = 180;
 /** How far one tire may be under the other on its axle. */
@@ -152,6 +160,7 @@ const RECENTLY_KM = 80;
 export function findings(check: CarCheckResult, units: UnitPreferences): Finding[] {
   const found: Finding[] = [];
   const problem = (text: string, why?: string, screen?: ScreenId) => found.push({ level: "problem", text, why, screen });
+  const about = (part: Part, text: string, why?: string) => found.push({ level: "problem", text, why, part });
   const note = (text: string, why?: string, screen?: ScreenId) => found.push({ level: "note", text, why, screen });
   const value = (id: string) => valueOf(check, id);
 
@@ -176,34 +185,34 @@ export function findings(check: CarCheckResult, units: UnitPreferences): Finding
     problem(`Cylinder ${row.label} misfired ${row.latest} times`, "On this drive or the last one.", "monitor-tests");
   }
 
-  if (mileageDiffers(check)) problem("The car's modules don't agree on the mileage", "A part may have been replaced, or the mileage changed.");
+  if (mileageDiffers(check)) about("mileage", "The car's modules don't agree on the mileage", "A part may have been replaced, or the mileage changed.");
 
   const running = (value("obd.01.0C") ?? 0) > 0;
   const volts = value("obd.01.42") ?? value("adapter.voltage");
-  if (volts !== null && !running && volts < 12) problem(`The battery is low: ${shown(volts, "V", units)}`, "With the engine off, a charged one is at about 12.6 V.");
-  if (volts !== null && running && volts < 12.2) problem(`The battery may not be charging: ${shown(volts, "V", units)}`, "That is low with the engine running.");
-  if (volts !== null && volts > 15.5 && volts < 18) problem(`The battery voltage is high: ${shown(volts, "V", units)}`, "Something may be wrong with the charging.");
+  if (volts !== null && !running && volts < 12) about("battery", `The battery is low: ${shown(volts, "V", units)}`, "With the engine off, a charged one is at about 12.6 V.");
+  if (volts !== null && running && volts < 12.2) about("battery", `The battery may not be charging: ${shown(volts, "V", units)}`, "That is low with the engine running.");
+  if (volts !== null && volts > 15.5 && volts < 18) about("battery", `The battery voltage is high: ${shown(volts, "V", units)}`, "Something may be wrong with the charging.");
 
   const coolant = value("obd.01.05");
-  if (coolant !== null && coolant >= 120) problem(`The engine is very hot: ${shown(coolant, "°C", units)}`, "Turn it off and let it cool down.");
+  if (coolant !== null && coolant >= 120) about("battery", `The engine is very hot: ${shown(coolant, "°C", units)}`, "Turn it off and let it cool down.");
   const transmission = value("car.transmission_temperature");
-  if (transmission !== null && transmission >= 130) problem(`The transmission is very hot: ${shown(transmission, "°C", units)}`, "Give it a break before driving on.");
+  if (transmission !== null && transmission >= 130) about("battery", `The transmission is very hot: ${shown(transmission, "°C", units)}`, "Give it a break before driving on.");
 
   for (const [left, right, axle] of [["fl", "fr", "Front"], ["rl", "rr", "Rear"]]) {
     const pair = [value(`car.tire_pressure_${left}`), value(`car.tire_pressure_${right}`)];
     pair.forEach((own, side) => {
       const other = pair[1 - side];
       if (own === null || (own >= TIRE_LOW && (other === null || own >= other * TIRE_UNEVEN))) return;
-      problem(`${axle} ${side ? "right" : "left"} tire is low: ${shown(own, "kPa", units)}`, "Compare it with the sticker in the driver's door.");
+      about("tires", `${axle} ${side ? "right" : "left"} tire is low: ${shown(own, "kPa", units)}`, "Compare it with the sticker in the driver's door.");
     });
   }
 
   const oil = value("car.oil_life");
-  if (oil !== null && oil <= 10) problem(`Oil change due: ${shown(oil, "%", units)} left`);
+  if (oil !== null && oil <= 10) about("service", `Oil change due: ${shown(oil, "%", units)} left`);
   const [distance, days] = [value("car.distance_to_service"), value("car.days_to_service")];
-  if (distance === 0 || days === 0) problem("Service is due");
+  if (distance === 0 || days === 0) about("service", "Service is due");
   const def = value("car.def_level");
-  if (def !== null && def <= 10) problem(`Diesel exhaust fluid is low: ${shown(def, "%", units)}`);
+  if (def !== null && def <= 10) about("service", `Diesel exhaust fluid is low: ${shown(def, "%", units)}`);
 
   const waiting = (check.readiness ?? []).filter((test) => statusOf(test) === "not-ready");
   if (waiting.length) {
@@ -240,16 +249,16 @@ export function verdict(check: CarCheckResult, all: Finding[]): string {
  *  out: not having read it says nothing. */
 export function changesSince(before: CarCheckResult, now: CarCheckResult, units: UnitPreferences): Change[] {
   const changes: Change[] = [];
-  const compare = (was: string[], is: string[], added: string, gone: string) => {
-    for (const one of new Set(is)) if (!was.includes(one)) changes.push({ kind: "worse", text: `${added}: ${one}` });
-    for (const one of new Set(was)) if (!is.includes(one)) changes.push({ kind: "better", text: `${gone}: ${one}` });
+  const compare = (was: string[], is: string[], added: string, gone: string, codes = false) => {
+    for (const one of new Set(is)) if (!was.includes(one)) changes.push({ kind: "worse", text: `${added}: ${one}`, ...(codes && { code: one }) });
+    for (const one of new Set(was)) if (!is.includes(one)) changes.push({ kind: "better", text: `${gone}: ${one}`, ...(codes && { code: one }) });
   };
 
   if (before.light !== null && now.light !== null && before.light !== now.light) {
     changes.push(now.light ? { kind: "worse", text: "The check engine light came on" } : { kind: "better", text: "The check engine light went off" });
   }
   if (before.codes && now.codes) {
-    compare(before.codes.map((code) => code.name), now.codes.map((code) => code.name), "New code", "Code gone");
+    compare(before.codes.map((code) => code.name), now.codes.map((code) => code.name), "New code", "Code gone", true);
     for (const code of now.codes.filter((one) => one.status === "STORED")) {
       const was = before.codes.filter((one) => one.name === code.name).map((one) => one.status);
       if (was.length && !was.includes("STORED") && was.includes("PENDING")) changes.push({ kind: "worse", text: `${code.name} is now confirmed` });
@@ -278,7 +287,7 @@ export function changesSince(before: CarCheckResult, now: CarCheckResult, units:
     }
   }
   const [was, is] = [mileage(before), mileage(now)];
-  if (was !== null && is !== null && is - was >= 1) changes.push({ kind: "same", text: `Driven ${shown(is - was, "km", units)}` });
+  if (was !== null && is !== null && is - was >= 1) changes.push({ kind: "same", text: `Driven ${shown(is - was, "km", units)}`, driven: is - was });
   if (was !== null && is !== null && was > is && apart(was, is)) changes.push({ kind: "worse", text: `The mileage went down by ${shown(was - is, "km", units)}` });
   return changes;
 }

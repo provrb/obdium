@@ -6,7 +6,7 @@ import { createStore } from "../lib/store";
 import { emit, listen, sleep } from "../tauri";
 import { endNotice, notifications, notify } from "./notifications";
 import { settings, updateSettings } from "./settings";
-import { showScreen, ui } from "./ui";
+import { ui } from "./ui";
 
 export const PROTOCOLS: { value: string; label: string }[] = [
   { value: "0", label: "Automatic" },
@@ -315,7 +315,6 @@ export async function autoConnect() {
   await sleep(500);
   const values = settings.get().values;
   if (values.autoConnect && !isConnected() && values.connectionConfig) {
-    showScreen("dashboard");
     connectElm(values.connectionConfig.baudRate, values.connectionConfig.serialPort, 0);
   }
 }

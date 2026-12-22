@@ -1,9 +1,9 @@
-// Car check: everything the separate pages read, asked one after the other,
-// and shown together. A convenience: it asks the way those pages do, so they
-// are filled in too, and it only reads.
+// Quick scan: everything the separate pages read, asked one after the other,
+// and shown together on the homepage. A convenience: it asks the way those
+// pages do, so they are filled in too, and it only reads.
 //
-// The result stays after disconnecting, and the last one of each car is kept
-// on this computer, by VIN, to say what changed.
+// The result stays after disconnecting, and the last ones of each car are
+// kept on this computer, by VIN, to look back at and to say what changed.
 
 import { changesSince, carCheckReport, type CarCheckResult, type CheckValue, type ComputerFaults, type Odometer } from "../lib/carCheck";
 import { saveFile } from "../lib/saveFile";
@@ -37,24 +37,26 @@ export interface Running {
   stopping: boolean;
 }
 
-export const carCheck = createStore({
-  running: null as Running | null,
-  result: null as CarCheckResult | null,
-  /** Why there is no result. */
-  problem: null as string | null,
-});
-
 // ------------------------------------------------------------------ saved
 
 const KEY = "obdium.carChecks";
-const KEPT = 20;
+/** Together they stay well under what the browser part may store. */
+const KEPT = 60;
+const KEPT_PER_CAR = 15;
 
-function load(): Record<string, CarCheckResult> {
+type History = Record<string, CarCheckResult[]>;
+
+const usable = (one: Partial<CarCheckResult> | null) =>
+  typeof one?.at === "number" && Array.isArray(one.odometers) && Array.isArray(one.faults) && Array.isArray(one.changes);
+
+function load(): History {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(KEY) ?? "{}");
     if (saved && typeof saved === "object" && !Array.isArray(saved)) {
       return Object.fromEntries(
-        Object.entries(saved).filter(([, one]) => typeof one?.at === "number" && Array.isArray(one.odometers) && Array.isArray(one.faults) && Array.isArray(one.changes)),
+        Object.entries(saved)
+          .map(([vin, scans]) => [vin, Array.isArray(scans) ? scans.filter(usable) : []] as const)
+          .filter(([, scans]) => scans.length > 0),
       );
     }
   } catch {
@@ -63,25 +65,42 @@ function load(): Record<string, CarCheckResult> {
   return {};
 }
 
-function store(checks: Record<string, CarCheckResult>) {
-  const newest = Object.entries(checks).sort(([, a], [, b]) => b.at - a.at).slice(0, KEPT);
+export const carCheck = createStore({
+  running: null as Running | null,
+  result: null as CarCheckResult | null,
+  /** Whether the result is how the car is now: read in this connection, and
+   *  its codes weren't cleared since. */
+  current: false,
+  /** Why the last scan has no result. */
+  problem: null as string | null,
+  /** The scans kept of each car, by VIN, newest first. */
+  history: load(),
+});
+
+/** Keeps a finished scan. The oldest ones make room, but never a car's last. */
+function keep(result: CarCheckResult & { vin: string }) {
+  const { history } = carCheck.get();
+  const next: History = { ...history, [result.vin]: [result, ...(history[result.vin] ?? [])].slice(0, KEPT_PER_CAR) };
+  const older = Object.values(next).flatMap((scans) => scans.slice(1)).sort((a, b) => b.at - a.at);
+  const room = new Set(older.slice(0, Math.max(0, KEPT - Object.keys(next).length)));
+  save(Object.fromEntries(Object.entries(next).map(([vin, scans]) => [vin, scans.filter((one, i) => i === 0 || room.has(one))])));
+}
+
+function save(history: History) {
+  carCheck.set({ history });
   try {
-    localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(newest)));
+    localStorage.setItem(KEY, JSON.stringify(history));
   } catch {
     // On screen until the app closes.
   }
 }
 
-/** Forgets the check of one car. */
+/** Forgets the scans of one car. */
 export function forgetCarCheck(vin: string) {
-  const checks = load();
-  delete checks[vin];
-  store(checks);
+  const { [vin]: _, ...others } = carCheck.get().history;
+  save(others);
   if (carCheck.get().result?.vin === vin) carCheck.set({ result: null });
 }
-
-// The last car checked, to look at without a car.
-carCheck.set({ result: Object.values(load()).sort((a, b) => b.at - a.at)[0] ?? null });
 
 // A result belongs to one car. A new connection may be another one, until the
 // VIN says that it's the same.
@@ -90,13 +109,19 @@ connection.subscribe(() => {
   const { connected } = connection.get();
   if (connected === wasConnected) return;
   wasConnected = connected;
-  if (connected) carCheck.set({ result: null, problem: null });
+  if (connected) carCheck.set({ result: null, current: false, problem: null });
+  // The demo's car is gone with it.
+  else if (carCheck.get().result?.demo) carCheck.set({ result: null });
 });
 vehicle.subscribe(() => {
   const vin = vehicle.get().details?.vin;
   if (!vin || connection.get().demo || carCheck.get().running || carCheck.get().result) return;
-  const last = load()[vin];
+  const last = carCheck.get().history[vin]?.[0];
   if (last) carCheck.set({ result: last });
+});
+dtcs.subscribe(() => {
+  const { clearOutcome } = dtcs.get();
+  if (carCheck.get().current && (clearOutcome === "cleared" || clearOutcome === "partly")) carCheck.set({ current: false });
 });
 
 // --------------------------------------------------------------- checking
@@ -242,8 +267,7 @@ export async function startCarCheck() {
 
   const stopped = asked < STEPS.length || Boolean(carCheck.get().running?.stopping) || !answering() || Boolean(read?.stopped);
   if (!codes && !ready && !tests && !read) {
-    const asleep = "Your car didn't answer. Check that the ignition is on, then try again.";
-    const why = carCheck.get().running?.stopping ? null : connection.get().connected ? asleep : "The connection ended before anything was read.";
+    const why = carCheck.get().running?.stopping ? null : connection.get().connected ? "Your car didn't answer" : "The connection ended before anything was read";
     carCheck.set({ running: null, problem: why });
     return;
   }
@@ -270,18 +294,17 @@ export async function startCarCheck() {
     comparedWith: null,
   };
   if (result.vin) {
-    const checks = load();
-    const before = checks[result.vin];
+    const before = carCheck.get().history[result.vin]?.[0];
     if (before) {
       result.changes = changesSince(before, result, settings.get().values.unitPreferences);
       result.comparedWith = before.at;
     }
     // One that ended early would leave the next with little to compare.
-    if (!stopped) store({ ...checks, [result.vin]: result });
+    if (!stopped) keep({ ...result, vin: result.vin });
   }
-  carCheck.set({ running: null, result });
-  if (!stopped && ui.get().screen !== "car-check") {
-    notify({ key: "car-check", kind: "done", text: "Quick scan finished.", action: { label: "View", run: () => goToScreen("car-check") } });
+  carCheck.set({ running: null, result, current: true });
+  if (!stopped && ui.get().screen !== "home") {
+    notify({ key: "car-check", kind: "done", text: "Quick scan finished.", action: { label: "View", run: () => goToScreen("home") } });
   }
 }
 

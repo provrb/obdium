@@ -4,10 +4,10 @@
 import { createStore, useStore } from "../lib/store";
 
 export type ScreenId =
+  | "home"
   | "connect-settings"
   | "vin"
   | "dashboard"
-  | "car-check"
   | "view-dtcs"
   | "readiness-tests"
   | "monitor-tests"
@@ -48,8 +48,7 @@ export const SEARCH_PLACEHOLDERS: Partial<Record<ScreenId, string>> = {
 };
 
 export const ui = createStore({
-  // Nothing works until a car is connected, so the app opens there.
-  screen: "connect-settings" as ScreenId,
+  screen: "home" as ScreenId,
   /** The search box's text as typed. */
   searchText: "",
   /** Matches on the open screen, as that screen last counted them. */

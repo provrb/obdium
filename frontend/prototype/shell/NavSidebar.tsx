@@ -15,6 +15,7 @@ import {
   FlaskConical,
   Factory,
   Gauge,
+  House,
   LayoutGrid,
   PanelLeftClose,
   PanelLeftOpen,
@@ -24,7 +25,6 @@ import {
   Search,
   SlidersHorizontal,
   SquareTerminal,
-  Stethoscope,
   TriangleAlert,
   type LucideIcon,
 } from "lucide-react";
@@ -58,13 +58,13 @@ import {
 } from "./nav";
 
 const ICONS: Partial<Record<ScreenId, LucideIcon>> = {
+  home: House,
   "connect-settings": Plug,
   library: LayoutGrid,
   dashboard: Gauge,
   graphs: Activity,
   recordings: Disc,
   alerts: Bell,
-  "car-check": Stethoscope,
   "view-dtcs": TriangleAlert,
   "readiness-tests": ClipboardCheck,
   "monitor-tests": FlaskConical,
@@ -112,10 +112,13 @@ function VehicleIdentity({ collapsed }: { collapsed: boolean }) {
   const link = useLink();
   const details = useStore(vehicle, (s) => s.details);
   const partial = useStore(settings, (s) => s.values.showPartialVin);
-  const own = useStore(cars, (s) => s.list.find((car) => car.id === s.current));
+  const last = useStore(cars, (s) => s.list[0]);
+  const known = useStore(cars, (s) => s.list.find((car) => car.id === s.current));
+  // Between connections it stays the car it was.
+  const own = known ?? (link.kind === "none" ? last : undefined);
   const playing = useStore(player, (s) => s.open);
-  const name = playing ? recordingTitle(playing) : own ? carTitle(own) : carName(details);
-  const vin = playing ? recordedOn(playing) : vinText(details?.vin, partial);
+  const name = playing ? recordingTitle(playing) : own ? carTitle(own) : link.kind === "none" ? "No car yet" : carName(details);
+  const vin = playing ? recordedOn(playing) : vinText(details?.vin ?? own?.vin, partial);
   const onConnect = useStore(ui, (s) => s.screen === "connect-settings");
 
   if (collapsed) {
@@ -341,7 +344,7 @@ function Rail() {
   const screen = useStore(ui, (s) => s.screen);
   const hideAi = useStore(settings, (s) => s.values.hideAi);
   // The same pages in the same order as the open sidebar.
-  const items: ScreenId[] = ["library", ...SECTIONS.flatMap(({ id }) => PAGES.filter((page) => page.section === id).map((page) => page.screen))];
+  const items: ScreenId[] = ["home", "library", ...SECTIONS.flatMap(({ id }) => PAGES.filter((page) => page.section === id).map((page) => page.screen))];
   return (
     <>
       <VehicleIdentity collapsed />
@@ -412,6 +415,7 @@ export function NavSidebar() {
         <kbd>{MOD} K</kbd>
       </button>
       <div className="nv-scroll fades" ref={scrollFade} onKeyDown={moveFocus}>
+        <PageRow screen="home" title="Home" />
         <PageRow screen="connect-settings" title="Connection" />
         <div className="nv-library"><PageRow screen="library" title="Spaces" />
         <button className="nv-fold" title={closed.includes("spaces") ? "Expand Spaces" : "Collapse Spaces"}

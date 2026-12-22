@@ -5,6 +5,7 @@
 // macOS keeps its own traffic lights, drawn over the left end of this bar
 // (backend/tauri.macos.conf.json), so there the name moves over for them.
 
+import { Logo } from "./Logo";
 import { useEffect, useState, type ReactNode } from "react";
 import { appWindow } from "../../src/tauri";
 import { BUILD, NAME } from "./build";
@@ -68,6 +69,7 @@ export function TitleBar() {
 
   return (
     <header className={"tb" + (focused ? "" : " idle") + (isMac ? " mac" : "")} data-tauri-drag-region>
+      <Logo className="tb-ring" />
       <span className="tb-name" data-tauri-drag-region>
         {NAME}
       </span>

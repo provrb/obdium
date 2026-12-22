@@ -7,7 +7,6 @@ import { useStore } from "../../src/lib/store";
 import { Notifications } from "../../src/components/Notifications";
 import { SearchBox } from "../../src/components/Header";
 import { Agent } from "../../src/screens/Agent";
-import { CarCheck } from "../../src/screens/CarCheck";
 import { Connect } from "../../src/screens/Connect";
 import { Dashboard } from "../../src/screens/Dashboard";
 import { Dtcs } from "../../src/screens/Dtcs";
@@ -26,6 +25,7 @@ import { About } from "./About";
 import { AlertsPage } from "./AlertsPage";
 import { CarsPage } from "./CarsPage";
 import "../space/makerSources";
+import { Home } from "./Home";
 import { library } from "./library";
 import { NavSidebar } from "./NavSidebar";
 import { LibraryPage, SpacePage } from "./Pages";
@@ -59,9 +59,9 @@ export function PrototypeApp() {
 
       <div className="main nv-main">
         <SearchSlot />
+        <Home />
         <Connect />
         <Dashboard />
-        <CarCheck />
         <Dtcs />
         <Pids />
         <Readiness />
