@@ -459,7 +459,7 @@ impl OBD {
 
     // See https://en.wikipedia.org/wiki/OBD-II_PIDs#Service_01_PID_01
     //
-    // Common tests incldue 'components, fuel system, misfire'"
+    // Common tests include 'comprehensive component monitor, fuel system, misfire'
     // If a response is invalid, Tests will have the name "Unknown"
     pub fn get_common_tests_status(&mut self) -> [Test; 3] {
         let response = self.query(Command::new_pid(b"0101"));
@@ -474,7 +474,7 @@ impl OBD {
         // a bit set to 0 indicates complete. "
 
         let components = Test::new(
-            "Components",
+            "Comprehensive Component Monitor",
             (byte & 0b0000_0100) != 0,
             // '== 0' instead of '!= 0'
             // complete will be true if bit is equal to 0
