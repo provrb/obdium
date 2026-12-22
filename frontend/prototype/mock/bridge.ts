@@ -161,7 +161,7 @@ const handlers: Record<string, (payload: unknown) => void> = {
   },
   "get-pids": () => send("update-pids", PID_INDEX, 300),
   "get-readiness-tests": () => send("update-readiness-tests", READINESS, 300),
-  "get-monitor-tests": () => send("update-monitor-tests", link === "demo" ? [] : MONITOR_TESTS, 1200),
+  "get-monitor-tests": () => send("update-monitor-tests", link === "demo" ? [] : MONITOR_TESTS.slice(), 1200),
   "get-maker-cars": () =>
     send("update-maker-cars", [{ make: "Toyota", models: ["Camry", "Corolla", "Tacoma"] }, { make: "Volkswagen", models: ["Golf", "Golf R", "Passat"] }], 200),
   "get-maker-readings": (payload) => {

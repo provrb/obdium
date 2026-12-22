@@ -158,8 +158,11 @@ export function findings(check: CarCheckResult, units: UnitPreferences): Finding
   const by = (status: string) => (check.codes ?? []).filter((code) => code.status === status).map((code) => code.name);
   const [stored, pending] = [by("STORED"), by("PENDING")];
   const permanent = by("PERMANENT").filter((name) => !stored.includes(name));
-  if (check.light) problem("The check engine light is on", undefined, "view-dtcs");
-  if (stored.length) problem(plural(stored.length, "stored trouble code"), list(stored), "view-dtcs");
+  // The light and the codes behind it are one thing to look at, not two.
+  const titled = (check.codes ?? []).filter((code) => code.status === "STORED").map((code) => `${code.name} ${code.title}`.trim());
+  const behind = stored.length === 0 ? undefined : stored.length > 2 ? list(stored) : titled.join(" · ");
+  if (check.light) problem("The check engine light is on", behind, "view-dtcs");
+  else if (stored.length) problem(plural(stored.length, "stored trouble code"), behind, "view-dtcs");
   if (pending.length) note(plural(pending.length, "pending trouble code"), `${list(pending)}. Seen, but not confirmed yet.`, "view-dtcs");
   if (permanent.length) note(plural(permanent.length, "permanent trouble code"), `${list(permanent)}. The car clears these itself, once its test passes.`, "view-dtcs");
 
@@ -173,7 +176,7 @@ export function findings(check: CarCheckResult, units: UnitPreferences): Finding
     problem(`Cylinder ${row.label} misfired ${row.latest} times`, "On this drive or the last one.", "monitor-tests");
   }
 
-  if (mileageDiffers(check)) problem("The car's computers don't agree on the mileage", "A part may have been replaced, or the mileage changed. See Mileage below.");
+  if (mileageDiffers(check)) problem("The car's computers don't agree on the mileage", "A part may have been replaced, or the mileage changed.");
 
   const running = (value("obd.01.0C") ?? 0) > 0;
   const volts = value("obd.01.42") ?? value("adapter.voltage");

@@ -2612,57 +2612,86 @@ body {
   color: var(--quiet);
   font: 13px/1.5 var(--ui);
 }
-.cc-steps {
-  max-width: 640px;
-}
 .cc-steps .readiness-progress {
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
+/* What a step is doing sits next to its name, not across the page. */
+.cc-step {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 2px;
+  color: var(--text);
+  font: 500 13px var(--ui);
+}
+.cc-step small {
+  color: var(--quiet);
+  font: 400 12px var(--ui);
+}
+.cc-step.waiting {
+  color: var(--faint);
+}
+.cc-step.done svg {
+  color: var(--good);
+}
+.cc-step.running svg {
+  color: var(--blue);
+  animation: cc-turn 1s linear infinite;
+}
+@keyframes cc-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cc-step.running svg {
+    animation: none;
+  }
+}
+
+/* A short list and one button. The rest shows only when asked for. */
 .cc-result {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
   scrollbar-width: thin;
   scrollbar-color: var(--scroll-thumb) transparent;
 }
-.cc-result > * {
-  flex: 0 0 auto;
-  width: 100%;
-  max-width: 760px;
-}
 .cc-verdict {
-  margin: 0 0 10px;
+  margin: 8px 0 12px;
   color: var(--text);
   font: 600 18px/1.3 var(--ui);
 }
-.cc-findings {
+/* The framed list of the other pages */
+.cc-findings,
+.cc-rows {
   border: 1px solid var(--line);
   border-radius: var(--r);
   overflow: hidden;
 }
+:is(.cc-findings, .cc-rows) > :not(:last-child) {
+  border-bottom: 1px solid var(--line);
+}
+.cc-findings {
+  margin-bottom: 12px;
+}
 .cc-finding {
+  position: relative;
   display: block;
   box-sizing: border-box;
   width: 100%;
-  padding: 9px 12px 9px 26px;
-  position: relative;
+  padding: 8px 12px 8px 28px;
   border: 0;
   background: none;
-  text-align: left;
-  font: 13px/1.45 var(--ui);
   color: var(--text);
-}
-.cc-finding + .cc-finding {
-  border-top: 1px solid var(--line);
+  font: 13px/1.4 var(--ui);
+  text-align: left;
 }
 .cc-finding::before {
   content: "";
   position: absolute;
   left: 12px;
-  top: 15px;
+  top: 14px;
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -2686,76 +2715,51 @@ button.cc-finding {
 button.cc-finding:hover {
   background: var(--hover);
 }
-.cc-head {
+.cc-more {
+  margin: 4px 0 24px;
+}
+.cc-title {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-.cc-head .agent-heading {
-  margin-bottom: 4px;
-}
-.cc-link {
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 8px;
   padding: 0;
   border: 0;
   background: none;
-  color: var(--quiet);
-  font: 12px var(--ui);
+  font-family: inherit;
+  text-align: left;
+}
+.cc-title svg {
+  color: var(--faint);
+}
+button.cc-title {
   cursor: pointer;
 }
-.cc-link:hover {
+button.cc-title:hover svg {
   color: var(--text);
-  text-decoration: underline;
 }
-:is(.cc-link, .cc-finding):focus-visible {
+:is(button.cc-title, button.cc-finding):focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: -2px;
 }
-.cc-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 8px 2px;
-  border-bottom: 1px solid var(--line);
-  color: var(--text);
-  font: 13px/1.45 var(--ui);
+/* The value starts right after the names, not at the far edge. */
+.cc-rows {
+  margin: 0 0 24px;
+  font: 13px/1.5 var(--ui);
   font-variant-numeric: tabular-nums;
 }
-.cc-row em {
-  flex: 0 0 auto;
-  max-width: 55%;
-  color: var(--quiet);
-  font-style: normal;
-  text-align: right;
+.cc-rows > div {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 62ch);
+  gap: 16px;
+  padding: 8px 12px;
 }
-.cc-row code {
-  margin-right: 6px;
-  font: 13px var(--mono);
+.cc-rows dt {
+  color: var(--text);
+  font-weight: 500;
 }
-.cc-row.bad em {
-  color: var(--bad);
-}
-.cc-row.waiting {
-  color: var(--faint);
-}
-.cc-row.done em {
-  color: var(--good);
-}
-.cc-fault {
+.cc-rows dd {
   margin: 0;
-  padding: 6px 2px 6px 14px;
-  border-bottom: 1px solid var(--line);
   color: var(--quiet);
-  font: 12px/1.45 var(--ui);
-}
-.cc-change {
-  padding: 5px 2px;
-  color: var(--quiet);
-  font: 13px/1.45 var(--ui);
-}
-.cc-change.worse {
-  color: var(--warn);
-}
-.cc-change.better {
-  color: var(--good);
+  overflow-wrap: anywhere;
 }

@@ -1,11 +1,11 @@
 // Car check: one button instead of opening every page. It reads what the
 // other pages read and shows what matters from each, with a way to the rest.
 
-import type { ReactNode } from "react";
+import { Check, ChevronRight, Circle, CircleSlash, LoaderCircle, type LucideIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { NotConnected } from "../components/NotConnected";
 import {
   findings,
-  mileageDiffers,
   odometerName,
   readingRows,
   shown,
@@ -20,7 +20,7 @@ import { useStore } from "../lib/store";
 import { inChosenUnits, limitsText, misfires, resultText, sortTests, testTitle } from "../lib/testResults";
 import { carCheck, saveCarCheck, startCarCheck, STEPS, stopCarCheck, type Running, type StepState } from "../state/carCheck";
 import { connection } from "../state/connection";
-import { dtcs, sentence } from "../state/dtcs";
+import { dtcs } from "../state/dtcs";
 import { settings, type UnitPreferences } from "../state/settings";
 import { goToScreen, type ScreenId } from "../state/ui";
 import { Screen } from "./Screen";
@@ -67,7 +67,7 @@ export function CarCheck() {
               {problem}
             </p>
           )}
-          {result ? <Result check={result} units={units} /> : <Intro connected={connected} />}
+          {result ? <Result key={result.at} check={result} units={units} /> : <Intro connected={connected} />}
         </>
       )}
     </Screen>
@@ -78,18 +78,16 @@ function Intro({ connected }: { connected: boolean }) {
   return (
     <>
       <div className="cc-intro">
-        <p>
-          A shortcut for when you don't want to go through every page. One button reads your trouble codes, readiness, test results and misfires, plus mileage, battery,
-          temperatures and tires where your car shares them. What needs a look comes first.
-        </p>
-        <p>It takes a minute or two and only reads. Results stay here after you disconnect, so you can look at them away from the car.</p>
+        <p>A shortcut, so you don't have to go through every page. It reads what they read and shows only what needs a look.</p>
+        <p>Takes a minute or two. Results stay here after you disconnect.</p>
       </div>
       {!connected && <NotConnected>Connect to your car to check it.</NotConnected>}
     </>
   );
 }
 
-const STATE_TEXT: Record<StepState, string> = { waiting: "", running: "Reading…", done: "Done", "no-answer": "No answer" };
+const STATE_TEXT: Record<StepState, string> = { waiting: "", running: "Reading…", done: "", "no-answer": "No answer" };
+const STATE_ICON: Record<StepState, LucideIcon> = { waiting: Circle, running: LoaderCircle, done: Check, "no-answer": CircleSlash };
 
 function Steps({ running }: { running: Running }) {
   const states = STEPS.map(({ id }) => running.steps[id]);
@@ -101,36 +99,41 @@ function Steps({ running }: { running: Running }) {
       <div className="readiness-progress" role="progressbar" aria-label="Checking your car" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(full)}>
         <div className="readiness-progress-fill" style={{ width: `${full}%` }} />
       </div>
-      {STEPS.map(({ id, name }) => (
-        <div key={id} className={`cc-row ${running.steps[id]}`}>
-          <span>{name}</span>
-          <em>{STATE_TEXT[running.steps[id]]}</em>
-        </div>
-      ))}
+      {STEPS.map(({ id, name }) => {
+        const state = running.steps[id];
+        const Icon = STATE_ICON[state];
+        return (
+          <div key={id} className={`cc-step ${state}`}>
+            <Icon size={15} aria-hidden="true" />
+            {name}
+            {STATE_TEXT[state] && <small>{STATE_TEXT[state]}</small>}
+          </div>
+        );
+      })}
     </div>
   );
 }
 
-function Section({ title, screen, link, children }: { title: string; screen?: ScreenId; link?: string; children: ReactNode }) {
+/** One subject. Its title leads to the page with all of it. */
+function Section({ title, screen, children }: { title: string; screen?: ScreenId; children: ReactNode }) {
   return (
     <section>
-      <div className="cc-head">
-        <div className="agent-heading">{title}</div>
-        {screen && (
-          <button className="cc-link" onClick={() => goToScreen(screen)}>
-            {link}
-          </button>
-        )}
-      </div>
-      {children}
+      {screen ? (
+        <button className="agent-heading cc-title" onClick={() => goToScreen(screen)}>
+          {title} <ChevronRight size={16} aria-hidden="true" />
+        </button>
+      ) : (
+        <div className="agent-heading cc-title">{title}</div>
+      )}
+      <dl className="cc-rows">{children}</dl>
     </section>
   );
 }
 
-const Row = ({ name, value, tone = "" }: { name: ReactNode; value: ReactNode; tone?: string }) => (
-  <div className={`cc-row ${tone}`}>
-    <span>{name}</span>
-    <em>{value}</em>
+const Row = ({ name, children }: { name: string; children: ReactNode }) => (
+  <div>
+    <dt>{name}</dt>
+    <dd>{children}</dd>
   </div>
 );
 
@@ -151,116 +154,136 @@ function FindingRow({ finding }: { finding: Finding }) {
   );
 }
 
+/** What needs a look, and nothing else until it is asked for. */
 function Result({ check, units }: { check: CarCheckResult; units: UnitPreferences }) {
+  const [open, setOpen] = useState(false);
   const all = findings(check, units);
+  const problems = all.filter((finding) => finding.level === "problem");
   const missing = unread(check);
+  // Next to real problems, the smaller things are a line, not a list.
+  const listed = problems.length ? problems : all;
+  const also = [
+    ...(problems.length ? all.filter((finding) => finding.level === "note").map((finding) => finding.text) : []),
+    ...(check.changes.length ? [`${check.changes.length} ${check.changes.length === 1 ? "change" : "changes"} since the last check`] : []),
+  ];
+
+  return (
+    <div className="cc-result fades" ref={scrollFade}>
+      <h2 className="cc-verdict">{verdict(check, all)}</h2>
+      {listed.length > 0 && (
+        <div className="cc-findings">
+          {listed.map((finding) => (
+            <FindingRow key={finding.text} finding={finding} />
+          ))}
+        </div>
+      )}
+      {also.length > 0 && <p className="cc-note">{`Also: ${also.join(", ")}.`}</p>}
+      {(check.stopped || missing.length > 0) && (
+        <p className="cc-note">
+          {check.stopped && "This check ended early. "}
+          {missing.length > 0 && `Not read: ${missing.join(", ")}.`}
+        </p>
+      )}
+      <button className="btn cc-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? "Hide details" : "Show details"}
+      </button>
+      {open && <Details check={check} units={units} />}
+    </div>
+  );
+}
+
+function Details({ check, units }: { check: CarCheckResult; units: UnitPreferences }) {
   const tests = (check.tests ?? []).map((test) => inChosenUnits(test, units));
   const ran = tests.filter((test) => test.outcome !== "not-run" && test.cylinder === null);
   const failed = sortTests(ran.filter((test) => test.outcome === "failed"));
   const cylinders = misfires(tests);
+  const misfired = cylinders.filter((one) => one.latest);
   const has = (check.readiness ?? []).filter((test) => test.available);
   const waiting = has.filter((test) => !test.complete);
   const rows = readingRows(check, units);
+  const clean = check.faults.filter((one) => one.faults.length === 0);
 
   return (
-    <div className="cc-result fades" ref={scrollFade}>
-      <section>
-        <h2 className="cc-verdict">{verdict(check, all)}</h2>
-        {(check.stopped || missing.length > 0) && (
-          <p className="cc-note">
-            {check.stopped && "This check ended early. "}
-            {missing.length > 0 && `Not read: ${missing.join(", ")}.`}
-          </p>
-        )}
-        {all.length > 0 && (
-          <div className="cc-findings">
-            {all.map((finding) => (
-              <FindingRow key={finding.text} finding={finding} />
-            ))}
-          </div>
-        )}
-      </section>
-
+    <div className="cc-details">
       {check.comparedWith !== null && (
         <Section title="Since the last check">
-          <p className="cc-note">{`Compared with ${when(check.comparedWith)}.${check.changes.length ? "" : " Nothing changed."}`}</p>
-          {check.changes.map((change) => (
-            <div key={change.text} className={`cc-change ${change.kind}`}>
-              {change.text}
-            </div>
+          <Row name={when(check.comparedWith)}>
+            {check.changes.length === 0 && "Nothing changed"}
+            {check.changes.map((change) => (
+              <div key={change.text}>{change.text}</div>
+            ))}
+          </Row>
+        </Section>
+      )}
+
+      {(check.odometers.length > 0 || rows.length > 0) && (
+        <Section title="Readings" screen="dashboard">
+          {check.odometers.map((one, i) => (
+            <Row key={i} name={check.odometers.length > 1 ? `Mileage, ${odometerName(one)}` : "Mileage"}>
+              {shown(one.km, "km", units)}
+              {!one.sure && " (may be read wrong)"}
+            </Row>
+          ))}
+          {rows.map(({ id, name, value }) => (
+            <Row key={id} name={name}>
+              {value}
+            </Row>
           ))}
         </Section>
       )}
 
       {check.codes && (
-        <Section title="Trouble codes" screen="view-dtcs" link="What they mean">
-          {check.codes.length === 0 && <Row name="Stored, pending and permanent" value="None" />}
+        <Section title="Trouble codes" screen="view-dtcs">
+          {check.codes.length === 0 && <Row name="Codes">None</Row>}
           {check.codes.map((code) => (
-            <Row
-              key={code.name + code.status}
-              name={
-                <>
-                  <code>{code.name}</code> {code.title}
-                </>
-              }
-              value={sentence(code.status.toLowerCase())}
-            />
+            <Row key={code.name + code.status} name={`${code.name}, ${code.status.toLowerCase()}`}>
+              {code.title}
+            </Row>
           ))}
         </Section>
       )}
 
       {check.faults.length > 0 && (
-        <Section title="Other computers" screen="computers" link="Open Computers">
-          {check.faults.map((one) => (
-            <div key={one.computer}>
-              <Row name={one.computer} value={one.faults.length ? `${one.faults.length} stored` : "No faults"} />
-              {one.faults.map((fault) => (
-                <p key={fault} className="cc-fault">
-                  {fault}
-                </p>
-              ))}
-            </div>
-          ))}
+        <Section title="Other computers" screen="computers">
+          {check.faults
+            .filter((one) => one.faults.length > 0)
+            .map((one) => (
+              <Row key={one.computer} name={one.computer}>
+                {one.faults.map((fault) => (
+                  <div key={fault}>{fault}</div>
+                ))}
+              </Row>
+            ))}
+          {clean.length > 0 && <Row name="No faults">{clean.map((one) => one.computer).join(", ")}</Row>}
         </Section>
       )}
 
       {has.length > 0 && (
-        <Section title="Readiness" screen="readiness-tests" link="All self-tests">
-          <Row name="Emissions self-tests" value={`${has.length - waiting.length} of ${has.length} ready`} />
-          {waiting.map((test) => (
-            <Row key={test.name} name={test.name} value="Not ready" />
-          ))}
+        <Section title="Readiness" screen="readiness-tests">
+          <Row name="Ready">{`${has.length - waiting.length} of ${has.length}`}</Row>
+          {waiting.length > 0 && <Row name="Not finished">{`${waiting.map((test) => test.name).join(", ")}. An inspection can fail until they are.`}</Row>}
         </Section>
       )}
 
       {check.tests && (
-        <Section title="Test results" screen="monitor-tests" link="All results">
-          {tests.length === 0 && <p className="cc-note">{check.demo ? "The demo recording has no test results." : "This car doesn't share its test results."}</p>}
-          {ran.length > 0 && <Row name="Within the limits" value={`${ran.length - failed.length} of ${ran.length}`} />}
+        <Section title="Test results" screen="monitor-tests">
+          {tests.length === 0 && <Row name="Results">{check.demo ? "The demo recording has none" : "This car doesn't share them"}</Row>}
+          {ran.length > 0 && <Row name="Within the limits">{`${ran.length - failed.length} of ${ran.length}`}</Row>}
           {failed.map((test) => (
-            <Row key={`${test.ecu}-${test.monitorId}-${test.testId}`} tone="bad" name={testTitle(test)} value={`${resultText(test)}, allowed: ${limitsText(test)}`} />
+            <Row key={`${test.ecu}-${test.monitorId}-${test.testId}`} name={testTitle(test)}>{`${resultText(test)}. Allowed: ${limitsText(test)}`}</Row>
           ))}
-          {cylinders.map((one) => (
-            <Row key={one.label} name={one.label === "All" ? "Misfires, all cylinders" : `Misfires, cylinder ${one.label}`} value={one.latest ?? "Not reported"} />
-          ))}
+          {cylinders.length > 0 && (
+            <Row name="Misfires">
+              {misfired.length
+                ? misfired.map((one) => <div key={one.label}>{`${one.label === "All" ? "All cylinders" : `Cylinder ${one.label}`}: ${one.latest}`}</div>)
+                : cylinders.some((one) => one.latest === 0)
+                  ? "None"
+                  : "Not reported"}
+            </Row>
+          )}
         </Section>
       )}
 
-      {check.odometers.length > 0 && (
-        <Section title="Mileage">
-          {check.odometers.map((one, i) => (
-            <Row key={i} name={one.sure ? odometerName(one) : `${odometerName(one)}, may be read wrong`} value={shown(one.km, "km", units)} tone={mileageDiffers(check) && one.sure ? "bad" : ""} />
-          ))}
-        </Section>
-      )}
-
-      {rows.length > 0 && (
-        <Section title="Readings" screen="dashboard" link="Live data">
-          {rows.map(({ id, name, value }) => (
-            <Row key={id} name={name} value={value} />
-          ))}
-        </Section>
-      )}
       {check.values && <p className="cc-note">Only what your car shares is listed. A reading that isn't here wasn't given, which doesn't mean it's fine.</p>}
     </div>
   );

@@ -35,7 +35,6 @@ describe("what needs a look", () => {
     const code = (name: string, status: string) => ({ name, status, title: "" });
     expect(texts({ light: true, codes: [code("P0301", "PENDING"), code("P0171", "STORED"), code("P0171", "PERMANENT")] })).toEqual([
       "problem: The check engine light is on",
-      "problem: 1 stored trouble code",
       "note: 1 pending trouble code",
     ]);
   });
