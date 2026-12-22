@@ -113,7 +113,7 @@ Connect over **Bluetooth** or **Wi-Fi** as well as USB.
 | **Markers** | Mark a moment and say what happened. |
 | **Recordings** | Save a drive and play it back at up to 8× speed. |
 | **Alerts** | A notice when a reading passes a limit you set, with how long it lasted and how far it went. |
-| **Trouble Codes** | Stored, pending and permanent codes from every module that answers, with what they mean and how to look into them. |
+| **Trouble Codes** | Stored, pending and permanent codes from every module that answers, with what they mean and how to look into them. They stay on screen after you disconnect. |
 | **Freeze Frame** | What the sensors read at the moment the car set a code. |
 | **Reports** | Export codes as a text report for a mechanic, or as JSON. |
 | **AI Explanations** | Optional. What a code means on your car, from the AI you choose. One switch hides every AI feature. |

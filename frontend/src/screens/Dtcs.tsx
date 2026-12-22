@@ -94,6 +94,11 @@ export function Dtcs() {
   else if (!s.scanned) summary = "Scan for diagnostic trouble codes";
   else if (s.codes.length === 0) summary = "No codes found";
   else summary = STATUSES.map((status) => `${counts[status]} ${status}`).join(" | ");
+  // Kept after disconnecting, so say whose and from when.
+  if (!connected && s.scanned && s.scannedAt) {
+    const when = s.scannedAt.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    summary += ` · Not connected. Read ${when}${carName() ? ` from your ${carName()}` : ""}`;
+  }
 
   const popupCode = setupCode();
 
@@ -135,7 +140,7 @@ export function Dtcs() {
       {s.codes.length === 0 &&
         query === "" &&
         !(quiet && !s.scanned) &&
-        (connected ? (
+        (connected || s.scanned ? (
           <div className={s.scanned ? "dtc-empty all-clear" : "dtc-empty"} id="dtc-empty">
             {s.scanned ? "NO CODES STORED, PENDING OR PERMANENT." : "PRESS SCAN TO READ YOUR CAR'S CODES."}
           </div>

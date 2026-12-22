@@ -315,6 +315,9 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
             // than being disconnected) would otherwise answer too, once per
             // old connection.
             unlisten_events(&window_arc);
+            // The last car's codes stay on screen after disconnecting, and can
+            // still be explained. This may be another car.
+            obdium::explain::forget();
 
             let obd = Arc::new(Mutex::new(obd));
 
@@ -439,7 +442,6 @@ pub fn listen_disconnect_elm(window: &Arc<WebviewWindow>) {
             let _pause = pause;
             let mut obd = connection.lock().unwrap_or_else(|p| p.into_inner());
             obd.disconnect();
-            obdium::explain::forget();
             unlisten_events(&window);
             // Said last: CONNECT works again from here, so the port has to be free.
             do_send_connection_status(&window, &obd, "Disconnected".to_string(), false);

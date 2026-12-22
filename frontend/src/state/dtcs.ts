@@ -6,7 +6,7 @@
 import { saveFile, whyNotSaved } from "../lib/saveFile";
 import { createStore } from "../lib/store";
 import { emit, invoke, listen, writeText } from "../tauri";
-import { isConnected } from "./connection";
+import { connection, isConnected } from "./connection";
 import { endNotice, notify } from "./notifications";
 import { settings } from "./settings";
 import { goToScreen, ui } from "./ui";
@@ -105,7 +105,7 @@ function readSaved(): Record<string, ShownExplanation> {
 export const dtcs = createStore({
   /** As sent by the backend's update-dtcs. */
   codes: [] as Dtc[],
-  /** A scan has finished since connecting. */
+  /** A scan has finished in this connection, or the last one if none is open. */
   scanned: false,
   scanning: false,
   /** Waiting for the car to answer a clear request. */
@@ -458,11 +458,23 @@ listen<{ make: string; model: string; year: number | null }>("vehicle-details", 
   dtcs.set({ vehicle: { make, model, year } });
 });
 
-listen<{ connected: boolean }>("connection-status", (payload) => {
-  if (payload.connected) return;
+// Codes stay on screen after disconnecting, so they can be read, explained
+// and exported away from the car. They belong to one car, though: a new
+// connection starts with none.
+let wasConnected = false;
+connection.subscribe(() => {
+  const { connected } = connection.get();
+  if (connected === wasConnected) return;
+  wasConnected = connected;
+  if (!connected) {
+    // Whatever the car was asked last, it won't answer now.
+    dtcs.set({ scanning: false, clearing: false });
+    return;
+  }
   dtcs.set({
     codes: [],
     scanned: false,
+    scannedAt: null,
     scanning: false,
     clearing: false,
     clearOutcome: null,

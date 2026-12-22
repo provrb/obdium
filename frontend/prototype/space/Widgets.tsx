@@ -569,7 +569,8 @@ function CodesWidget({ widget }: { widget: Widget }) {
           {s.scanning ? "Scanning…" : s.scanned ? "Scan again" : "Scan"}
         </button>
       </Head>
-      {state.kind !== "live" ? (
+      {/* The codes of the last scan stay after disconnecting. */}
+      {state.kind !== "live" && (playing || !s.scanned) ? (
         <Why state={state} />
       ) : !s.scanned ? (
         <div className="wd-why">

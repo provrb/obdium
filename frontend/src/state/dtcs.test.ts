@@ -7,7 +7,8 @@ vi.stubGlobal("document", { addEventListener() {}, removeEventListener() {} });
 vi.stubGlobal("window", globalThis);
 vi.useFakeTimers();
 
-const { codeTitle, isMakersCar, makerMeaning, makerNote } = await import("./dtcs");
+const { codeTitle, dtcs, isMakersCar, makerMeaning, makerNote } = await import("./dtcs");
+const { connection } = await import("./connection");
 
 const u1026 = {
   description: "Ford: SCP (J1850) Invalid or Missing Data for Engine RPM",
@@ -48,4 +49,25 @@ it("says when a guide is another maker's", () => {
   expect(makerNote(c0110, false, "Toyota")).toContain("The details below are GM's.");
   expect(makerNote(c0110, false, "Chevrolet")).toBeNull();
   expect(codeTitle(c0110, "Chevrolet")).toBe("ABS Pump Motor Circuit");
+});
+
+it("keeps the codes after disconnecting, until another connection starts", () => {
+  connection.set({ connected: true });
+  const scannedAt = new Date();
+  const read = { codes: [{ name: "P0171", status: "STORED" as const }], scanned: true, scannedAt, vehicle: { make: "VOLKSWAGEN", model: "Golf", year: 2013 }, freezeFrame: { code: "P0171" } };
+  dtcs.set({ ...read, scanning: true, clearing: true });
+
+  // The car goes quiet and comes back: the same car.
+  connection.set({ vehicleQuiet: true });
+  connection.set({ vehicleQuiet: false });
+  expect(dtcs.get()).toMatchObject({ ...read, scanning: true });
+
+  connection.set({ connected: false });
+  expect(dtcs.get()).toMatchObject({ ...read, scanning: false, clearing: false });
+  // An attempt that fails doesn't take them away either.
+  connection.set({ connected: false, failed: true });
+  expect(dtcs.get().codes).toHaveLength(1);
+
+  connection.set({ connected: true });
+  expect(dtcs.get()).toMatchObject({ codes: [], scanned: false, scannedAt: null, vehicle: null, freezeFrame: null });
 });

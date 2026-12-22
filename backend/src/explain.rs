@@ -572,7 +572,7 @@ pub fn cached_codes() -> Vec<ScannedCode> {
     cache().codes.clone()
 }
 
-/// Forgets everything, e.g. when the vehicle connection closes.
+/// Forgets everything, for a new connection: it may be another car.
 pub fn forget() {
     *cache() = Cache::default();
 }
