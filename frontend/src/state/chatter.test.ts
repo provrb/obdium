@@ -27,7 +27,7 @@ describe("what OBDium says", () => {
     expect(askedLine({ to: "17", ask: "block", block: 3, outcome: "silent" })).toBe("Instruments, block 3?");
     expect(askedLine({ to: "7E0", ask: "reading", reading: "Engine oil temperature", outcome: "answered" })).toBe("Engine, oil temperature?");
     expect(askedLine({ to: "7E1", ask: "reading", reading: "ABS pump state", outcome: "answered" })).toBe("Transmission, ABS pump state?");
-    expect(askedLine({ to: "7A4", ask: "who", outcome: "silent" })).toBe("Computer 7A4, who are you?");
+    expect(askedLine({ to: "7A4", ask: "who", outcome: "silent" })).toBe("Module 7A4, who are you?");
   });
 
   it("names a computer the app doesn't know by what its readings are about", () => {

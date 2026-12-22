@@ -597,7 +597,7 @@ impl ObdMcp {
         if unanswered > 0 {
             answer["maker_readings_not_listed"] = format!(
                 "{unanswered} maker readings haven't been answered by this car. Search to see them. \
-                 The user can check the car on the Maker readings page."
+                 The user can check the car on the Manufacturer PIDs page."
             )
             .into();
         }

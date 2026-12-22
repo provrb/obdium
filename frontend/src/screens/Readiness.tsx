@@ -62,7 +62,7 @@ export function Readiness() {
   return (
     <Screen id="readiness-tests">
       <div id="readiness-tests-header" className="screen-label">
-        I/M readiness tests
+        Emissions readiness
       </div>
       <div className="connection-details" id="readiness-summary">
         {summary}

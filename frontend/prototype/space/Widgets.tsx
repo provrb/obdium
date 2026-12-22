@@ -706,14 +706,14 @@ function TiresWidget({ widget }: { widget: Widget }) {
             {playing
               ? "Tire pressure isn't in this recording."
               : listed
-                ? "Check which maker readings your car answers."
+                ? "Check which manufacturer PIDs your car answers."
                 : found.any
                   ? "Your car numbers its tire sensors without saying which wheel each is on. Use a Readings list."
                   : "OBDium has no tire pressure readings for this car."}
           </span>
           {listed && (
             <button className="btn wd-go" onClick={() => openPage("maker-readings")}>
-              Maker readings
+              Manufacturer PIDs
             </button>
           )}
         </div>

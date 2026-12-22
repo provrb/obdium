@@ -451,7 +451,7 @@ listen<Dtc[] | null>("update-dtcs", (payload) => {
 // Sent after the codes when a computer's answer came back broken. Its codes
 // were left out rather than guessed.
 listen("dtcs-incomplete", () => {
-  if (isConnected()) notify({ key: "scan", kind: "problem", text: "Some codes may be missing.", why: "One of the car's computers sent a broken answer, so its codes were left out. Scan again." });
+  if (isConnected()) notify({ key: "scan", kind: "problem", text: "Some codes may be missing.", why: "One of the car's modules sent a broken answer, so its codes were left out. Scan again." });
 });
 
 listen<{ make: string; model: string; year: number | null }>("vehicle-details", ({ make, model, year }) => {

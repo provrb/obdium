@@ -492,6 +492,11 @@ body {
   align-items: center;
   gap: 4px;
   padding-bottom: 10px;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+.nv-side.rail > * {
+  flex-shrink: 0;
 }
 .nv-veh-rail {
   width: 100%;

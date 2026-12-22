@@ -32,14 +32,14 @@ export function CarCheck() {
   const clearing = useStore(dtcs, (s) => s.clearing);
   const units = useStore(settings, (s) => s.values.unitPreferences);
 
-  let summary = "Everything in one go, so you don't have to open every page";
-  if (running) summary = running.stopping ? "Stopping…" : "Checking your car. Leave the ignition on.";
-  else if (quiet) summary = "Your car isn't responding. Turn the ignition on to check it.";
-  else if (result) summary = [result.demo ? "Demo mode" : result.car, `checked ${when(result.at)}`, !connected && "not connected now"].filter(Boolean).join(" · ");
+  let summary = "Finds problems without opening every panel";
+  if (running) summary = running.stopping ? "Stopping…" : "Scanning your car. Leave the ignition on.";
+  else if (quiet) summary = "Your car isn't responding. Turn the ignition on to scan it.";
+  else if (result) summary = [result.demo ? "Demo mode" : result.car, `scanned ${when(result.at)}`, !connected && "not connected now"].filter(Boolean).join(" · ");
 
   return (
     <Screen id="car-check">
-      <div className="screen-label">Car check</div>
+      <div className="screen-label">Quick scan</div>
       <div className="connection-details" role="status">
         {summary}
       </div>
@@ -50,7 +50,7 @@ export function CarCheck() {
           </button>
         ) : (
           <button className="btn primary" disabled={!connected || quiet || clearing} onClick={() => void startCarCheck()}>
-            {result ? "Check again" : "Check my car"}
+            {result ? "Scan again" : "Scan my car"}
           </button>
         )}
         <button className="btn" disabled={!result || Boolean(running)} onClick={() => result && saveCarCheck(result)}>
@@ -78,10 +78,10 @@ function Intro({ connected }: { connected: boolean }) {
   return (
     <>
       <div className="cc-intro">
-        <p>A shortcut, so you don't have to go through every page. It reads what they read and shows only what needs a look.</p>
+        <p>Reads your trouble codes, emissions readiness, misfires, self-tests, mileage, battery, temperatures and tires in one go, and shows only what needs a look.</p>
         <p>Takes a minute or two. Results stay here after you disconnect.</p>
       </div>
-      {!connected && <NotConnected>Connect to your car to check it.</NotConnected>}
+      {!connected && <NotConnected>Connect to your car to scan it.</NotConnected>}
     </>
   );
 }
@@ -96,7 +96,7 @@ function Steps({ running }: { running: Running }) {
   const full = ((over + part) / STEPS.length) * 100;
   return (
     <div className="cc-steps">
-      <div className="readiness-progress" role="progressbar" aria-label="Checking your car" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(full)}>
+      <div className="readiness-progress" role="progressbar" aria-label="Scanning your car" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(full)}>
         <div className="readiness-progress-fill" style={{ width: `${full}%` }} />
       </div>
       {STEPS.map(({ id, name }) => {
@@ -164,7 +164,7 @@ function Result({ check, units }: { check: CarCheckResult; units: UnitPreference
   const listed = problems.length ? problems : all;
   const also = [
     ...(problems.length ? all.filter((finding) => finding.level === "note").map((finding) => finding.text) : []),
-    ...(check.changes.length ? [`${check.changes.length} ${check.changes.length === 1 ? "change" : "changes"} since the last check`] : []),
+    ...(check.changes.length ? [`${check.changes.length} ${check.changes.length === 1 ? "change" : "changes"} since the last scan`] : []),
   ];
 
   return (
@@ -180,7 +180,7 @@ function Result({ check, units }: { check: CarCheckResult; units: UnitPreference
       {also.length > 0 && <p className="cc-note">{`Also: ${also.join(", ")}.`}</p>}
       {(check.stopped || missing.length > 0) && (
         <p className="cc-note">
-          {check.stopped && "This check ended early. "}
+          {check.stopped && "This scan ended early. "}
           {missing.length > 0 && `Not read: ${missing.join(", ")}.`}
         </p>
       )}
@@ -206,7 +206,7 @@ function Details({ check, units }: { check: CarCheckResult; units: UnitPreferenc
   return (
     <div className="cc-details">
       {check.comparedWith !== null && (
-        <Section title="Since the last check">
+        <Section title="Since the last scan">
           <Row name={when(check.comparedWith)}>
             {check.changes.length === 0 && "Nothing changed"}
             {check.changes.map((change) => (
@@ -244,7 +244,7 @@ function Details({ check, units }: { check: CarCheckResult; units: UnitPreferenc
       )}
 
       {check.faults.length > 0 && (
-        <Section title="Other computers" screen="computers">
+        <Section title="Other modules" screen="computers">
           {check.faults
             .filter((one) => one.faults.length > 0)
             .map((one) => (
@@ -259,14 +259,14 @@ function Details({ check, units }: { check: CarCheckResult; units: UnitPreferenc
       )}
 
       {has.length > 0 && (
-        <Section title="Readiness" screen="readiness-tests">
+        <Section title="Emissions readiness" screen="readiness-tests">
           <Row name="Ready">{`${has.length - waiting.length} of ${has.length}`}</Row>
           {waiting.length > 0 && <Row name="Not finished">{`${waiting.map((test) => test.name).join(", ")}. An inspection can fail until they are.`}</Row>}
         </Section>
       )}
 
       {check.tests && (
-        <Section title="Test results" screen="monitor-tests">
+        <Section title="Misfires & self-tests" screen="monitor-tests">
           {tests.length === 0 && <Row name="Results">{check.demo ? "The demo recording has none" : "This car doesn't share them"}</Row>}
           {ran.length > 0 && <Row name="Within the limits">{`${ran.length - failed.length} of ${ran.length}`}</Row>}
           {failed.map((test) => (

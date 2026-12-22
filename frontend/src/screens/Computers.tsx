@@ -113,10 +113,10 @@ export function Computers() {
   for (const r of rows) systems.set(r.system, [...(systems.get(r.system) ?? []), r]);
 
   const answering = computers.filter((c) => c.answered > 0).length;
-  let summary = "The control units in your car, and what each one reports";
+  let summary = "The control modules in your car, and what each one reports";
   if (check) summary = car ? `Checking your ${carName(car)}` : "Checking";
   else if (car) {
-    const of = `${computers.length} computer${computers.length === 1 ? "" : "s"}`;
+    const of = `${computers.length} module${computers.length === 1 ? "" : "s"}`;
     // Remembered from before when not connected: nothing is being asked now.
     if (connected) summary = `${carName(car)}. ${checked ? `${answering} of ${of} answered the last check` : `${of} to try`}`;
     else if (checked) summary = `${carName(car)}. Not connected, showing the last check: ${answering} of ${of} answered`;
@@ -127,12 +127,12 @@ export function Computers() {
   // Blocks the car answered: the values there are to learn.
   const learnable = [...(answered ?? [])].filter(isMeasured);
   let empty = "";
-  if (!car) empty = "No car yet. Connect to read its VIN, or choose it on Maker readings.";
+  if (!car) empty = "No car yet. Connect to read its VIN, or choose it on Manufacturer PIDs.";
   else if (computers.length === 0) empty = "There are no readings for this make yet.";
 
   return (
     <Screen id={SCREEN}>
-      <div className="screen-label">Computers</div>
+      <div className="screen-label">Control modules</div>
       <div className="connection-details" role="status">
         {summary}
       </div>
@@ -189,7 +189,7 @@ export function Computers() {
             <div
               className="cmp-nodes"
               role="listbox"
-              aria-label="Computers"
+              aria-label="Control modules"
               tabIndex={0}
               aria-activedescendant={selected ? `cmp-${selected.key}` : undefined}
               onKeyDown={onKeys}
@@ -293,7 +293,7 @@ export function Computers() {
                 ))}
                 {rows.length === 0 && (
                   <div className="monitor-empty">
-                    {query ? "No matches on this computer." : show === "answered" ? "It didn't answer any of these at the last check." : "No readings for this computer."}
+                    {query ? "No matches on this module." : show === "answered" ? "It didn't answer any of these at the last check." : "No readings for this module."}
                   </div>
                 )}
               </div>

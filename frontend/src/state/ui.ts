@@ -35,8 +35,8 @@ export const SEARCH_PLACEHOLDERS: Partial<Record<ScreenId, string>> = {
   graphs: "Search live data",
   "readiness-tests": "Search monitors",
   "monitor-tests": "Search test results",
-  "maker-readings": "Search maker readings",
-  computers: "Search computers",
+  "maker-readings": "Search manufacturer PIDs",
+  computers: "Search control modules",
   edit: "Search PIDs by name or code",
   // The Spaces prototype's library.
   library: "Search Spaces",

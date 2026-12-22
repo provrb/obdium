@@ -51,21 +51,21 @@ const DOUBT: Record<Confidence, string> = {
 
 export const carName = ({ make, model, year }: WhichCar) => [year, make, model].filter(Boolean).join(" ");
 
-const ASKS_EVERYONE = "Your adapter can only ask all of the car's computers at once, not one of them.";
+const ASKS_EVERYONE = "Your adapter can only ask all of the car's modules at once, not one of them.";
 
 /** Why a check found nothing, as far as it can tell. */
 export function whyNone(computers: Computers | null, reached: Reached | null, car: WhichCar) {
   const text = ["Your car answered none of them."];
   if (computers?.refused) {
     const { refused } = computers;
-    text.push(`${refused} of its computers replied, but only to say ${refused === 1 ? "it doesn't" : "they don't"} have these.`);
+    text.push(`${refused} of its modules replied, but only to say ${refused === 1 ? "it doesn't" : "they don't"} have these.`);
   } else if (reached === "alone") {
-    text.push("Your adapter works for this: the engine computer answered a standard request sent only to it. It just didn't reply to these.");
+    text.push("Your adapter works for this: the engine module answered a standard request sent only to it. It just didn't reply to these.");
   } else if (reached === "everyone") {
     text.push(`${ASKS_EVERYONE} Many cars only answer these when asked directly, so another adapter may find some.`);
   } else if (reached === "no") {
-    text.push("Your adapter couldn't reach the engine computer, so this doesn't show what your car has.");
-  } else if (computers) text.push("None of its computers replied. Make sure the ignition is on and check again.");
+    text.push("Your adapter couldn't reach the engine module, so this doesn't show what your car has.");
+  } else if (computers) text.push("None of its modules replied. Make sure the ignition is on and check again.");
   if (!car.model) text.push("This is the list for any of the make's cars. If yours is listed, choose its model instead.");
   return text.join(" ");
 }
@@ -130,7 +130,7 @@ export function MakerReadings() {
 
   return (
     <Screen id={SCREEN}>
-      <div className="screen-label">Maker readings</div>
+      <div className="screen-label">Manufacturer PIDs</div>
       <div className="connection-details" role="status">
         {summary}
       </div>
@@ -173,7 +173,7 @@ export function MakerReadings() {
       {car && !check && !answered && !problem && (
         <div className="monitor-empty">
           {demo
-            ? "The demo recording has no maker readings. Connect to a real car to check it."
+            ? "The demo recording has no manufacturer PIDs. Connect to a real car to check it."
             : "Checking asks for each one once. It only reads. The main readings come first, and the rest can take a few minutes. Other readings wait until it's done. Do it parked, with the ignition on."}
         </div>
       )}

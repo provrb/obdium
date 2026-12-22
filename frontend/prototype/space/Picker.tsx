@@ -40,7 +40,7 @@ const NOTHING_TO_PICK: Partial<Record<WidgetKind, string>> = {
   notes: "Private unless you share it.",
   codes: "Shows the codes from your last scan. Never clears them.",
   readiness: "Shows the self-tests your car has and which have finished.",
-  tires: "Shows the pressure at each wheel, if your car's maker readings have it. Not every car sends it.",
+  tires: "Shows the pressure at each wheel, if your car's manufacturer PIDs include it. Not every car sends it.",
   vehicle: "Shows the year, make, model and VIN. They are never saved in the Space.",
 };
 

@@ -937,7 +937,7 @@ impl fmt::Display for ClearFailure {
         f.write_str(match self {
             Self::Refused => "the car refused.",
             Self::WrongConditions => "the car refused in its current state. Turn the engine off, leave the ignition on, and try again.",
-            Self::Partly => "some of the car's computers cleared their codes and others refused.",
+            Self::Partly => "some of the car's modules cleared their codes and others refused.",
             Self::NoAnswer => "the car did not answer, so they may or may not be gone. Scan again to check.",
             Self::DemoMode => "demo mode has no car to clear.",
         })

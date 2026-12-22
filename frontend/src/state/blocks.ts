@@ -92,11 +92,11 @@ const TOPICS: [number, number, string][] = [
   [50, 59, "Idle speed"],
   [60, 69, "Throttle"],
   [70, 79, "Emissions (EVAP, secondary air, EGR)"],
-  [80, 85, "Computer identification"],
+  [80, 85, "Module identification"],
   [90, 98, "Camshafts and intake manifold"],
   [101, 109, "Fuel injection"],
   [110, 119, "Load and boost"],
-  [120, 129, "Talking to other computers"],
+  [120, 129, "Talking to other modules"],
   [130, 137, "Engine cooling"],
 ];
 

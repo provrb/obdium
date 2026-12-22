@@ -167,7 +167,7 @@ export function findings(check: CarCheckResult, units: UnitPreferences): Finding
   if (permanent.length) note(plural(permanent.length, "permanent trouble code"), `${list(permanent)}. The car clears these itself, once its test passes.`, "view-dtcs");
 
   const faulty = check.faults.filter((one) => one.faults.length > 0);
-  if (faulty.length) problem(`Faults stored in ${plural(faulty.length, "other computer")}`, list(faulty.map((one) => one.computer)), "computers");
+  if (faulty.length) problem(`Faults stored in ${plural(faulty.length, "other module")}`, list(faulty.map((one) => one.computer)), "computers");
 
   const failed = (check.tests ?? []).filter((test) => test.outcome === "failed");
   if (failed.length) problem(`${plural(failed.length, "self-test result")} outside the limits`, list(failed.map((test) => test.monitor)), "monitor-tests");
@@ -176,7 +176,7 @@ export function findings(check: CarCheckResult, units: UnitPreferences): Finding
     problem(`Cylinder ${row.label} misfired ${row.latest} times`, "On this drive or the last one.", "monitor-tests");
   }
 
-  if (mileageDiffers(check)) problem("The car's computers don't agree on the mileage", "A part may have been replaced, or the mileage changed.");
+  if (mileageDiffers(check)) problem("The car's modules don't agree on the mileage", "A part may have been replaced, or the mileage changed.");
 
   const running = (value("obd.01.0C") ?? 0) > 0;
   const volts = value("obd.01.42") ?? value("adapter.voltage");
@@ -221,7 +221,7 @@ export function unread(check: CarCheckResult): string[] {
   return [
     check.codes === null && "trouble codes",
     check.readiness === null && "readiness",
-    check.tests === null && "test results",
+    check.tests === null && "misfires and self-tests",
     check.values === null && "mileage and other readings",
   ].filter((part) => part !== false);
 }
@@ -292,14 +292,14 @@ export const odometerName = (one: Odometer) => one.computer ?? "Standard reading
 
 /** Plain text, for a mechanic. Without the VIN. */
 export function carCheckReport(check: CarCheckResult, units: UnitPreferences): string {
-  const lines = ["OBDium car check"];
+  const lines = ["OBDium quick scan"];
   const section = (title: string) => lines.push("", title.toUpperCase(), "-".repeat(title.length));
   const row = (name: string, value: string) => lines.push(`${name.padEnd(42)}${value}`);
 
   if (check.car) lines.push(`Vehicle: ${check.car}`);
-  lines.push(`Checked: ${when(check.at)}`);
+  lines.push(`Scanned: ${when(check.at)}`);
   if (check.demo) lines.push("Demo mode: recorded example data, not a car.");
-  if (check.stopped) lines.push("This check ended early, so parts of it are missing.");
+  if (check.stopped) lines.push("This scan ended early, so parts of it are missing.");
   if (unread(check).length) lines.push(`Not read: ${unread(check).join(", ")}`);
 
   const all = findings(check, units);
@@ -308,7 +308,7 @@ export function carCheckReport(check: CarCheckResult, units: UnitPreferences): s
   for (const one of all) lines.push(`- ${one.text}${one.why ? ` (${one.why.replace(/\.$/, "")})` : ""}`);
 
   if (check.comparedWith !== null) {
-    section(`Since the check of ${when(check.comparedWith)}`);
+    section(`Since the scan of ${when(check.comparedWith)}`);
     if (!check.changes.length) lines.push("Nothing changed.");
     for (const change of check.changes) lines.push(`- ${change.text}`);
   }
@@ -318,7 +318,7 @@ export function carCheckReport(check: CarCheckResult, units: UnitPreferences): s
     for (const code of check.codes) lines.push(`${code.name}  ${code.status.toLowerCase().padEnd(10)} ${code.title}`);
   }
   if (check.faults.length) {
-    section("Faults in other computers");
+    section("Faults in other modules");
     for (const one of check.faults) {
       if (!one.faults.length) lines.push(`${one.computer}: none`);
       else lines.push(`${one.computer}:`, ...one.faults.map((fault) => `  ${fault}`));
@@ -326,13 +326,13 @@ export function carCheckReport(check: CarCheckResult, units: UnitPreferences): s
   }
   const has = (check.readiness ?? []).filter((test) => test.available);
   if (has.length) {
-    section("Readiness");
+    section("Emissions readiness");
     for (const test of has) row(test.name, test.complete ? "Ready" : "Not ready");
   }
   const tests = (check.tests ?? []).map((test) => inChosenUnits(test, units));
   const failed = tests.filter((test) => test.outcome === "failed");
   if (tests.length) {
-    section("Test results");
+    section("Misfires & self-tests");
     lines.push(`${plural(failed.length, "result")} outside the limits, of ${tests.filter((test) => test.outcome !== "not-run").length}`);
     for (const test of failed) lines.push(`- ${testTitle(test)}: ${resultText(test)}, allowed: ${limitsText(test)}`);
     for (const one of misfires(tests)) row(one.label === "All" ? "Misfires, all cylinders" : `Misfires, cylinder ${one.label}`, String(one.latest ?? "not reported"));

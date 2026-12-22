@@ -188,7 +188,7 @@ function useCodeLookup(query: string): CodeMatch[] {
 
 const CLEAR_RESULT: Record<ClearOutcome, string> = {
   cleared: "The car cleared its codes.",
-  partly: "Some of the car's computers cleared their codes. Others refused.",
+  partly: "Some of the car's modules cleared their codes. Others refused.",
   refused: "The car refused to clear its codes. Nothing was cleared.",
   wrongConditions: "The car refused to clear its codes. Turn the engine off, leave the ignition on, and try again.",
   noAnswer: "The car did not answer, so the codes may not be cleared.",

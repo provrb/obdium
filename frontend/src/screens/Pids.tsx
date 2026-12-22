@@ -9,7 +9,7 @@ import { scrollFade } from "../lib/scrollFade";
 import { createStore, useStore } from "../lib/store";
 import { notify } from "../state/notifications";
 import { removeCard } from "../state/readings";
-import { goToScreen, reportMatches, useSearchQuery } from "../state/ui";
+import { goToScreen, reportMatches, ui, useSearchQuery } from "../state/ui";
 import { emit, listen } from "../tauri";
 import { Screen } from "./Screen";
 
@@ -33,8 +33,9 @@ export interface CustomPid {
   equation: string;
 }
 
-type Kind = "supported" | "unsupported" | "custom";
-type Filter = "all" | Kind;
+/** "known" is in the index, but no car has said whether it supports it. */
+type Kind = "supported" | "unsupported" | "custom" | "known";
+type Filter = "all" | Exclude<Kind, "known">;
 
 interface Entry {
   key: string;
@@ -57,6 +58,8 @@ function loadCustomPids(): CustomPid[] {
 
 const pids = createStore({
   indexPids: [] as IndexPid[],
+  /** A car has said which of them it supports. */
+  asked: false,
   customPids: loadCustomPids(),
 });
 
@@ -80,7 +83,12 @@ listen<{ connected: boolean }>("connection-status", (payload) => {
 });
 
 listen<IndexPid[] | null>("update-pids", (payload) => {
-  pids.set({ indexPids: payload ?? [] });
+  if (payload) pids.set({ indexPids: payload, asked: true });
+});
+
+// The index is there to look through before any car is connected.
+listen<IndexPid[]>("pid-index", (payload) => {
+  if (!pids.get().asked) pids.set({ indexPids: payload });
 });
 
 function removeCustomPid(name: string) {
@@ -95,7 +103,7 @@ function removeCustomPid(name: string) {
   setTimeout(() => removeCard(name), 2000);
 }
 
-function entries(indexPids: IndexPid[], customPids: CustomPid[]): Entry[] {
+function entries(indexPids: IndexPid[], customPids: CustomPid[], asked: boolean): Entry[] {
   const custom: Entry[] = customPids.map((pid) => ({
     key: `custom:${pid.name}`,
     kind: "custom",
@@ -108,7 +116,7 @@ function entries(indexPids: IndexPid[], customPids: CustomPid[]): Entry[] {
 
   const index: Entry[] = indexPids.map((pid) => ({
     key: `${pid.mode}${pid.pid}`,
-    kind: pid.supported ? "supported" : "unsupported",
+    kind: !asked ? "known" : pid.supported ? "supported" : "unsupported",
     name: pid.pidName,
     mode: pid.mode,
     pid: pid.pid,
@@ -117,7 +125,7 @@ function entries(indexPids: IndexPid[], customPids: CustomPid[]): Entry[] {
   }));
 
   // The user's own PIDs first, then what the vehicle supports, then the rest.
-  const order: Record<Kind, number> = { custom: 0, supported: 1, unsupported: 2 };
+  const order: Record<Kind, number> = { custom: 0, supported: 1, known: 1, unsupported: 2 };
   return [...custom, ...index].sort((a, b) => order[a.kind] - order[b.kind]);
 }
 
@@ -131,17 +139,23 @@ const FILTERS: { filter: Filter; label: string }[] = [
 ];
 
 // Shown in caps by pid-list.css.
-const TAGS: Record<Kind, string> = { supported: "Supported", unsupported: "Not supported", custom: "Custom" };
+const TAGS: Record<Kind, string> = { supported: "Supported", unsupported: "Not supported", custom: "Custom", known: "" };
 
 export function Pids() {
-  const { indexPids, customPids } = useStore(pids, (s) => s);
+  const { indexPids, customPids, asked } = useStore(pids, (s) => s);
   const [filter, setFilter] = useState<Filter>("all");
   const [formOpen, setFormOpen] = useState(false);
   // Keys of rows whose details are open.
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const query = useSearchQuery("edit");
 
-  const all = entries(indexPids, customPids);
+  const here = useStore(ui, (s) => s.screen === "edit");
+  const missing = indexPids.length === 0;
+  useEffect(() => {
+    if (here && missing) emit("get-pid-index");
+  }, [here, missing]);
+
+  const all = entries(indexPids, customPids, asked);
   const shows = (entry: Entry) => (filter === "all" || entry.kind === filter) && searchText(entry).includes(query);
   const visible = all.filter(shows).length;
   useEffect(() => reportMatches("edit", visible), [visible, query, filter]);
@@ -155,15 +169,16 @@ export function Pids() {
   };
 
   const summary =
-    indexPids.length === 0
-      ? "Connect to see supported PIDs"
-      : `${counts.supported} of ${indexPids.length} known PIDs supported`;
+    !asked
+      ? "Look up standard PIDs, or add your own"
+      : `Your car supports ${counts.supported} of ${indexPids.length} known standard PIDs${customPids.length ? ` · ${customPids.length} custom` : ""}`;
 
   let emptyText = "";
   if (visible === 0) {
-    if (all.length === 0) emptyText = "NO PIDS. CONNECT TO YOUR CAR OR ADD YOUR OWN.";
+    if (all.length === 0) emptyText = "NO PIDS.";
     else if (filter === "custom" && customPids.length === 0)
-      emptyText = "NO CUSTOM PIDS. USE ADD PID TO TRACK YOUR OWN.";
+      emptyText = "NO CUSTOM PIDS. USE ADD CUSTOM PID TO TRACK YOUR OWN.";
+    else if (!asked && !query && filter !== "all") emptyText = "CONNECT TO SEE WHAT YOUR CAR SUPPORTS.";
     else emptyText = "NO MATCHES.";
   }
 
@@ -178,7 +193,7 @@ export function Pids() {
   return (
     <Screen id="edit">
       <div id="pid-list-header" className="screen-label">
-        PIDs
+        PID index
       </div>
       <div className="connection-details" id="pid-summary">
         {summary}
@@ -186,7 +201,7 @@ export function Pids() {
 
       <div className="pid-toolbar">
         <button className="btn primary" id="pid-add" disabled={formOpen} onClick={() => setFormOpen(true)}>
-          Add PID
+          Add custom PID
         </button>
         <div className="pid-filters">
           {FILTERS.map(({ filter: f, label }) => (
@@ -425,7 +440,7 @@ function PidForm({ customPids, onClose }: { customPids: CustomPid[]; onClose: ()
   };
 
   return (
-    <form className="pid-form" id="pid-form" aria-label="Add PID" onSubmit={submit}>
+    <form className="pid-form" id="pid-form" aria-label="Add custom PID" onSubmit={submit}>
       <div className="pid-form-fields">
         <label className="pid-field name">
           <span>Name</span>

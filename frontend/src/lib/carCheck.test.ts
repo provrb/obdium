@@ -26,7 +26,7 @@ describe("what needs a look", () => {
 
   it("never takes a part that wasn't read for all clear", () => {
     const some = check({ codes: null, tests: null });
-    expect(unread(some)).toEqual(["trouble codes", "test results"]);
+    expect(unread(some)).toEqual(["trouble codes", "misfires and self-tests"]);
     expect(verdict(some, [])).toBe("Couldn't read the trouble codes");
     expect(verdict(check({ values: null }), [])).toBe("Nothing stood out in what was read");
   });
@@ -91,7 +91,7 @@ it("writes a report without the VIN", () => {
   const report = carCheckReport(check({ vin: "3VWDP7AJ0DM000000", car: "2013 Volkswagen Golf", codes: [{ name: "P0171", status: "STORED", title: "System Too Lean" }], tests: null, stopped: true }), METRIC);
   expect(report).toContain("2013 Volkswagen Golf");
   expect(report).toContain("P0171  stored     System Too Lean");
-  expect(report).toContain("Not read: test results");
+  expect(report).toContain("Not read: misfires and self-tests");
   expect(report).toContain("ended early");
   expect(report).not.toContain("3VWDP7AJ0DM000000");
 });

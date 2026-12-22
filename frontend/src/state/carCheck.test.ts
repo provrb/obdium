@@ -131,6 +131,6 @@ describe("checking a car", () => {
     await upTo(3, ["P0171"]);
     await finish({ ...READ, faults: [{ computer: "7E0", faults: ["P0171 00 · System Too Lean · present"] }, { computer: "241", faults: ["U1111 00 · x"] }] });
     await over;
-    expect(carCheck.get().result?.faults).toEqual([{ computer: "Computer 241", faults: ["U1111 00 · x"] }]);
+    expect(carCheck.get().result?.faults).toEqual([{ computer: "Module 241", faults: ["U1111 00 · x"] }]);
   });
 });

@@ -159,6 +159,7 @@ const handlers: Record<string, (payload: unknown) => void> = {
     startAdapterVoltage();
     send("connection-status", connectionStatus("Disconnected (prototype)"));
   },
+  "get-pid-index": () => send("pid-index", PID_INDEX, 0),
   "get-pids": () => send("update-pids", PID_INDEX, 300),
   "get-readiness-tests": () => send("update-readiness-tests", READINESS, 300),
   "get-monitor-tests": () => send("update-monitor-tests", link === "demo" ? [] : MONITOR_TESTS.slice(), 1200),

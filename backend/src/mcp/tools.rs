@@ -420,7 +420,7 @@ impl ObdMcp {
                 "codes": codes,
             });
             if incomplete {
-                reply["note"] = json!("A computer's answer came back broken, so its codes are missing from this list. Read the codes again.");
+                reply["note"] = json!("A module's answer came back broken, so its codes are missing from this list. Read the codes again.");
             }
             Ok(pretty(reply))
         })

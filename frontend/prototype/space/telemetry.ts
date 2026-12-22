@@ -93,7 +93,7 @@ listen<{ mode: string; pid: string; supported: boolean }[] | null>("update-pids"
 /** Why this car can't give a reading, as far as is known. Null: it may. A
  *  standard one the car lacks can still come from its maker's. */
 export function lacking(id: string): string | null {
-  if (id.startsWith("car.")) return connection.get().demo ? "The demo recording has no maker readings" : notFromMaker(id);
+  if (id.startsWith("car.")) return connection.get().demo ? "The demo recording has no manufacturer PIDs" : notFromMaker(id);
   return unsupported.get().ids.has(id) && (connection.get().demo || notFromMaker(id) !== null) ? "This vehicle doesn't report it" : null;
 }
 
@@ -316,7 +316,7 @@ export function stateOf(id: string): SourceState {
   const source = sourceInfo(id);
   const link = connection.get();
   if (source && view.get().at !== null) return pastStateOf(id, source);
-  if (!source) return { kind: "unsupported", why: id.startsWith("mfr.") ? "This car has no such maker reading" : "Unknown reading" };
+  if (!source) return { kind: "unsupported", why: id.startsWith("mfr.") ? "This car has no such manufacturer PID" : "Unknown reading" };
   const why = link.connected && !(link.vehicleQuiet && id.startsWith("car.")) ? lacking(id) : null;
   if (why) return { kind: "unsupported", why };
   if (!link.connected) return { kind: "disconnected" };

@@ -47,6 +47,15 @@ pub fn listen_send_pids(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
     }));
 }
 
+/// The index itself, to look through without a car. Which of them a car
+/// supports comes with "get-pids".
+pub fn listen_send_pid_index(window: &Arc<WebviewWindow>) {
+    let client = Arc::clone(window);
+    window.listen("get-pid-index", move |_| {
+        let _ = client.emit("pid-index", PID_INFOS);
+    });
+}
+
 pub fn listen_track_custom_pid(window: &Arc<WebviewWindow>) {
     window.listen("track-custom-pid", move |event| {
         let payload = event.payload();

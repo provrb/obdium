@@ -38,7 +38,7 @@ export function Terminal() {
       {/* Nothing is checked before a command goes out, so say what that means.
           Same look as the caution on the trouble codes screen. */}
       <p className="dtc-caution terminal-caution" id="terminal-caution">
-        Commands go to the car exactly as typed. Some clear trouble codes or change settings in the car's computers.
+        Commands go to the car exactly as typed. Some clear trouble codes or change settings in the car's modules.
       </p>
       <div className="button-row terminal-toolbar">
         <button className="btn" id="terminal-clear" disabled={output === ""} onClick={clearTerminal}>

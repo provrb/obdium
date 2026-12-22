@@ -52,7 +52,7 @@ export function MonitorTests() {
 
   return (
     <Screen id={SCREEN}>
-      <div className="screen-label">Test results</div>
+      <div className="screen-label">Misfires &amp; self-tests</div>
       <div className="connection-details" role="status">
         {summaryOf(tests, loading)}
       </div>

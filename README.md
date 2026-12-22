@@ -38,7 +38,7 @@
 ### Read what generic scanners can't
 Standard OBD-II leaves out most of what your car knows. Alterra has over 19,000 **manufacturer-specific PIDs** across 60 makes, such as transmission temperature, gear, oil pressure and the pressure in each tire. Press one button and it finds out which ones your car answers.
 
-![Maker readings a car answered](examples/alterra/maker-readings.png)
+![Manufacturer PIDs a car answered](examples/alterra/maker-readings.png)
 
 ### See a fault before the light comes on
 Your car tests its own parts and keeps the results. Alterra reads them with **Mode 06**: misfires counted per cylinder, and every result beside the limit its maker set.
@@ -73,7 +73,7 @@ Connect over **Bluetooth** or **Wi-Fi** as well as USB.
 | **Your own pages** | No | Spaces, with templates and sharing |
 | **Earlier readings** | Only a file of raw adapter replies to replay | Last ten minutes, markers and recordings |
 | **Alerts** | No | A limit on any reading |
-| **Readings** | Standard, and PIDs you add | The same, and maker readings |
+| **Readings** | Standard, and PIDs you add | The same, and manufacturer PIDs |
 | **The car's own tests** | Ready or not ready | Also the results, limits and misfires per cylinder |
 | **Code explanations** | Basics built in, the rest with AI | Likely causes and symptoms built in, or with AI |
 | **Cars** | Starts over each time | Remembers each car, its name, alerts and Space |
@@ -107,7 +107,7 @@ Connect over **Bluetooth** or **Wi-Fi** as well as USB.
 | Feature | Description |
 | --- | --- |
 | **Spaces** | Pages you build from eleven kinds of widget: value, graph, gauge, bar, readings list, status, trouble codes, readiness, vehicle, tire pressure and notes. Deleted Spaces can be restored for 30 days. |
-| **Car Check** | A shortcut: one button reads codes, readiness, misfires, mileage, battery, temperatures and tires, so you don't have to open every page. Shows what needs a look first and what changed since the last check, and stays after you disconnect. |
+| **Quick Scan** | Finds problems without opening every page: one button reads codes, readiness, misfires, mileage, battery, temperatures and tires. Shows what needs a look first and what changed since the last scan, and stays after you disconnect. |
 | **Live Data** | Every reading your car reports. Readings you have open are asked for more often. |
 | **Live Graphs** | Up to four readings at once, over 1, 5 or 10 minutes. |
 | **Looking Back** | Drag through the last ten minutes on Live data, Graphs and Spaces. |
@@ -118,12 +118,13 @@ Connect over **Bluetooth** or **Wi-Fi** as well as USB.
 | **Freeze Frame** | What the sensors read at the moment the car set a code. |
 | **Reports** | Export codes as a text report for a mechanic, or as JSON. |
 | **AI Explanations** | Optional. What a code means on your car, from the AI you choose. One switch hides every AI feature. |
-| **Readiness** | Which emissions self-tests have finished. |
-| **Test Results (Mode 06)** | What each self-test measured, what is allowed, and misfires per cylinder. |
-| **Maker Readings** | Manufacturer-specific PIDs: readings only your car's maker defines, with how sure OBDium is about each one. |
+| **Emissions Readiness** | Which emissions self-tests have finished. |
+| **Misfires & Self-Tests (Mode 06)** | What each self-test measured, what is allowed, and misfires per cylinder. |
+| **Manufacturer PIDs** | Readings only your car's maker defines, with how sure OBDium is about each one. |
 | **My Cars** | Give each car a name, and choose the Space it opens when it connects. |
 | **VIN Decoding** | Decode a VIN offline, using the NHTSA's vPIC database. |
-| **PIDs** | See what your car supports, and add your own. |
+| **PID Index** | Look up standard PIDs and see which your car supports. Add your own with a name, equation and unit. |
+| **Control Modules** | The modules in your car, with the readings and stored faults of each one. |
 | **Terminal** | Send raw commands to the adapter. |
 | **Agent Access (MCP)** | One switch each for Claude Code, Claude Desktop, Cursor, VS Code, Codex CLI and Gemini CLI. |
 | **Search** | <kbd>Ctrl K</kbd> finds any page, Space, reading, trouble code or action. |
@@ -180,9 +181,9 @@ Connect over **Bluetooth** or **Wi-Fi** as well as USB.
    2. Click **Add widget**, then choose what to show.
    3. Drag widgets to move them, and drag a corner to resize them. Click **Done** to save.
 
-   ### Find your car's maker readings
+   ### Find your car's manufacturer PIDs
 
-   Park with the ignition on, open **Maker readings** and click **Check my car**. It only reads. The result is remembered for that car.
+   Park with the ignition on, open **Manufacturer PIDs** and click **Check my car**. It only reads. The result is remembered for that car.
 
    ### Use an AI agent
 

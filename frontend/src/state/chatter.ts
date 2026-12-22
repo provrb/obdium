@@ -64,7 +64,7 @@ function nameOf(address: string): string {
     const byAddress = new Map(computersOf(car, null).flatMap((computer) => computer.addresses.map((one) => [one, computer.name] as const)));
     names = { car, byAddress };
   }
-  return names.byAddress.get(address) ?? `Computer ${address}`;
+  return names.byAddress.get(address) ?? `Module ${address}`;
 }
 
 /** One of a few ways to say it, so a long check doesn't repeat itself. */

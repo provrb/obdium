@@ -6,7 +6,7 @@ import { setNavigator, showScreen, ui, type ScreenId } from "../../src/state/ui"
 import { appWindow } from "../../src/tauri";
 import { createSpace, touchSpace } from "./library";
 
-export type SectionId = "spaces" | "diagnostics" | "vehicle" | "tools";
+export type SectionId = "spaces" | "diagnostics" | "data" | "vehicle" | "tools";
 
 export interface Page {
   screen: ScreenId;
@@ -17,19 +17,19 @@ export interface Page {
 }
 
 export const PAGES: Page[] = [
-  { screen: "car-check", title: "Car check", section: "diagnostics", aliases: ["full scan", "health check", "check everything", "scan all", "report", "inspection", "mileage"] },
-  { screen: "dashboard", title: "Live data", section: "diagnostics", aliases: ["dashboard", "readings", "sensors", "gauges"] },
-  { screen: "graphs", title: "Graphs", section: "diagnostics", aliases: ["charts", "plot"] },
-  { screen: "recordings", title: "Recordings", section: "diagnostics", aliases: ["record", "playback", "replay", "log", "session", "drive"] },
-  { screen: "alerts", title: "Alerts", section: "diagnostics", aliases: ["limits", "warnings", "thresholds", "alarm", "overheating"] },
+  { screen: "car-check", title: "Quick scan", section: "diagnostics", aliases: ["car check", "full scan", "health check", "check everything", "scan all", "report", "inspection", "mileage"] },
   { screen: "view-dtcs", title: "Trouble codes", section: "diagnostics", aliases: ["dtc", "codes", "check engine", "freeze frame", "mil"] },
-  { screen: "readiness-tests", title: "Readiness", section: "diagnostics", aliases: ["monitors", "i/m", "emissions", "smog"] },
-  { screen: "monitor-tests", title: "Test results", section: "diagnostics", aliases: ["mode 06", "mode 6", "misfire", "cylinder", "on-board tests", "limits"] },
-  { screen: "vin", title: "Vehicle & VIN", section: "vehicle", aliases: ["vin", "decode", "car"] },
+  { screen: "readiness-tests", title: "Emissions readiness", section: "diagnostics", aliases: ["monitors", "i/m", "smog", "inspection"] },
+  { screen: "monitor-tests", title: "Misfires & self-tests", section: "diagnostics", aliases: ["test results", "mode 06", "mode 6", "cylinder", "on-board tests", "limits"] },
+  { screen: "dashboard", title: "Live data", section: "data", aliases: ["dashboard", "readings", "sensors", "gauges"] },
+  { screen: "graphs", title: "Graphs", section: "data", aliases: ["charts", "plot"] },
+  { screen: "recordings", title: "Recordings", section: "data", aliases: ["record", "playback", "replay", "log", "session", "drive"] },
+  { screen: "alerts", title: "Alerts", section: "data", aliases: ["limits", "warnings", "thresholds", "alarm", "overheating"] },
+  { screen: "maker-readings", title: "Manufacturer PIDs", section: "data", aliases: ["maker readings", "mode 22", "enhanced", "extended pids", "oem", "transmission", "obdb"] },
+  { screen: "edit", title: "PID index", section: "data", aliases: ["supported pids", "custom pid", "add pid", "standard pids", "parameters"] },
   { screen: "cars", title: "My cars", section: "vehicle", aliases: ["vehicle profiles", "garage", "vehicles", "nickname"] },
-  { screen: "maker-readings", title: "Maker readings", section: "vehicle", aliases: ["manufacturer", "mode 22", "enhanced", "extended pids", "oem", "transmission", "obdb"] },
-  { screen: "computers", title: "Computers", section: "vehicle", aliases: ["modules", "ecus", "control units", "units", "network", "gateway"] },
-  { screen: "edit", title: "PIDs", section: "vehicle", aliases: ["supported pids", "custom pid", "parameters"] },
+  { screen: "vin", title: "Vehicle & VIN", section: "vehicle", aliases: ["vin", "decode", "car"] },
+  { screen: "computers", title: "Control modules", section: "vehicle", aliases: ["computers", "ecus", "control units", "units", "network", "gateway"] },
   { screen: "terminal", title: "Terminal", section: "tools", aliases: ["console", "at commands", "elm327"] },
   { screen: "agent", title: "Agent access", section: "tools", aliases: ["mcp", "ai", "claude", "server"] },
   { screen: "settings", title: "Preferences", section: "tools", aliases: ["settings", "units", "options", "theme", "dark mode", "light mode"] },

@@ -338,7 +338,7 @@ export const makerSources = createStore({
 /** Why a reading can't come from the car's make, or null when it may. */
 export function notFromMaker(id: string): string | null {
   const { common } = makerSources.get();
-  if (!common) return "OBDium doesn't know which car this is. Choose it on the Maker readings page";
+  if (!common) return "OBDium doesn't know which car this is. Choose it on the Manufacturer PIDs page";
   if (!common.has(id)) return "OBDium knows no way to read it on this car";
   return common.get(id) ? null : "The car didn't answer it when it was checked";
 }

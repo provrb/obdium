@@ -344,7 +344,7 @@ listen<Progress>("maker-check", ({ done, total, first = 0, answers, finished, st
     notify({
       key: "maker-check",
       kind: "done",
-      text: `Your car answered ${answered.size} of ${maker.get().car?.readings.length ?? 0} maker readings.`,
+      text: `Your car answered ${answered.size} of ${maker.get().car?.readings.length ?? 0} manufacturer PIDs.`,
       action: { label: "View", run: () => goToScreen("maker-readings") },
     });
   }

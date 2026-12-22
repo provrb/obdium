@@ -22,9 +22,9 @@ import { goToScreen, ui } from "./ui";
 
 export const STEPS = [
   { id: "codes", name: "Trouble codes" },
-  { id: "readiness", name: "Readiness" },
-  { id: "tests", name: "Test results and misfires" },
-  { id: "readings", name: "Mileage, battery, tires and other computers" },
+  { id: "readiness", name: "Emissions readiness" },
+  { id: "tests", name: "Misfires and self-tests" },
+  { id: "readings", name: "Mileage, battery, tires and other modules" },
 ] as const;
 export type StepId = (typeof STEPS)[number]["id"];
 export type StepState = "waiting" | "running" | "done" | "no-answer";
@@ -187,7 +187,7 @@ async function readReadings(mine: number): Promise<Read | null> {
 const VW_GROUP = /volkswagen|audi|seat|skoda|škoda|cupra|bentley/i;
 function nameOf(address: string) {
   const known = address === "7E0" || address === "7E1" || VW_GROUP.test(maker.get().car?.make ?? "");
-  return (known && computerName(address)) || `Computer ${address}`;
+  return (known && computerName(address)) || `Module ${address}`;
 }
 
 const CODE = /\b[PCBU][0-3][0-9A-F]{3}\b/;
@@ -281,7 +281,7 @@ export async function startCarCheck() {
   }
   carCheck.set({ running: null, result });
   if (!stopped && ui.get().screen !== "car-check") {
-    notify({ key: "car-check", kind: "done", text: "Car check finished.", action: { label: "View", run: () => goToScreen("car-check") } });
+    notify({ key: "car-check", kind: "done", text: "Quick scan finished.", action: { label: "View", run: () => goToScreen("car-check") } });
   }
 }
 
@@ -295,8 +295,8 @@ export function stopCarCheck() {
 
 export function saveCarCheck(result: CarCheckResult) {
   return saveFile({
-    title: "Save car check",
-    defaultPath: "car_check.txt",
+    title: "Save quick scan",
+    defaultPath: "quick_scan.txt",
     filters: [{ name: "Report (text)", extensions: ["txt"] }],
     what: "the report",
     saved: "Report saved.",

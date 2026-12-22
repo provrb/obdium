@@ -17,7 +17,7 @@ describe("a check that found nothing", () => {
     expect(whyNone(silent, "alone", golf)).toContain("adapter works");
     expect(whyNone(silent, "no", golf)).toContain("couldn't reach");
     expect(whyNone(silent, "everyone", golf)).toContain("another adapter");
-    expect(whyNone({ ...silent, refused: 1 }, "alone", golf)).toContain("1 of its computers replied");
+    expect(whyNone({ ...silent, refused: 1 }, "alone", golf)).toContain("1 of its modules replied");
     expect(whyNone(null, null, golf)).toBe("Your car answered none of them.");
   });
 });

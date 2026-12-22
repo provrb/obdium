@@ -80,6 +80,7 @@ const ICONS: Partial<Record<ScreenId, LucideIcon>> = {
 
 const SECTIONS: { id: Exclude<SectionId, "spaces">; title: string }[] = [
   { id: "diagnostics", title: "Diagnostics" },
+  { id: "data", title: "Data" },
   { id: "vehicle", title: "Vehicle" },
   { id: "tools", title: "Tools" },
 ];
@@ -339,9 +340,8 @@ function ResizeHandle() {
 function Rail() {
   const screen = useStore(ui, (s) => s.screen);
   const hideAi = useStore(settings, (s) => s.values.hideAi);
-  const items = (["library", "car-check", "dashboard", "graphs", "recordings", "alerts", "view-dtcs", "readiness-tests", "monitor-tests", "vin", "cars", "maker-readings", "edit", "terminal", "agent", "settings"] as ScreenId[]).filter(
-    (id) => id !== "agent" || !hideAi,
-  );
+  // The same pages in the same order as the open sidebar.
+  const items: ScreenId[] = ["library", ...SECTIONS.flatMap(({ id }) => PAGES.filter((page) => page.section === id).map((page) => page.screen))];
   return (
     <>
       <VehicleIdentity collapsed />
@@ -352,7 +352,7 @@ function Rail() {
         <Search size={17} />
       </button>
       <div className="nv-rail-line" />
-      {items.map((id) => {
+      {items.filter((id) => id !== "agent" || !hideAi).map((id) => {
         const Icon = ICONS[id]!;
         const page = PAGES.find((p) => p.screen === id)!;
         const active = screen === id || (id === "library" && (screen === "space" || screen === "trash"));

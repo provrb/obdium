@@ -279,7 +279,7 @@ fn check(window: &WebviewWindow, obd: &Mutex<OBD>, car: &CarReadings, mut before
                 if any || impossible < IMPOSSIBLE {
                     continue;
                 }
-                problem = Some("This car or adapter can't do this. It needs a car that uses CAN, and an adapter that can talk to one computer at a time.");
+                problem = Some("This car or adapter can't do this. It needs a car that uses CAN, and an adapter that can talk to one module at a time.");
                 break;
             }
         }
