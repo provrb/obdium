@@ -27,6 +27,11 @@ const keyGet = document.getElementById("ai-key-get");
 const keyStatus = document.getElementById("ai-key-status");
 
 const STATUSES = ["STORED", "PENDING", "PERMANENT"];
+const STATUS_LABELS = {
+  STORED: "Confirmed (Stored)",
+  PENDING: "Pending",
+  PERMANENT: "Permanent",
+};
 const PROVIDER_KEY = "obdium.aiProvider";
 
 // ------------------------------------------------------------------ state
@@ -233,7 +238,7 @@ function createRow(dtc) {
     el("span", "dtc-letter", dtc.name.charAt(0)),
     codeBox,
     text,
-    el("span", "dtc-tag", sentence(dtc.status.toLowerCase())),
+    el("span", "dtc-tag", STATUS_LABELS[dtc.status] || dtc.status),
     el("span", "dtc-chevron"),
   );
 
@@ -671,7 +676,7 @@ function render() {
   } else if (codes.length === 0) {
     summary.textContent = "NO TROUBLE CODES FOUND";
   } else {
-    summary.textContent = STATUSES.map((s) => `${counts[s]} ${s}`).join(" | ");
+    summary.textContent = STATUSES.map((s) => `${counts[s]} ${STATUS_LABELS[s]}`).join(" | ");
   }
 
   emptyMessage.style.display = codes.length ? "none" : "block";
@@ -807,7 +812,7 @@ function textReport() {
     `Scanned: ${when.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`,
   );
 
-  const counts = STATUSES.map((s) => `${codes.filter((c) => c.status === s).length} ${s.toLowerCase()}`);
+  const counts = STATUSES.map((s) => `${codes.filter((c) => c.status === s).length} ${STATUS_LABELS[s]}`);
   lines.push(`Codes: ${codes.length ? counts.join(", ") : "none"}`);
 
   const order = { STORED: 0, PERMANENT: 1, PENDING: 2 };
@@ -818,7 +823,7 @@ function textReport() {
   for (const status of ["STORED", "PENDING", "PERMANENT"]) {
     const group = rows.filter((row) => row.status === status);
     if (!group.length) continue;
-    rule(`${status} CODES`);
+    rule(`${STATUS_LABELS[status]} CODES`);
     for (const row of group) {
       lines.push("");
       lines.push(`${row.code}  ${row.description || "No description available"}`);
