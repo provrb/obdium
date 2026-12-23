@@ -2,6 +2,7 @@ const { listen, emit } = window.__TAURI__.event;
 import {
   appendTerminalOutput,
   addNotification,
+  clearObdView,
 } from "./features.js";
 import {
   saveConnectionConfig,
@@ -234,6 +235,15 @@ listen("connection-status", async (event) => {
     connectionIcon.src = "/assets/icons/not-connected.png";
     connectionIcon.classList.remove("vehicle-quiet");
     window.connected = false;
+    clearObdView();
+
+    // Clear vehicle identification and any decoded VIN details on disconnect.
+    document.querySelector(".car-model").textContent = "UNAVAILABLE";
+    document.querySelector(".vin").textContent = "VIN: ?????????????????";
+    document.getElementById("vin-container").innerHTML = "";
+    document.getElementById("vin-export").disabled = true;
+    document.querySelector(".vin-input").value = "";
+
     recordResponses.disabled = true;
     replayResponses.disabled = true;
     connectButton.disabled = false;
