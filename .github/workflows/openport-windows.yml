@@ -1,0 +1,27 @@
+name: openport windows build
+
+on:
+  push:
+    branches: [openport-bridge]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+      - name: build installer
+        working-directory: backend
+        run: npx --yes @tauri-apps/cli@2 build --bundles nsis
+      - uses: actions/upload-artifact@v4
+        with:
+          name: obdium-openport-windows
+          path: backend/target/release/bundle/nsis/*.exe
+          if-no-files-found: error

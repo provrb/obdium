@@ -10,6 +10,7 @@ use thiserror::Error;
 use crate::cmd::{Command, CommandType};
 use crate::response::Response;
 use crate::scalar::{Scalar, Unit, UnitPreferences};
+use crate::tcp_port::{open_port, BRIDGE_PORT_NAME};
 use crate::vin::VIN;
 use crate::MODE22_PIDS_DB_PATH;
 
@@ -320,10 +321,7 @@ impl OBD {
             return Ok(());
         }
 
-        self.connection = serialport::new(port, baud_rate)
-            .timeout(Duration::from_secs(1))
-            .open()
-            .ok();
+        self.connection = open_port(port, baud_rate, Duration::from_secs(1)).ok();
 
         if self.is_connected() {
             let initialized = self.init();
@@ -475,7 +473,9 @@ impl OBD {
             }
         }
 
-        tidy_port_names(names)
+        let mut names = tidy_port_names(names);
+        names.push(BRIDGE_PORT_NAME.to_string());
+        names
     }
 
     /// Asks whatever is on `port_name` to identify itself, trying each common
@@ -486,9 +486,7 @@ impl OBD {
     /// input, so anything sent right after it is lost.
     pub fn probe_serial_port(port_name: &str) -> Option<u32> {
         for (attempt, baud_rate) in PROBE_BAUD_RATES.iter().enumerate() {
-            let mut connection = match serialport::new(port_name, *baud_rate)
-                .timeout(Duration::from_millis(100))
-                .open()
+            let mut connection = match open_port(port_name, *baud_rate, Duration::from_millis(100))
             {
                 Ok(connection) => connection,
                 // A port that cannot be opened (in use, or gone) will not

@@ -9,6 +9,7 @@ mod pid;
 mod replay;
 mod response;
 pub mod scalar;
+mod tcp_port;
 pub mod vin;
 
 use std::sync::atomic::AtomicUsize;
