@@ -751,13 +751,18 @@ export function clearDtcs() {
     return;
   }
   emit("clear-dtcs");
+}
+
+listen("clear-dtcs-result", (event) => {
   addNotification(
     "TROUBLE CODES",
-    "Asked the car to clear its codes. Permanent codes stay until the car re-tests and passes.",
+    event.payload
+      ? "The car cleared its codes. Permanent codes stay until the car re-tests and passes."
+      : "The car did not confirm that its codes were cleared. Try again with the ignition on and the engine off.",
   );
   // Read back what is left (permanent codes, or anything that returned).
   setTimeout(() => emit("get-dtcs"), 1500);
-}
+});
 
 btnHoldToActivate(clearButton, document.getElementById("btn-hold-fill"), clearDtcs);
 
