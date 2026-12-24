@@ -578,7 +578,7 @@ impl OBD {
 
     pub fn warm_ups_since_codes_cleared(&mut self) -> Scalar {
         self.query(Command::new_pid(b"0130"))
-            .map_no_data(|r| Scalar::new(r.a_value(), Unit::NoData, Some(self.unit_preferences)))
+            .map_no_data(|r| Scalar::new(r.a_value(), Unit::Unknown, Some(self.unit_preferences)))
     }
 
     pub fn distance_traveled_since_codes_cleared(&mut self) -> Scalar {
