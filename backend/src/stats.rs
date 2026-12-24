@@ -341,7 +341,6 @@ pub fn less_frequent_calls(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
                         coolant_temp_sensors,
                         engine_oil_temp,
                         engine_oil_temp_ext,
-                        engine_oil_temp_sensors,
                     ) = {
                         let mut obd = obd.lock().unwrap();
                         if !obd.is_connected() {
@@ -357,7 +356,6 @@ pub fn less_frequent_calls(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
                             obd.coolant_temp_sensors(),
                             obd.engine_oil_temp(Service::Mode01),
                             obd.engine_oil_temp(Service::Mode22),
-                            obd.engine_oil_temp_sensors(),
                         )
                     };
 
@@ -370,8 +368,6 @@ pub fn less_frequent_calls(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
                         "Engine Oil Temp. (Mode 01)" => engine_oil_temp,
                         "Coolant Temp. (Sensors: A)" => coolant_temp_sensors.0,
                         "Coolant Temp. (Sensors: B)" => coolant_temp_sensors.1,
-                        "Engine Oil Temp. (Sensors: A)" => engine_oil_temp_sensors.0,
-                        "Engine Oil Temp. (Sensors: B)" => engine_oil_temp_sensors.1,
                     );
                 }
                 1 => {
