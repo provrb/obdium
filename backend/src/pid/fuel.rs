@@ -200,8 +200,10 @@ impl OBD {
 
     pub fn evap_system_vapor_pressure(&mut self) -> Scalar {
         self.query(Command::new_pid(b"0132")).map_no_data(|r| {
+            // Signed 16-bit value (two's complement)
+            let raw = i16::from_be_bytes([r.a_value() as u8, r.b_value() as u8]);
             Scalar::new(
-                ((256.0 * r.a_value()) + r.b_value()) / 4.0,
+                raw as f32 / 4.0,
                 Unit::Pascal,
                 Some(self.unit_preferences),
             )
