@@ -512,9 +512,14 @@ pub fn listen_send_dtcs(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
 
 pub fn listen_clear_dtcs(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
     let obd_arc = Arc::clone(obd);
+    let window_arc = Arc::clone(window);
     for_connection(window.listen("clear-dtcs", move |_| {
         let mut obd = obd_arc.lock().unwrap();
-        let _ = obd.clear_trouble_codes();
+        let result = obd.clear_trouble_codes();
+        if let Err(err) = &result {
+            println!("when clearing codes: {err}");
+        }
+        let _ = window_arc.emit("clear-dtcs-result", result.is_ok());
     }));
 }
 

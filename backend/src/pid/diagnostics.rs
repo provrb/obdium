@@ -446,15 +446,24 @@ impl OBD {
     }
 
     pub fn clear_trouble_codes(&mut self) -> Result<(), Error> {
-        let response = self.query(Command::new_svc(b"04"));
-        let raw = response.formatted_response.unwrap_or_default();
-
-        // positive response
-        if raw == "44" {
+        let raw = self.request_raw("04");
+        if OBD::clear_accepted(&raw) {
             Ok(())
         } else {
-            Err(Error::DTCClearFailed(raw))
+            Err(Error::DTCClearFailed(raw.trim().replace(['\r', '\n'], " ")))
         }
+    }
+
+    /// Whether the reply to service 04 means the codes were cleared: at least
+    /// one ECU accepted (`44`) and none refused (`7F 04 xx`).
+    fn clear_accepted(raw: &str) -> bool {
+        let replies = reassemble_iso_tp(raw);
+        let accepted = replies.iter().any(|(_, p, _)| p.first() == Some(&0x44));
+        // 7F 04 78 only means "still working on it", the real answer follows.
+        let refused = replies
+            .iter()
+            .any(|(_, p, _)| p.starts_with(&[0x7F, 0x04]) && p.get(2) != Some(&0x78));
+        accepted && !refused
     }
 
     // See https://en.wikipedia.org/wiki/OBD-II_PIDs#Service_01_PID_01
@@ -964,6 +973,34 @@ mod dtc_tests {
             names(&OBD::decode_trouble_codes(raw, 0x43, false)),
             ["P0133", "P0300"]
         );
+    }
+
+    #[test]
+    fn clear_is_accepted_by_every_ecu() {
+        for raw in [
+            "7E8 01 44 \r\r",
+            "7E8 01 44 \r7E9 01 44 \r\r",
+            "18 DA F1 10 01 44 \r\r",
+            "48 6B 10 44 07 \r\r",
+            "44 \r\r",
+            "7E8 03 7F 04 78 \r7E8 01 44 \r\r",
+        ] {
+            assert!(OBD::clear_accepted(raw), "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn clear_is_refused_or_unanswered() {
+        for raw in [
+            "",
+            "NO DATA\r\r",
+            "7E8 03 7F 04 22 \r\r",
+            "7E8 01 44 \r7E9 03 7F 04 22 \r\r",
+            "7E8 03 7F 04 78 \r\r",
+            "7E8 04 43 01 44 00 \r\r",
+        ] {
+            assert!(!OBD::clear_accepted(raw), "{raw:?}");
+        }
     }
 
     #[test]
