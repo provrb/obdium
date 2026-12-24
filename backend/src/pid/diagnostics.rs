@@ -467,7 +467,7 @@ impl OBD {
             return [Test::no_data(); 3];
         }
 
-        let byte = response.a_value() as u32;
+        let byte = response.b_value() as u32;
 
         // "For bits indicating test availability a bit set to 1
         // indicates available, whilst for bits indicating test completeness
