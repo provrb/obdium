@@ -51,8 +51,12 @@ impl OBD {
         let map = self.intake_manifold_abs_pressure();
         let baro = self.abs_barometric_pressure();
 
-        // result in kPa, gets converted to PSI. if conversion fails, do no data
-        // conversion never fail. map and baro will always be Unit::Kilopascal
+        // Without both readings, the difference would be a wrong boost value.
+        if map.unit == Unit::NoData || baro.unit == Unit::NoData {
+            return Scalar::no_data();
+        }
+
+        // Both are in the preferred pressure unit. Boost is always shown in PSI.
         (map - baro).convert(Unit::PSI).unwrap_or(Scalar::no_data())
     }
 

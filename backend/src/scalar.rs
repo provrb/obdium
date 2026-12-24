@@ -157,6 +157,8 @@ impl Scalar {
         use Unit::*;
 
         match (&self.unit, target_unit) {
+            (from, to) if *from == to => Some(self.clone()),
+
             // Distance and speed
             (Kilometers, Meters) => Some(Scalar::new(self.value * 1000.0, Meters, None)),
             (Meters, Kilometers) => Some(Scalar::new(self.value / 1000.0, Kilometers, None)),
@@ -203,6 +205,8 @@ impl Scalar {
             (PSI, KiloPascal) => Some(Scalar::new(self.value * 6.895, Unit::KiloPascal, None)),
             (KiloPascal, Pascal) => Some(Scalar::new(self.value * 1000.0, Unit::Pascal, None)),
             (Pascal, KiloPascal) => Some(Scalar::new(self.value / 1000.0, Unit::KiloPascal, None)),
+            (Pascal, PSI) => Some(Scalar::new(self.value / 6895.0, Unit::PSI, None)),
+            (PSI, Pascal) => Some(Scalar::new(self.value * 6895.0, Unit::Pascal, None)),
 
             (_, _) => None,
         }
