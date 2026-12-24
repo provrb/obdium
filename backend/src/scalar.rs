@@ -169,12 +169,12 @@ impl Scalar {
                 Some(Scalar::new(self.value * 1.609, target_unit, None))
             }
 
-            (Kilometers, Feet) => Some(Scalar::new(self.value * 83281.0, Feet, None)),
-            (Feet, Kilometers) => Some(Scalar::new(self.value / 83281.0, Kilometers, None)),
+            (Kilometers, Feet) => Some(Scalar::new(self.value * 3280.84, Feet, None)),
+            (Feet, Kilometers) => Some(Scalar::new(self.value / 3280.84, Kilometers, None)),
 
             // Temperature
             (Celsius, Fahrenheit) => Some(Scalar::new((self.value * 1.8) + 32.0, Fahrenheit, None)),
-            (Fahrenheit, Celsius) => Some(Scalar::new((self.value - 32.0) * 1.8, Celsius, None)),
+            (Fahrenheit, Celsius) => Some(Scalar::new((self.value - 32.0) / 1.8, Celsius, None)),
 
             // Time
             (Seconds, Minutes) => Some(Scalar::new(self.value / 60.0, Minutes, None)),
@@ -305,5 +305,32 @@ impl UnitPreferences {
     }
     pub fn set_flow_rate(&mut self, new: Unit) {
         self.flow_rate = new;
+    }
+}
+
+#[cfg(test)]
+mod conversion_tests {
+    use super::*;
+
+    fn assert_converts(value: f32, from: Unit, expected: f32, to: Unit) {
+        let result = Scalar::new(value, from, None).convert(to).unwrap();
+        assert_eq!(result.unit, to);
+        assert!(
+            (result.value - expected).abs() < 0.01,
+            "{value} {from:?} gave {} {to:?}, expected {expected}",
+            result.value
+        );
+    }
+
+    #[test]
+    fn kilometers_and_feet() {
+        assert_converts(1.0, Unit::Kilometers, 3280.84, Unit::Feet);
+        assert_converts(3280.84, Unit::Feet, 1.0, Unit::Kilometers);
+    }
+
+    #[test]
+    fn celsius_and_fahrenheit() {
+        assert_converts(212.0, Unit::Fahrenheit, 100.0, Unit::Celsius);
+        assert_converts(100.0, Unit::Celsius, 212.0, Unit::Fahrenheit);
     }
 }
