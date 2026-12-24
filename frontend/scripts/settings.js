@@ -29,6 +29,12 @@ function importSettings() {
   if (!settings)
     settings = defaultUserSettings 
 
+  // Older versions saved a unit name that the backend rejects.
+  if (settings.unitPreferences?.pressure === "Kilopascal") {
+    settings.unitPreferences.pressure = "KiloPascal";
+    localStorage.setItem("userSettings", JSON.stringify(settings));
+  }
+
   if (!settings.connectionConfig) {
     settings.connectionConfig = window.connectionConfig;
   }
