@@ -1,0 +1,8 @@
+/src/main/**/generated
+/src/main/jniLibs/**/*.so
+/src/main/assets/tauri.conf.json
+/tauri.build.gradle.kts
+/proguard-tauri.pro
+/tauri.properties
+# Copied from data/ on every build (demo data may hold recordings).
+/src/main/assets/

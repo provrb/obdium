@@ -2,11 +2,13 @@ const { listen, emit } = window.__TAURI__.event;
 import {
   appendTerminalOutput,
   addNotification,
+  clearObdView,
 } from "./features.js";
 import {
   saveConnectionConfig,
   updateUnitConversionDropdowns,
 } from "./settings.js";
+import { updateReading } from "./dashboard.js";
 
 const connectionLabel = document.getElementById("connection-label");
 const connectionIcon = document.getElementById("connection-icon");
@@ -17,86 +19,8 @@ const disconnectButton = document.getElementById("btn-disconnect");
 const demoStatus = document.getElementById("demo-status");
 
 listen("update-card", (event) => {
-  const cards = document.querySelectorAll(".card");
-  const exists = Array.from(cards).some((card) => {
-    return card.textContent.includes(event.payload.name);
-  });
-
   if (window.obdViewPaused) return;
-
-  // create card if it doesnt exist
-  if (!exists) {
-    const container = document.querySelector(".grid");
-    if (!container) return;
-
-    // create the card
-    // has a header, value, and then unit
-    const card = document.createElement("div");
-    const h3 = document.createElement("h3");
-    const valueDiv = document.createElement("div");
-    const unitSpan = document.createElement("span");
-
-    card.className = "card";
-    valueDiv.className = "value";
-    unitSpan.className = "unit";
-
-    h3.textContent = event.payload.name;
-    unitSpan.textContent =
-      event.payload.unit.toLowerCase() === "no data" ? "" : event.payload.unit;
-
-    // if the unit is no data meaning that scalar has 'no data'
-    // (see backend docs), then display 'N/A' for value
-    const valueText =
-      event.payload.unit.toLowerCase() === "no data"
-        ? "N/A"
-        : event.payload.value.toString();
-
-    // add value and unit to one div to align horizontally
-    valueDiv.appendChild(document.createTextNode(valueText + " "));
-    valueDiv.appendChild(unitSpan);
-
-    // append elements to card
-    card.appendChild(h3);
-    card.appendChild(valueDiv);
-
-    container.appendChild(card);
-
-    return;
-  }
-
-  cards.forEach((card) => {
-    // Don't update card data.
-    if (card.classList.contains("dimmed")) {
-      return;
-    }
-
-    const h3 = card.querySelector("h3");
-    if (!h3) return;
-
-    const title = h3.textContent?.toLowerCase();
-    if (title == event.payload.name.toLowerCase()) {
-      const valueElem = card.querySelector(".value");
-
-      if (valueElem) {
-        const textNode = Array.from(valueElem.childNodes).find(
-          (node) => node.nodeType === Node.TEXT_NODE,
-        );
-
-        if (textNode) {
-          textNode.textContent =
-            event.payload.unit.toLowerCase() === "no data"
-              ? "N/A "
-              : event.payload.value.toString() + " ";
-
-          const unitElem = valueElem.querySelector(".unit");
-          unitElem.textContent =
-            event.payload.unit.toLowerCase() === "no data"
-              ? ""
-              : event.payload.unit;
-        }
-      }
-    }
-  });
+  updateReading(event.payload);
 
   // update any graphs that might be using this
   emit("update-graphs", {
@@ -133,18 +57,18 @@ function showVehicleState(payload, notify) {
   if (payload.vehicleResponding === false) {
     connectionLabel.textContent = "ELM327 CONNECTED · VEHICLE NOT RESPONDING";
     status.textContent =
-      "ADAPTER CONNECTED THROUGH " +
+      "Adapter connected through " +
       port +
       ", BUT THE VEHICLE IS NOT RESPONDING. IS THE IGNITION ON?";
     connectionIcon.src = "/assets/icons/connected.png";
     connectionIcon.classList.add("vehicle-quiet");
-    if (notify) addNotification("VEHICLE NOT RESPONDING", payload.message);
+    if (notify) addNotification("Vehicle not responding", payload.message);
   } else {
-    connectionLabel.textContent = "ELM327 CONNECTED VIA " + port;
-    status.textContent = "CONNECTED THROUGH SERIAL PORT " + port;
+    connectionLabel.textContent = "ELM327 connected via " + port;
+    status.textContent = "Connected through serial port " + port;
     connectionIcon.src = "/assets/icons/connected.png";
     connectionIcon.classList.remove("vehicle-quiet");
-    if (notify) addNotification("VEHICLE RESPONDING", payload.message);
+    if (notify) addNotification("Vehicle responding", payload.message);
   }
 }
 
@@ -195,12 +119,12 @@ listen("connection-status", async (event) => {
       protocol: parseInt(protocol),
     };
 
-    addNotification("CONNECTED VIA ELM", event.payload.message);
+    addNotification("Connected via ELM", event.payload.message);
 
     saveConnectionConfig();
 
     if (window.autoCheckCodes) {
-      emit("get-dtcs");
+      emit("get-dtcs", { allModules: Boolean(window.scanAllModules) });
     }
 
     if (window.unitPreferences) {
@@ -224,22 +148,31 @@ listen("connection-status", async (event) => {
       connectButton.disabled = false;
       if (event.payload.message) {
         status.textContent = event.payload.message.toUpperCase();
-        addNotification("COULD NOT CONNECT", event.payload.message);
+        addNotification("Could not connect", event.payload.message);
       }
       return;
     }
 
-    connectionLabel.textContent = "ELM327 NOT CONNECTED";
-    status.textContent = "NO CONNECTION ESTABLISHED";
+    connectionLabel.textContent = "ELM327 not connected";
+    status.textContent = "No connection established";
     connectionIcon.src = "/assets/icons/not-connected.png";
     connectionIcon.classList.remove("vehicle-quiet");
     window.connected = false;
+    clearObdView();
+
+    // Clear vehicle identification and any decoded VIN details on disconnect.
+    document.querySelector(".car-model").textContent = "Unavailable";
+    document.querySelector(".vin").textContent = "VIN: ?????????????????";
+    document.getElementById("vin-container").innerHTML = "";
+    document.getElementById("vin-export").disabled = true;
+    document.querySelector(".vin-input").value = "";
+
     recordResponses.disabled = true;
     replayResponses.disabled = true;
     connectButton.disabled = false;
     disconnectButton.disabled = true;
 
-    addNotification("DISCONNECTED FROM ELM", event.payload.message);
+    addNotification("Disconnected from ELM", event.payload.message);
 
     if (demoStatus.style.display !== "none") demoStatus.style.display = "none";
   }
@@ -251,6 +184,8 @@ listen("connection-status", async (event) => {
 const serialPortMenu = document.getElementById("serial-port-dropdown-menu");
 const serialPortSelected = document.getElementById("serial-port-selected");
 const baudRateSelected = document.getElementById("baud-rate-selected");
+// Where most Wi-Fi ELM327 adapters listen (see backend/src/tcp.rs).
+const WIFI_DEFAULT_ADDRESS = "tcp://192.168.0.10:35000";
 
 listen("update-serial-ports", (event) => {
   serialPortMenu.innerHTML = "";
@@ -294,6 +229,15 @@ listen("update-serial-ports", (event) => {
     });
   }
 
+  // Wi-Fi ELM327 adapters are not serial ports, so the scan cannot find
+  // them. Offer the address almost all of them use; another address can be
+  // typed under OTHER PORT (as IP:PORT).
+  const wifiOption = document.createElement("li");
+  wifiOption.textContent = WIFI_DEFAULT_ADDRESS;
+  wifiOption.dataset.value = WIFI_DEFAULT_ADDRESS;
+  wifiOption.classList.add("port-wifi");
+  serialPortMenu.appendChild(wifiOption);
+
   // Last entry: a port the computer does not list, such as a virtual port
   // or a symlink. It looks like any other entry until it is clicked, then
   // becomes a field to type the name into.
@@ -305,7 +249,7 @@ listen("update-serial-ports", (event) => {
 
   const otherInput = document.createElement("input");
   otherInput.type = "text";
-  otherInput.placeholder = "PORT NAME";
+  otherInput.placeholder = "Port name or IP:port";
   otherInput.spellcheck = false;
   otherInput.autocomplete = "off";
 
@@ -375,7 +319,7 @@ const exportButton = document.getElementById("vin-export");
 // show vehicle info if no error
 listen("decode-vin-result", (event) => {
   const data = event.payload;
-  addNotification("VIN DECODING", data.error_msg);
+  addNotification("VIN decoding", data.error_msg);
 
   const container = document.getElementById("vin-container");
   if (!container) {

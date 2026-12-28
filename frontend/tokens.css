@@ -1,0 +1,23 @@
+/* One place for the look of the app. The colours of the states follow the
+   telltales on a car's instrument panel: blue is active, green is fine,
+   amber wants attention, red is a fault. */
+:root {
+  --bg: #0d131b;
+  --surface: #161f2b;
+  --surface-2: #1f2a38;
+  --line: #2b394b;
+  --text: #eef3f8;
+  --text-2: #b9c6d6;
+  --muted: #8597ad;
+  --faint: #5d6e85;
+  --accent: #4da3ff;
+  --accent-soft: rgba(77, 163, 255, 0.14);
+  --ok: #3ddc97;
+  --warn: #ffb547;
+  --danger: #ff6470;
+
+  --radius: 18px;
+  --radius-sm: 12px;
+  --control: 40px;
+  color-scheme: dark;
+}

@@ -15,6 +15,10 @@
     <script type="module" src="scripts/pids.js"></script>
     <script type="module" src="scripts/readiness.js"></script>
     <script type="module" src="scripts/dtcs.js"></script>
+    <script type="module" src="scripts/nav.js"></script>
+    <script type="module" src="scripts/header.js"></script>
+    <script type="module" src="scripts/records.js"></script>
+    <link rel="stylesheet" href="tokens.css" />
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="layout.css" />
     <link rel="stylesheet" href="scrollbar.css" />
@@ -31,17 +35,21 @@
     <link rel="stylesheet" href="components/dtcs.css" />
 
     <link rel="stylesheet" href="fonts.css" />
+    <link rel="stylesheet" href="components/dashboard.css" />
+    <link rel="stylesheet" href="components/records.css" />
+    <link rel="stylesheet" href="components/theme.css" />
+    <link rel="stylesheet" href="components/mobile.css" />
+    <link rel="stylesheet" href="components/header.css" />
   </head>
 
   <body>
     <div class="demo-status" id="demo-status" style="display: none">
-      <label>DEMO MODE ACTIVE | READING FAKE DATA</label>
+      <label>Demo mode active | reading fake data</label>
     </div>
 
     <div class="sidebar">
       <button
         class="sidebar-button"
-        data-tooltip="CONNECT"
         data-screen="connect-settings"
       >
         <svg
@@ -63,10 +71,10 @@
           <path d="m10 14 5 2 3.5-3.5" />
           <path d="m18 12 1-1 1 1-1 1Z" />
         </svg>
+        <span>Connect</span>
       </button>
       <button
-        class="sidebar-button"
-        data-tooltip="VIN DECODING"
+        class="sidebar-button nav-secondary"
         data-screen="vin"
       >
         <svg
@@ -86,10 +94,10 @@
           <path d="M6 4h1a2 2 0 0 1 2 2 2 2 0 0 1 2-2h1" />
           <path d="M9 6v12" />
         </svg>
+        <span>VIN</span>
       </button>
       <button
         class="sidebar-button"
-        data-tooltip="OBD DASHBOARD"
         data-screen="dashboard"
       >
         <svg
@@ -106,10 +114,10 @@
           <path d="m12 14 4-4" />
           <path d="M3.34 19a10 10 0 1 1 17.32 0" />
         </svg>
+        <span>Dashboard</span>
       </button>
       <button
         class="sidebar-button"
-        data-tooltip="TROUBLE CODES"
         data-screen="view-dtcs"
       >
         <svg
@@ -129,10 +137,10 @@
           <path d="M12 9v4" />
           <path d="M12 17h.01" />
         </svg>
+        <span>Codes</span>
       </button>
       <button
-        class="sidebar-button"
-        data-tooltip="I/M READINESS TESTS"
+        class="sidebar-button nav-secondary"
         data-screen="readiness-tests"
       >
         <svg
@@ -152,10 +160,10 @@
           />
           <path d="m9 14 2 2 4-4" />
         </svg>
+        <span>Readiness</span>
       </button>
       <!-- <button
-        class="sidebar-button"
-        data-tooltip="OBD TESTS"
+        class="sidebar-button nav-secondary"
         data-screen="tests"
       >
         <svg
@@ -175,10 +183,10 @@
           <path d="M6.453 15h11.094" />
           <path d="M8.5 2h7" />
         </svg>
+        <span>Tests</span>
       </button> -->
       <button
-        class="sidebar-button"
-        data-tooltip="VIEW PIDS"
+        class="sidebar-button nav-secondary"
         data-screen="edit"
       >
         <svg
@@ -196,10 +204,10 @@
           <path d="M21 9H3" />
           <path d="M21 15H3" />
         </svg>
+        <span>PIDs</span>
       </button>
       <button
         class="sidebar-button"
-        data-tooltip="VIEW GRAPHS"
         data-screen="graphs"
       >
         <svg
@@ -217,11 +225,11 @@
             d="M7.5 14.25v2.25m3-4.5v4.5m3-6.75v6.75m3-9v9M6 20.25h12A2.25 2.25 0 0 0 20.25 18V6A2.25 2.25 0 0 0 18 3.75H6A2.25 2.25 0 0 0 3.75 6v12A2.25 2.25 0 0 0 6 20.25Z"
           />
         </svg>
+        <span>Graphs</span>
       </button>
       <div style="flex: 1 1 auto"></div>
       <button
-        class="sidebar-button"
-        data-tooltip="AGENT (MCP)"
+        class="sidebar-button nav-secondary"
         data-screen="agent"
         id="agent-sidebar-button"
       >
@@ -244,10 +252,17 @@
           <path d="M9 13v2" />
         </svg>
         <span class="agent-badge" id="agent-badge"></span>
+        <span>Agent</span>
+      </button>
+      <button class="sidebar-button nav-secondary" data-screen="records">
+        <svg class="sidebar-button-img" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+          <circle cx="12" cy="12" r="9" />
+          <circle cx="12" cy="12" r="3.5" fill="currentColor" />
+        </svg>
+        <span>Records</span>
       </button>
       <button
-        class="sidebar-button"
-        data-tooltip="TERMINAL"
+        class="sidebar-button nav-secondary"
         data-screen="terminal"
       >
         <svg
@@ -264,10 +279,10 @@
           <rect width="18" height="18" x="3" y="3" rx="2" />
           <path d="m10 8 4 4-4 4" />
         </svg>
+        <span>Terminal</span>
       </button>
       <button
-        class="sidebar-button"
-        data-tooltip="SETTINGS"
+        class="sidebar-button nav-secondary"
         data-screen="settings"
       >
         <svg
@@ -286,11 +301,19 @@
           />
           <circle cx="12" cy="12" r="3" />
         </svg>
+        <span>Settings</span>
+      </button>
+      <button class="nav-more" id="nav-more" aria-expanded="false">
+        <svg class="sidebar-button-img" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg>
+        <span>More</span>
       </button>
     </div>
 
     <div class="main">
       <div class="header">
+        <button class="header-toggle" id="header-toggle" aria-expanded="false" aria-label="Show vehicle details">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+        </button>
         <div class="info">
           <div class="connection">
             <img
@@ -298,9 +321,9 @@
               src="/assets/icons/not-connected.png"
               alt="Connectivity"
             />
-            <span id="connection-label">ELM327 NOT CONNECTED</span>
+            <span id="connection-label">ELM327 not connected</span>
           </div>
-          <div class="car-model">UNAVAILABLE</div>
+          <div class="car-model">Unavailable</div>
           <div class="vin">VIN: ?????????????????</div>
         </div>
         <div class="search-container" id="search-container">
@@ -323,7 +346,7 @@
             class="search"
             id="search"
             type="text"
-            placeholder="SEARCH"
+            placeholder="Search"
             spellcheck="false"
             autocomplete="off"
           />
@@ -335,15 +358,15 @@
       </div>
 
       <div id="connect-settings" class="screen" style="display: none">
-        <div id="connect-header" class="screen-label">CONNECTION SETTINGS</div>
+        <div id="connect-header" class="screen-label">Connection settings</div>
 
         <div class="connection-details" id="connection-details">
-          NO CONNECTION ESTABLISHED
+          No connection established
         </div>
 
         <div class="form-row">
           <div class="dropdown" id="protocol-dropdown">
-            <label>OBD-II PROTOCOL</label>
+            <label>OBD-II protocol</label>
             <button
               class="dropdown-toggle"
               id="protocol-selected"
@@ -367,7 +390,7 @@
 
           <div class="dropdown" id="serial-port-dropdown">
             <div class="label-row">
-              <label>SERIAL PORT COM</label>
+              <label>Serial port COM</label>
               <button class="refresh" id="refresh-serial-ports">
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
@@ -402,7 +425,7 @@
           </div>
 
           <div class="dropdown" id="baud-rate-dropdown">
-            <label>BAUD RATE</label>
+            <label>Baud rate</label>
             <button
               class="dropdown-toggle"
               id="baud-rate-selected"
@@ -423,9 +446,9 @@
         </div>
 
         <div class="button-row">
-          <button class="btn connect" id="btn-connect">CONNECT</button>
+          <button class="btn connect" id="btn-connect">Connect</button>
           <button class="btn disconnect" id="btn-disconnect" disabled>
-            DISCONNECT
+            Disconnect
           </button>
         </div>
 
@@ -445,66 +468,66 @@
             <path d="M12 16v-4" />
             <path d="M12 8h.01" />
           </svg>
-          CHOOSE A SERIAL PORT AND CLICK 'CONNECT'. IF YOUR ADAPTER'S PORT SAYS
-          'NO REPLY', YOU CAN STILL PICK IT AND SET THE BAUD RATE YOURSELF.
+          Choose a serial port and click 'connect'. If your adapter's port says
+          'no reply', you can still pick it and set the baud rate yourself.
+          For a Wi-Fi adapter, join its Wi-Fi network and pick the 'Wi-Fi'
+          entry, or type its IP:port under 'other port'.
         </div>
       </div>
 
       <div id="dashboard" class="screen" style="display: flex">
-        <div id="dashboard-header" class="screen-label">OBD OVERVIEW</div>
-        <div class="connection-details">MONITOR REAL-TIME VEHICLE OBD VALUES</div>
+        <div id="dashboard-header" class="screen-label">OBD overview</div>
+        <div class="connection-details">Monitor real-time vehicle OBD values</div>
         <div class="button-row" style="margin-bottom: 20px">
           <div
             class="btn"
             id="obd-pause"
-            style="background-color: #1f1f1f; width: 105px; margin-top: -5px"
           >
-            PAUSE
+            Pause
           </div>
           <div
             class="btn"
             id="obd-clear"
-            style="background-color: #1f1f1f; width: 105px; margin-top: -5px"
           >
-            CLEAR
+            Clear
           </div>
         </div>
 
-        <div class="grid" id="dashboard-cards" style="display: grid"></div>
+        <div class="grid" id="dashboard-cards"></div>
       </div>
 
       <div id="view-dtcs" class="screen" style="display: none">
-        <div id="dtc-header" class="screen-label">DIAGNOSTIC TROUBLE CODES</div>
+        <div id="dtc-header" class="screen-label">Diagnostic trouble codes</div>
         <div class="connection-details" id="dtc-summary">
-          SCAN FOR CODES, SEE WHAT THEY MEAN, CLEAR THEM, OR EXPORT TO FILE
+          Scan for codes, see what they mean, clear them, or export to file
         </div>
 
         <div class="pid-toolbar dtc-toolbar">
-          <button class="btn" id="dtc-scan-button">SCAN</button>
+          <button class="btn" id="dtc-scan-button">Scan</button>
           <button class="btn dtc-hold" id="dtc-clear-button" title="Hold to clear codes">
-            <span>CLEAR</span>
+            <span>Clear</span>
             <div class="btn-hold-fill" id="btn-hold-fill"></div>
           </button>
-          <button class="btn" id="dtc-log-file">EXPORT</button>
+          <button class="btn" id="dtc-log-file">Export</button>
           <div class="pid-filters" id="dtc-filters">
             <button class="pid-filter active" data-filter="all">
-              ALL <span class="pid-filter-count" data-count="all">0</span>
+              All <span class="pid-filter-count" data-count="all">0</span>
             </button>
             <button class="pid-filter" data-filter="STORED">
-              STORED <span class="pid-filter-count" data-count="STORED">0</span>
+              Confirmed (stored) <span class="pid-filter-count" data-count="STORED">0</span>
             </button>
             <button class="pid-filter" data-filter="PENDING">
-              PENDING <span class="pid-filter-count" data-count="PENDING">0</span>
+              Pending <span class="pid-filter-count" data-count="PENDING">0</span>
             </button>
             <button class="pid-filter" data-filter="PERMANENT">
-              PERMANENT
+              Permanent
               <span class="pid-filter-count" data-count="PERMANENT">0</span>
             </button>
           </div>
         </div>
 
         <div class="dtc-empty" id="dtc-empty">
-          CONNECT TO A VEHICLE AND PRESS SCAN TO READ ITS TROUBLE CODES.
+          Connect to a vehicle and press scan to read its trouble codes.
         </div>
         <div id="dtc-list" class="dtc-list"></div>
       </div>
@@ -512,25 +535,25 @@
       <!-- <div id="tests" class="screen" style="display: none"></div> -->
 
       <div id="edit" class="screen" style="display: none">
-        <div id="pid-list-header" class="screen-label">PID LIST</div>
+        <div id="pid-list-header" class="screen-label">PID list</div>
         <div class="connection-details" id="pid-summary">
-          CONNECT TO A VEHICLE TO SEE WHICH PIDS IT SUPPORTS
+          Connect to a vehicle to see which PIDS it supports
         </div>
 
         <div class="pid-toolbar">
-          <button class="btn" id="pid-add">ADD PID</button>
+          <button class="btn" id="pid-add">Add PID</button>
           <div class="pid-filters">
             <button class="pid-filter active" data-filter="all">
-              ALL<span class="pid-filter-count">0</span>
+              All<span class="pid-filter-count">0</span>
             </button>
             <button class="pid-filter" data-filter="supported">
-              SUPPORTED<span class="pid-filter-count">0</span>
+              Supported<span class="pid-filter-count">0</span>
             </button>
             <button class="pid-filter" data-filter="unsupported">
-              NOT SUPPORTED<span class="pid-filter-count">0</span>
+              Not supported<span class="pid-filter-count">0</span>
             </button>
             <button class="pid-filter" data-filter="custom">
-              CUSTOM<span class="pid-filter-count">0</span>
+              Custom<span class="pid-filter-count">0</span>
             </button>
           </div>
         </div>
@@ -538,18 +561,18 @@
         <form class="pid-form" id="pid-form" style="display: none">
           <div class="pid-form-fields">
             <div class="pid-form-field name">
-              <label for="pid-form-name">NAME</label>
+              <label for="pid-form-name">Name</label>
               <input
                 type="text"
                 id="pid-form-name"
-                placeholder="E.G. TRANS FLUID TEMP"
+                placeholder="E.g. Trans fluid temp"
                 maxlength="55"
                 spellcheck="false"
                 autocomplete="off"
               />
             </div>
             <div class="pid-form-field mode">
-              <label for="pid-form-mode">MODE</label>
+              <label for="pid-form-mode">Mode</label>
               <input
                 type="text"
                 id="pid-form-mode"
@@ -571,17 +594,17 @@
               />
             </div>
             <div class="pid-form-field equation">
-              <label for="pid-form-equation">EQUATION</label>
+              <label for="pid-form-equation">Equation</label>
               <input
                 type="text"
                 id="pid-form-equation"
-                placeholder="(256*A+B)/4"
+                placeholder="(256*a+b)/4"
                 spellcheck="false"
                 autocomplete="off"
               />
             </div>
             <div class="pid-form-field">
-              <span class="pid-form-label">UNIT</span>
+              <span class="pid-form-label">Unit</span>
               <div class="dropdown">
                 <button
                   type="button"
@@ -597,7 +620,7 @@
                     <li data-value="RPM">RPM</li>
                     <li data-value="°C">°C</li>
                     <li data-value="°F">°F</li>
-                    <li data-value="°">° (DEGREES)</li>
+                    <li data-value="°">° (degrees)</li>
                     <li data-value="kPa">KPA</li>
                     <li data-value="Pa">PA</li>
                     <li data-value="PSI">PSI</li>
@@ -625,17 +648,17 @@
               </div>
             </div>
             <div class="pid-form-field">
-              <span class="pid-form-label">COMMAND</span>
+              <span class="pid-form-label">Command</span>
               <div class="pid-form-command" id="pid-form-command">--</div>
             </div>
           </div>
           <div class="pid-form-footer">
             <div class="pid-form-hint" id="pid-form-hint"></div>
             <button type="button" class="btn" id="pid-form-cancel">
-              CANCEL
+              Cancel
             </button>
             <button type="submit" class="btn" id="pid-form-track" disabled>
-              TRACK PID
+              Track PID
             </button>
           </div>
         </form>
@@ -646,15 +669,15 @@
 
       <div id="readiness-tests" class="screen" style="display: none">
         <div id="readiness-tests-header" class="screen-label">
-          I/M READINESS TESTS
+          I/M readiness tests
         </div>
         <div class="connection-details" id="readiness-summary">
-          VIEW STATUS OF INSPECTION/MAINTENANCE TESTS
+          View status of inspection/maintenance tests
         </div>
         <div class="button-row">
-          <button id="readiness-test-refresh" class="btn">REFRESH</button>
+          <button id="readiness-test-refresh" class="btn">Refresh</button>
           <button id="readiness-test-export" class="btn" disabled>
-            EXPORT
+            Export
           </button>
         </div>
         <div
@@ -668,16 +691,16 @@
           ></div>
         </div>
         <div class="readiness-empty" id="readiness-empty">
-          CONNECT TO A VEHICLE TO SEE WHICH OF ITS EMISSIONS SELF-TESTS HAVE
-          FINISHED RUNNING.
+          Connect to a vehicle to see which of its emissions self-tests have
+          finished running.
         </div>
         <div id="readiness-tests-list" class="readiness-list"></div>
       </div>
 
       <div id="graphs" class="screen" style="display: none">
-        <div id="graphs-header" class="screen-label">GRAPHS</div>
+        <div id="graphs-header" class="screen-label">Graphs</div>
         <div class="connection-details">
-          VISUALIZE VARIOUS OBD DATA OVER TIME
+          Visualize various OBD data over time
         </div>
 
         <div class="graphs">
@@ -694,31 +717,29 @@
 
           <div class="graph-area" id="graph-area" data-count="0">
             <div class="graph-empty" id="graph-empty">
-              CLICK A READING ON THE LEFT TO GRAPH IT.<br />YOU CAN HAVE UP TO
-              FOUR OPEN AT ONCE.
+              Click a reading on the left to graph it.<br />You can have up to
+              four open at once.
             </div>
           </div>
         </div>
       </div>
 
       <div id="vin" class="screen" style="display: none">
-        <div id="vin-decoding-header" class="screen-label">VIN DECODING</div>
-        <div class="connection-details">INPUT VIN TO RETRIEVE SPECIFIC VEHICLE DETAILS</div>
+        <div id="vin-decoding-header" class="screen-label">VIN decoding</div>
+        <div class="connection-details">Input VIN to retrieve specific vehicle details</div>
         <div class="button-row" style="margin-bottom: 20px">
           <button
             id="vin-export"
             disabled
             class="btn"
-            style="background-color: #1f1f1f; width: 140px; margin-top: -5px"
           >
-            EXPORT
+            Export
           </button>
           <button
             id="vin-decode-start"
             class="btn"
-            style="background-color: #1f1f1f; width: 140px; margin-top: -5px"
           >
-            DECODE
+            Decode
           </button>
           <input class="vin-input" type="text" placeholder="Enter VIN" />
         </div>
@@ -726,61 +747,67 @@
       </div>
 
       <div id="agent" class="screen" style="display: none">
-        <div class="screen-label">AGENT ACCESS (MCP)</div>
+        <div class="screen-label">Agent access (MCP)</div>
         <div class="connection-details" id="agent-status-line">
-          SERVER STOPPED
+          Server stopped
         </div>
 
         <div class="agent-panes">
           <div class="agent-setup">
-            <div class="agent-heading">SERVER</div>
+            <div class="agent-heading">Server</div>
             <div class="agent-server-row">
               <button class="btn connect agent-server-btn" id="agent-start">
-                START SERVER
+                Start server
               </button>
               <button
                 class="btn disconnect agent-server-btn"
                 id="agent-stop"
                 disabled
               >
-                STOP SERVER
+                Stop server
               </button>
             </div>
 
             <label class="switch agent-switch">
               <label class="settings-label" style="margin-left: 52px"
-                >LET AGENTS CHANGE THE VEHICLE</label
+                >Let agents change the vehicle</label
               >
               <input type="checkbox" id="agent-allow-writes" />
               <span class="slider"></span>
             </label>
             <div class="text-hint agent-switch-hint">
-              OFF: AGENTS CAN ONLY READ. ON: THEY CAN ALSO CLEAR TROUBLE CODES
-              AND SEND RAW COMMANDS.
+              Off: agents CAN only read. On: they CAN also clear trouble codes
+              and send raw commands.
             </div>
 
-            <div class="agent-heading">AGENTS</div>
+            <div class="agent-heading">Agents</div>
             <div class="agent-clients" id="agent-clients"></div>
           </div>
 
           <div class="agent-feed">
             <div class="agent-feed-header">
-              <div class="agent-heading">ACTIVITY</div>
-              <button class="agent-small-btn" id="agent-clear">CLEAR</button>
+              <div class="agent-heading">Activity</div>
+              <button class="agent-small-btn" id="agent-clear">Clear</button>
             </div>
             <div class="agent-activity" id="agent-activity">
               <div class="agent-empty" id="agent-empty">
-                NOTHING YET. ONCE A CONNECTED AGENT USES THE VEHICLE, EVERY
-                REQUEST IT MAKES SHOWS UP HERE.
+                Nothing yet. Once a connected agent uses the vehicle, every
+                request it makes shows up here.
               </div>
             </div>
           </div>
         </div>
       </div>
 
+      <div id="records" class="screen" style="display: none">
+        <div class="screen-label">Records</div>
+        <div class="connection-details">Readings are saved while you are connected. Export a drive to open it in a spreadsheet.</div>
+        <ul class="drive-list" id="drive-list"></ul>
+      </div>
+
       <div id="terminal" class="screen" style="display: none">
-        <div class="screen-label">TERMINAL</div>
-        <div class="connection-details">SEND COMMANDS VIA ELM</div>
+        <div class="screen-label">Terminal</div>
+        <div class="connection-details">Send commands via ELM</div>
         <div class="terminal-output" id="terminal-output"></div>
         <input
           type="text"
@@ -791,30 +818,27 @@
       </div>
 
       <div id="settings" class="screen" style="display: none">
-        <div id="settings-header" class="screen-label">PREFERENCES</div>
-        <div class="connection-details">CONFIGURE SAVED SETTINGS, OPTIONS, AND PREFERENCES</div>
+        <div id="settings-header" class="screen-label">Preferences</div>
+        <div class="connection-details">Configure saved settings, options, and preferences</div>
 
-        <div style="display: flex">
-          <div>
-            <div class="screen-label" style="margin-bottom: 8px">LOGGING</div>
+        <div class="settings-columns">
+          <div class="settings-panel">
+            <div class="screen-label" style="margin-bottom: 8px">Logging</div>
 
             <label class="switch">
-              <label class="settings-label" style="margin-left: 52px"
-                >RECORD OBD RESPONSES</label
+              <label class="settings-label">Record OBD responses</label
               >
               <input type="checkbox" id="record-responses" disabled />
               <span class="slider"></span>
             </label>
             <label class="switch">
-              <label class="settings-label" style="margin-left: 52px"
-                >REPLAY SAVED RESPONSES</label
+              <label class="settings-label">Replay saved responses</label
               >
               <input type="checkbox" id="replay-responses" disabled />
               <span class="slider"></span>
             </label>
             <label class="switch">
-              <label class="settings-label" style="margin-left: 52px"
-                >HIDE NOTIFICATIONS</label
+              <label class="settings-label">Hide notifications</label
               >
               <input type="checkbox" id="hide-notifications" />
               <span class="slider"></span>
@@ -824,74 +848,73 @@
               <label
                 class="btn"
                 id="log-file-button"
-                style="
-                  margin-top: 0;
-                  background-color: #1f1f1f;
-                  color: #625e68;
-                  width: 145px;
-                  font-weight: 700;
-                  font-size: 0.9rem;
-                  font-family: &quot;Montserrat&quot;;
-                "
               >
-                CHOOSE A FILE
+                Choose a file
               </label>
-              <label class="settings-label">LOG FILE PATH</label>
+              <label class="settings-label">Log file path</label>
             </div>
             <label
               id="log-file-path"
-              class="settings-label"
-              style="font-size: 0.6rem; margin-top: 4px; margin-bottom: 20px"
+              class="settings-label log-file-path"
             >
             </label>
             <input id="file-upload" type="file" />
           </div>
-          <div style="margin-left: 50px">
+          <div class="settings-panel">
             <div class="screen-label" style="margin-bottom: 8px">
-              DIAGNOSTICS
+              Diagnostics
             </div>
             <label class="switch">
-              <label class="settings-label" style="margin-left: 52px"
-                >SAVE TROUBLE CODES</label
+              <label class="settings-label">Save trouble codes</label
               >
               <input type="checkbox" id="save-dtcs" />
               <span class="slider"></span>
             </label>
             <label class="switch">
-              <label class="settings-label" style="margin-left: 52px"
-                >AUTO. CHECK FOR CODES</label
+              <label class="settings-label">Auto. Check for codes</label
               >
               <input type="checkbox" id="auto-check-codes" />
               <span class="slider"></span>
             </label>
+            <label class="switch" title="Also reads ABS, airbag, body and transmission codes over UDS (service 19). CAN vehicles only (most cars from 2008 on); skipped on older protocols.">
+              <label class="settings-label">Scan all modules (CAN)</label
+              >
+              <input type="checkbox" id="scan-all-modules" />
+              <span class="slider"></span>
+            </label>
             <label class="switch">
-              <label class="settings-label" style="margin-left: 52px"
-                >AUTO. CONNECT ON STARTUP</label
+              <label class="settings-label">Auto. Connect on startup</label
               >
               <input type="checkbox" id="auto-connect" />
               <span class="slider"></span>
             </label>
+            <label class="switch" title="Saves every reading while connected. See the Records screen.">
+              <label class="settings-label">Auto record drives</label>
+              <input type="checkbox" id="auto-record" checked />
+              <span class="slider"></span>
+            </label>
+            <label class="settings-label" for="engine-displacement" title="Used to estimate fuel use on cars without a MAF sensor.">
+              Engine size (litres)
+            </label>
+            <input type="number" id="engine-displacement" min="0.5" max="10" step="0.1" value="2.0" />
           </div>
-          <div style="margin-left: 150px">
-            <div class="screen-label" style="margin-bottom: 8px">PRIVACY</div>
+          <div class="settings-panel">
+            <div class="screen-label" style="margin-bottom: 8px">Privacy</div>
 
             <label class="switch">
-              <label class="settings-label" style="margin-left: 52px"
-                >SHOW PARTIAL VIN</label
+              <label class="settings-label">Show partial VIN</label
               >
               <input type="checkbox" id="hide-vin" />
               <span class="slider"></span>
             </label>
             <label class="switch">
-              <label class="settings-label" style="margin-left: 52px"
-                >DELETE LOGS ON EXIT APP</label
+              <label class="settings-label">Delete logs on exit app</label
               >
               <input type="checkbox" id="del-logs" />
               <span class="slider"></span>
             </label>
             <label class="switch" title="Hides code explanations and the Agent (MCP) screen">
-              <label class="settings-label" style="margin-left: 52px"
-                >HIDE AI FEATURES</label
+              <label class="settings-label">Hide AI features</label
               >
               <input type="checkbox" id="hide-ai" />
               <span class="slider"></span>
@@ -899,10 +922,10 @@
           </div>
         </div>
 
-        <div class="screen-label">UNIT CONVERSION</div>
-        <div style="display: flex">
-          <div class="dropdown" style="width: 150px; margin-bottom: 8px">
-            <div class="settings-label">SPEED</div>
+        <div class="screen-label">Unit conversion</div>
+        <div class="unit-grid">
+          <div class="dropdown">
+            <div class="settings-label">Speed</div>
             <button
               class="dropdown-toggle"
               data-target="speed"
@@ -915,8 +938,8 @@
               <li data-value="MilesPerHour">MPH</li>
             </ul>
           </div>
-          <div class="dropdown" style="width: 150px; margin-bottom: 8px">
-            <div class="settings-label">DISTANCE</div>
+          <div class="dropdown">
+            <div class="settings-label">Distance</div>
             <button
               class="dropdown-toggle"
               data-target="distance"
@@ -931,8 +954,8 @@
               <li data-value="Feet">FEET</li>
             </ul>
           </div>
-          <div class="dropdown" style="width: 150px; margin-bottom: 8px">
-            <div class="settings-label">TEMPERATURE</div>
+          <div class="dropdown">
+            <div class="settings-label">Temperature</div>
             <button
               class="dropdown-toggle"
               data-target="temperature"
@@ -945,8 +968,8 @@
               <li data-value="Fahrenheit">°F</li>
             </ul>
           </div>
-          <div class="dropdown" style="width: 150px; margin-bottom: 8px">
-            <div class="settings-label">TORQUE</div>
+          <div class="dropdown">
+            <div class="settings-label">Torque</div>
             <button
               class="dropdown-toggle"
               data-target="torque"
@@ -959,8 +982,8 @@
               <li data-value="FootPounds">FT-LB</li>
             </ul>
           </div>
-          <div class="dropdown" style="width: 150px; margin-bottom: 8px">
-            <div class="settings-label">PRESSURE</div>
+          <div class="dropdown">
+            <div class="settings-label">Pressure</div>
             <button
               class="dropdown-toggle"
               data-target="pressure"
@@ -974,8 +997,8 @@
               <li data-value="PSI">PSI</li>
             </ul>
           </div>
-          <div class="dropdown" style="width: 150px; margin-bottom: 8px">
-            <div class="settings-label">FLOW RATE</div>
+          <div class="dropdown">
+            <div class="settings-label">Flow rate</div>
             <button
               class="dropdown-toggle"
               data-target="flowRate"
@@ -990,7 +1013,7 @@
           </div>
         </div>
 
-        <div class="screen-label ai-settings-label" style="margin-top: 14px">CODE EXPLANATIONS</div>
+        <div class="screen-label ai-settings-label" style="margin-top: 14px">Code explanations</div>
         <div class="ai-settings">
           <div class="ai-settings-text">
             Pick the AI that writes code explanations on the Trouble Codes
@@ -1009,9 +1032,9 @@
               autocomplete="off"
               spellcheck="false"
             />
-            <button class="btn" id="ai-key-save">SAVE KEY</button>
-            <button class="btn" id="ai-key-remove" disabled>REMOVE</button>
-            <button class="btn" id="ai-key-get">GET A KEY</button>
+            <button class="btn" id="ai-key-save">Save key</button>
+            <button class="btn" id="ai-key-remove" disabled>Remove</button>
+            <button class="btn" id="ai-key-get">Get a key</button>
           </div>
           <div class="ai-key-status" id="ai-key-status"></div>
         </div>

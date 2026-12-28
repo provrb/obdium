@@ -102,24 +102,24 @@ function createRow(entry) {
 
   const tag = document.createElement("span");
   tag.className = "pid-row-tag";
-  tag.textContent = { supported: "SUPPORTED", unsupported: "NOT SUPPORTED", custom: "CUSTOM" }[entry.kind];
+  tag.textContent = { supported: "Supported", unsupported: "Not supported", custom: "Custom" }[entry.kind];
 
   main.append(name, code, tag);
 
   const details = document.createElement("div");
   details.className = "pid-row-details";
   details.append(
-    detail("MODE", `$${entry.mode}`.toUpperCase()),
+    detail("Mode", `$${entry.mode}`.toUpperCase()),
     detail("PID", entry.pid.toUpperCase()),
-    detail("COMMAND", `${entry.mode}${entry.pid}`.toUpperCase()),
-    detail("EQUATION", entry.equation),
-    detail("UNIT", entry.unit),
+    detail("Command", `${entry.mode}${entry.pid}`.toUpperCase()),
+    detail("Equation", entry.equation),
+    detail("Unit", entry.unit),
   );
 
   if (entry.kind === "custom") {
     const remove = document.createElement("button");
     remove.className = "pid-row-remove";
-    remove.textContent = "REMOVE";
+    remove.textContent = "Remove";
     remove.addEventListener("click", () => removeCustomPid(entry.name));
     details.appendChild(remove);
   }
@@ -178,7 +178,7 @@ function render() {
   }
 
   if (indexPids.length === 0) {
-    summary.textContent = "CONNECT TO A VEHICLE TO SEE WHICH PIDS IT SUPPORTS";
+    summary.textContent = "Connect to a vehicle to see which PIDS it supports";
   } else {
     summary.textContent = `THIS VEHICLE SUPPORTS ${counts.supported} OF ${indexPids.length} KNOWN PIDS`;
   }
@@ -210,11 +210,11 @@ function applyFilter() {
   } else {
     emptyMessage.style.display = "";
     if (list.children.length === 0) {
-      emptyMessage.textContent = "NOTHING TO SHOW YET. CONNECT TO A VEHICLE, OR ADD A PID OF YOUR OWN.";
+      emptyMessage.textContent = "Nothing to show yet. Connect to a vehicle, or add a PID of your own.";
     } else if (filter === "custom" && customPids.length === 0) {
-      emptyMessage.textContent = "YOU HAVE NOT ADDED ANY PIDS. CLICK 'ADD PID' TO TRACK ONE OF YOUR OWN.";
+      emptyMessage.textContent = "You have not added any PIDS. Click 'add PID' to track one of your own.";
     } else {
-      emptyMessage.textContent = "NO PIDS MATCH.";
+      emptyMessage.textContent = "No PIDS match.";
     }
   }
 
@@ -222,7 +222,7 @@ function applyFilter() {
 }
 
 registerSearch("edit", {
-  placeholder: "SEARCH PIDS BY NAME OR CODE",
+  placeholder: "Search PIDS by name or code",
   apply: applyFilter,
 });
 
@@ -232,7 +232,7 @@ listen("update-pids", (event) => {
   const after = indexPids.filter((pid) => pid.supported).length;
 
   if (before !== after || list.children.length === 0) {
-    addNotification("PID INDEX", "Updated list of supported parameter ID's.");
+    addNotification("PID index", "Updated list of supported parameter ID's.");
   }
   render();
 });
@@ -281,17 +281,17 @@ function formValues() {
 
 // The first thing still wrong with the form, or null when it can be tracked.
 function formProblem({ name, mode, pid, equation }) {
-  if (!name) return "GIVE THE PID A NAME. IT BECOMES THE TITLE OF ITS CARD ON THE OBD OVERVIEW.";
+  if (!name) return "Give the PID a name. It becomes the title of its card on the OBD overview.";
   if (customPids.some((other) => other.name.toUpperCase() === name.toUpperCase())) {
-    return "YOU ALREADY HAVE A PID WITH THAT NAME.";
+    return "You already have a PID with that name.";
   }
-  if (!/^[0-9A-F]{2}$/.test(mode)) return "MODE IS TWO HEX DIGITS, FOR EXAMPLE 01 OR 22.";
-  if (!/^([0-9A-F]{2}){1,3}$/.test(pid)) return "PID IS TWO, FOUR OR SIX HEX DIGITS, FOR EXAMPLE 0C OR 1234.";
+  if (!/^[0-9A-F]{2}$/.test(mode)) return "Mode is two hex digits, for example 01 or 22.";
+  if (!/^([0-9A-F]{2}){1,3}$/.test(pid)) return "PID is two, four or six hex digits, for example 0c or 1234.";
   if (!equation) return "ENTER THE EQUATION THAT TURNS THE REPLY INTO A VALUE, FOR EXAMPLE (256*A+B)/4.";
   if (!/^[A-E0-9+\-*/%^().\s]+$/.test(equation)) {
     return "THE EQUATION CAN USE THE BYTES A TO E, NUMBERS, AND + - * / ( ).";
   }
-  if (!/[A-E]/.test(equation)) return "THE EQUATION NEEDS AT LEAST ONE REPLY BYTE: A, B, C, D OR E.";
+  if (!/[A-E]/.test(equation)) return "The equation needs at least one reply byte: a, b, c, d or e.";
   return null;
 }
 
@@ -350,7 +350,7 @@ form.addEventListener("submit", (event) => {
   customPids.push(customPid);
   saveCustomPids();
   emit("track-custom-pid", customPid);
-  addNotification("CUSTOM PID", `Now tracking ${customPid.name} on the OBD Overview.`);
+  addNotification("Custom PID", `Now tracking ${customPid.name} on the OBD Overview.`);
 
   closeForm();
   render();

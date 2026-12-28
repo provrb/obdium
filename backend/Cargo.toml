@@ -3,6 +3,10 @@ name = "obdium"
 version = "1.6.0"
 edition = "2021"
 
+[lib]
+# The extra crate types are what Android (and iOS) load.
+crate-type = ["staticlib", "cdylib", "rlib"]
+
 [dependencies]
 serialport = "4.7.1"
 xz2 = { version = ">=0.1.7", features = ["static"] }

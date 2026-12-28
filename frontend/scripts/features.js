@@ -19,6 +19,8 @@ export async function connectElm(baudRate, serialPort, protocol) {
   const status = document.getElementById("connection-details");
 
   connectButton.disabled = true;
+  // Automatic may have to try every protocol, which is slow on older cars.
+  status.textContent = "CONNECTING… THIS CAN TAKE UP TO A MINUTE";
   emit("connect-elm", {
     serialPort: serialPort,
     baudRate: parseInt(baudRate),

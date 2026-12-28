@@ -17,6 +17,15 @@ const exportButton = document.getElementById("readiness-test-export");
 
 // Tests as last reported: { name, available, complete }
 let tests = [];
+let connectionActive = false;
+
+const DEFAULT_EMPTY_MESSAGE = "Connect to a vehicle first, then refresh.";
+
+function clearReadinessTests() {
+  tests = [];
+  emptyMessage.textContent = DEFAULT_EMPTY_MESSAGE;
+  render();
+}
 
 // A monitor the vehicle has is either ready (its self-test has finished) or
 // not ready yet. One it does not have is not supported.
@@ -26,9 +35,9 @@ function statusOf(test) {
 }
 
 const STATUS_LABELS = {
-  ready: "READY",
-  "not-ready": "NOT READY",
-  unsupported: "NOT SUPPORTED",
+  ready: "Ready",
+  "not-ready": "Not ready",
+  unsupported: "Not supported",
 };
 
 function createRow(test) {
@@ -66,12 +75,13 @@ function render() {
   progress.style.display = supported.length === 0 ? "none" : "";
 
   if (tests.length === 0) {
-    summary.textContent = "VIEW STATUS OF INSPECTION/MAINTENANCE TESTS";
+    progressFill.style.width = "0%";
+    summary.textContent = "View status of inspection/maintenance tests";
     return;
   }
 
   if (supported.length === 0) {
-    summary.textContent = "THIS VEHICLE DID NOT REPORT ANY SUPPORTED MONITORS";
+    summary.textContent = "This vehicle did not report any supported monitors";
     return;
   }
 
@@ -84,7 +94,7 @@ function render() {
 
 // The header's search box filters the monitors by name.
 registerSearch("readiness-tests", {
-  placeholder: "SEARCH MONITORS",
+  placeholder: "Search monitors",
   apply: (query) => {
     let matches = 0;
     for (const row of list.children) {
@@ -96,18 +106,29 @@ registerSearch("readiness-tests", {
   },
 });
 
+listen("connection-status", (event) => {
+  connectionActive = !!event.payload?.connected;
+  if (!connectionActive) clearReadinessTests();
+});
+
 listen("update-readiness-tests", (event) => {
+  // Ignore a delayed response that arrives after the adapter disconnects.
+  if (!connectionActive) {
+    clearReadinessTests();
+    return;
+  }
+
   // The backend sends placeholders named "Unknown" when the vehicle gave
   // no answer; those are not tests.
   tests = (event.payload ?? []).filter((test) => test.name && test.name !== "Unknown");
 
-  addNotification("READINESS TESTS", "Updated I/M readiness test information.");
+  addNotification("Readiness tests", "Updated I/M readiness test information.");
   render();
 });
 
 refreshButton.addEventListener("click", () => {
-  if (!window.connected) {
-    emptyMessage.textContent = "CONNECT TO A VEHICLE FIRST, THEN REFRESH.";
+  if (!connectionActive || !window.connected) {
+    clearReadinessTests();
     return;
   }
   emit("get-readiness-tests");
@@ -130,9 +151,9 @@ exportButton.addEventListener("click", async () => {
 
   try {
     await writeFile(path, new TextEncoder().encode(JSON.stringify(report, null, 2)));
-    addNotification("READINESS TESTS", "Saved the readiness tests.");
+    addNotification("Readiness tests", "Saved the readiness tests.");
   } catch (error) {
-    addNotification("READINESS TESTS", `Could not save the file: ${error}`);
+    addNotification("Readiness tests", `Could not save the file: ${error}`);
   }
 });
 

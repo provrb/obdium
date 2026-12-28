@@ -17,13 +17,13 @@
   display: flex;
   flex-direction: column;
   padding: 12px 6px 6px 6px;
-  background-color: #151515;
+  background-color: var(--surface);
   border-radius: 12px;
 }
 
 .graph-readings-hint {
   margin: 0 8px 6px 8px;
-  color: #49454f;
+  color: var(--faint);
   font-weight: 600;
   font-size: 0.7rem;
 }
@@ -48,13 +48,13 @@
 }
 
 .graph-readings::-webkit-scrollbar-thumb {
-  background-color: #262626;
-  border: 3px solid #151515;
+  background-color: var(--surface-2);
+  border: 3px solid var(--surface);
   border-radius: 10px;
 }
 
 .graph-readings::-webkit-scrollbar-thumb:hover {
-  background-color: #333333;
+  background-color: var(--line);
 }
 
 .graph-reading {
@@ -70,13 +70,13 @@
 }
 
 .graph-reading:hover {
-  background-color: #1d1d1d;
+  background-color: var(--surface);
 }
 
 .graph-reading-name {
   flex: 1 1 auto;
   min-width: 0;
-  color: #a8a2b0;
+  color: var(--muted);
   font-weight: 600;
   font-size: 0.82rem;
   white-space: nowrap;
@@ -86,7 +86,7 @@
 
 .graph-reading-value {
   flex: 0 0 auto;
-  color: #615c68;
+  color: var(--faint);
   font-weight: 600;
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
@@ -95,12 +95,12 @@
 /* A reading that is currently on a graph */
 
 .graph-reading.graphed {
-  background-color: #1d1d1d;
+  background-color: var(--surface);
 }
 
 .graph-reading.graphed .graph-reading-name,
 .graph-reading.graphed .graph-reading-value {
-  color: #f3f3f2;
+  color: var(--text);
 }
 
 .graph-reading.dragging {
@@ -112,10 +112,10 @@
   position: fixed;
   z-index: 2000;
   padding: 6px 10px;
-  background-color: #1d1d1d;
-  border: 1px solid #333333;
+  background-color: var(--surface);
+  border: 1px solid var(--line);
   border-radius: 4px;
-  color: #f3f3f2;
+  color: var(--text);
   font-weight: 600;
   font-size: 0.8rem;
   white-space: nowrap;
@@ -146,7 +146,7 @@
 
 .graph-resizer:hover::after,
 .graph-resizer.resizing::after {
-  background-color: #333333;
+  background-color: var(--line);
 }
 
 /* ---------------------------------------------------------- graph area */
@@ -187,9 +187,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 2px dashed #202020;
+  border: 2px dashed var(--surface-2);
   border-radius: 12px;
-  color: #49454f;
+  color: var(--faint);
   font-weight: 600;
   font-size: 0.8rem;
   text-align: center;
@@ -197,8 +197,8 @@
 }
 
 .graph-area.dragging .graph-empty {
-  border-color: #333333;
-  color: #a8a2b0;
+  border-color: var(--line);
+  color: var(--muted);
 }
 
 /* ---------------------------------------------------------- graph card */
@@ -209,14 +209,14 @@
   min-width: 0;
   min-height: 0;
   padding: 12px 10px 10px 14px;
-  background-color: #151515;
+  background-color: var(--surface);
   border: 2px solid transparent;
   border-radius: 12px;
 }
 
 /* A dragged reading is over this graph and would replace it */
 .graph-card.drop-target {
-  border-color: #3b8ed6;
+  border-color: var(--accent);
 }
 
 .graph-card-header {
@@ -230,7 +230,7 @@
 .graph-card-title {
   flex: 1 1 auto;
   min-width: 0;
-  color: #f3f3f2;
+  color: var(--text);
   font-weight: 700;
   font-size: 15px;
   white-space: nowrap;
@@ -241,7 +241,7 @@
 /* Lowest and highest value in the minute on screen */
 .graph-card-range {
   flex: 0 0 auto;
-  color: #49454f;
+  color: var(--faint);
   font-weight: 600;
   font-size: 0.7rem;
   white-space: nowrap;
@@ -259,14 +259,14 @@
 .graph-value {
   font-size: 1.3rem;
   font-weight: 700;
-  color: #f7f3ff;
+  color: var(--text);
   font-variant-numeric: tabular-nums;
 }
 
 .graph-unit {
   font-size: 0.75rem;
   font-weight: 600;
-  color: #615c68;
+  color: var(--faint);
 }
 
 .graph-card-close {
@@ -276,15 +276,15 @@
   background-color: transparent;
   border: none;
   border-radius: 4px;
-  color: #615c68;
+  color: var(--faint);
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
 }
 
 .graph-card-close:hover {
-  background-color: #1d1d1d;
-  color: #f3f3f2;
+  background-color: var(--surface);
+  color: var(--text);
 }
 
 /* Chart area. The canvas is sized by Chart.js to fill this box. */

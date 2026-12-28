@@ -1,10 +1,11 @@
+use obdium::trip::{fuel_litres_per_hour, speed_density_air_flow, Trip};
 use obdium::{scalar::Scalar, BankNumber};
 use obdium::{Command, SensorNumber, Service, OBD, PAUSE_OBD_COUNT};
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::{
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::async_runtime::spawn;
 use tauri::{Emitter, WebviewWindow};
@@ -38,6 +39,87 @@ where
     };
 
     window.emit("update-card", card).unwrap();
+}
+
+/// Engine displacement in litres, used to estimate air flow. Set from the
+/// settings screen; stored as thousandths.
+static DISPLACEMENT_CC: AtomicU32 = AtomicU32::new(2000);
+
+pub fn set_engine_displacement(litres: f32) {
+    if (0.5..=10.0).contains(&litres) {
+        DISPLACEMENT_CC.store((litres * 1000.0) as u32, Ordering::Relaxed);
+    }
+}
+
+/// An estimated card, with decimals. `None` shows as N/A.
+fn estimate_card(window: &WebviewWindow, name: &str, unit: &str, value: Option<f32>) {
+    let card = Card {
+        name: name.into(),
+        unit: value.map_or("NO DATA", |_| unit).into(),
+        value: value.map_or(0.0, |v| (v * 100.0).round() / 100.0),
+    };
+    window.emit("update-card", card).unwrap();
+}
+
+/// Fuel use and trip totals. Polls less often than the live readings so it
+/// does not slow them down on old, slow protocols.
+pub fn trip_calls(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
+    let window = Arc::clone(window);
+    let obd = Arc::clone(obd);
+    spawn(async move {
+        let mut interval = time::interval(Duration::from_secs(2));
+        let mut trip = Trip::default();
+        let mut last = Instant::now();
+        loop {
+            interval.tick().await;
+            if PAUSE_OBD_COUNT.load(Ordering::Relaxed) > 0 {
+                continue;
+            }
+
+            let (speed, fuel_rate) = {
+                let mut obd = obd.lock().unwrap();
+                if !obd.is_connected() {
+                    break;
+                }
+                // Raw metric values: the estimate does its own maths.
+                let rpm = obd.query(Command::new_pid(b"010C"));
+                let speed = obd.query(Command::new_pid(b"010D"));
+                if *speed.get_payload_size() == 0 || *rpm.get_payload_size() == 0 {
+                    continue;
+                }
+                let rpm = (256.0 * rpm.a_value() + rpm.b_value()) / 4.0;
+
+                let maf = obd.query(Command::new_pid(b"0110"));
+                let air = if *maf.get_payload_size() > 0 {
+                    Some((256.0 * maf.a_value() + maf.b_value()) / 100.0)
+                } else {
+                    let map = obd.query(Command::new_pid(b"010B"));
+                    let intake = obd.query(Command::new_pid(b"010F"));
+                    (*map.get_payload_size() > 0 && *intake.get_payload_size() > 0).then(|| {
+                        let litres = DISPLACEMENT_CC.load(Ordering::Relaxed) as f32 / 1000.0;
+                        speed_density_air_flow(rpm, map.a_value(), intake.a_value() - 40.0, litres)
+                    })
+                };
+                (speed.a_value(), air.map(fuel_litres_per_hour))
+            };
+
+            let now = Instant::now();
+            let step = now.duration_since(last).as_secs_f32();
+            last = now;
+            let Some(fuel_rate) = fuel_rate else {
+                continue;
+            };
+            trip.add(step, speed, fuel_rate);
+
+            estimate_card(&window, "Est. Fuel Rate", "L/H", Some(fuel_rate));
+            let now_economy = (speed >= 5.0 && fuel_rate > 0.0).then(|| speed / fuel_rate);
+            estimate_card(&window, "Est. Economy Now", "KM/L", now_economy);
+            estimate_card(&window, "Est. Economy Trip", "KM/L", trip.km_per_litre());
+            estimate_card(&window, "Est. Fuel Used", "L", Some(trip.fuel_l));
+            estimate_card(&window, "Trip Distance", "KM", Some(trip.distance_km));
+            estimate_card(&window, "Trip Avg. Speed", "KM/H", trip.average_speed_kmh());
+        }
+    });
 }
 
 pub fn critical_frequency_calls(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {

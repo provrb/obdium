@@ -1,0 +1,159 @@
+/* The header starts as one line, the state and the car. The rest opens with
+   the arrow. Screen titles work the same way for their descriptions. */
+
+.header {
+  position: relative;
+  margin-bottom: 8px;
+  padding-right: 40px;
+}
+
+.header .info {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 10px;
+  cursor: pointer;
+}
+
+.header .connection {
+  margin: 0;
+  align-self: center;
+}
+
+.header .car-model {
+  font-size: 1.05rem;
+}
+
+.header .vin {
+  flex-basis: 100%;
+  margin-top: 4px;
+  font-size: 0.75rem;
+}
+
+.header:not(.open) .vin,
+.header:not(.open) #connection-label {
+  display: none;
+}
+
+.header:not(.open) .connection {
+  padding: 6px;
+}
+
+.header-toggle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.header-toggle svg {
+  width: 16px;
+  transition: transform 0.2s;
+}
+
+.header.open .header-toggle svg {
+  transform: rotate(180deg);
+}
+
+.screen > .screen-label {
+  padding-bottom: 6px;
+  font-size: 1.05rem;
+}
+
+/* Descriptions that never change are folded away; live status lines, which
+   have an id, always show. */
+.screen > .screen-label:has(+ .connection-details:not([id])) {
+  cursor: pointer;
+}
+
+.screen > .screen-label:has(+ .connection-details:not([id]))::after {
+  content: "ⓘ";
+  margin-left: 6px;
+  font-size: 0.8rem;
+  color: var(--faint);
+}
+
+.screen:not(.show-details) > .connection-details:not([id]) {
+  display: none;
+}
+
+.screen > .connection-details {
+  margin: 0 0 10px;
+}
+
+/* Pause and Clear share the line with the dashboard's title. */
+#dashboard {
+  position: relative;
+}
+
+#dashboard > .button-row {
+  position: absolute;
+  top: 4px;
+  right: 0;
+  margin: 0 !important;
+}
+
+#dashboard > .button-row .btn {
+  width: auto;
+  height: 30px;
+  margin: 0;
+  padding: 0 14px;
+  font-size: 0.75rem;
+}
+
+#dashboard > .screen-label {
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+}
+
+/* On a phone the whole page scrolls, header and titles with it, so nothing
+   stays stuck at the top. */
+@media (max-width: 700px), (max-height: 500px) {
+  .main {
+    display: block;
+    overflow-y: auto;
+  }
+
+  .main > .screen {
+    overflow: visible;
+    min-height: 0;
+  }
+
+  .main #dashboard-cards,
+  .main .dtc-list,
+  .main .readiness-list,
+  .main .drive-list,
+  .main .info-row-scroll {
+    overflow: visible;
+    flex: none;
+  }
+
+  /* These two fill the screen and scroll inside themselves. */
+  .main > #graphs,
+  .main > #terminal {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .header {
+    display: block;
+  }
+
+  .header .search-container {
+    width: 100%;
+    margin-top: 8px;
+  }
+
+  .header:not(.open) .search-container {
+    display: none;
+  }
+}

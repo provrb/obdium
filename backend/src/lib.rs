@@ -9,6 +9,17 @@ mod pid;
 mod replay;
 mod response;
 pub mod scalar;
+pub mod tcp;
+pub mod trip;
+
+// The app itself, shared by the desktop binary and the Android library.
+extern crate self as obdium;
+mod app;
+mod bridge;
+mod record;
+mod stats;
+pub use app::run;
+use app::{connect_obd, track_data};
 pub mod vin;
 
 use std::sync::atomic::AtomicUsize;
