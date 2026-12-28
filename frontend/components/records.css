@@ -1,0 +1,59 @@
+#records {
+  overflow: hidden;
+}
+
+.drive-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+  padding-bottom: 12px;
+}
+
+.drive-list:empty::after {
+  content: "No drives yet. One is saved each time you connect to your car.";
+  padding: 36px 20px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.drive {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.drive-text {
+  flex: 1 1 220px;
+}
+
+.drive h3 {
+  font-size: 0.95rem;
+}
+
+.drive p {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.drive .btn {
+  width: 100px;
+}
+
+.drive .btn.confirm {
+  background: var(--danger);
+  color: #1f0508;
+}

@@ -3,18 +3,18 @@
 }
 
 .grid::-webkit-scrollbar-track {
-  background: #0f0f0f;
+  background: var(--bg);
   border-radius: 10px;
 }
 
 .grid::-webkit-scrollbar-thumb {
-  background-color: #29272c;
+  background-color: var(--line);
   border-radius: 10px;
-  border: 2px solid #0f0f0f;
+  border: 2px solid var(--bg);
 }
 
 .grid::-webkit-scrollbar-thumb:hover {
-  background-color: #49454f;
+  background-color: var(--faint);
 }
 
 .vin-results::-webkit-scrollbar {
@@ -22,18 +22,18 @@
 }
 
 .vin-results::-webkit-scrollbar-track {
-  background: #0f0f0f;
+  background: var(--bg);
   border-radius: 10px;
 }
 
 .vin-results::-webkit-scrollbar-thumb {
-  background-color: #29272c;
+  background-color: var(--line);
   border-radius: 10px;
-  border: 2px solid #0f0f0f;
+  border: 2px solid var(--bg);
 }
 
 .vin-results::-webkit-scrollbar-thumb:hover {
-  background-color: #49454f;
+  background-color: var(--faint);
 }
 
 .terminal-output::-webkit-scrollbar {
@@ -41,12 +41,12 @@
 }
 
 .terminal-output::-webkit-scrollbar-track {
-  background: #0f0f0f;
+  background: var(--bg);
   border-radius: 10px;
 }
 
 .terminal-output::-webkit-scrollbar-thumb {
-  background-color: #29272c;
+  background-color: var(--line);
   border-radius: 10px;
-  border: 2px solid #0f0f0f;
+  border: 2px solid var(--bg);
 }

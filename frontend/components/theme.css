@@ -1,0 +1,208 @@
+/* Shared shape for controls and panels, on top of the component styles. */
+
+body,
+button,
+input {
+  font-family: "Montserrat", sans-serif;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.sidebar {
+  width: 84px;
+  padding: 10px 0;
+  gap: 4px;
+  border-right: 1px solid var(--line);
+  background: var(--bg);
+}
+
+body {
+  grid-template-columns: 84px minmax(0, 1fr);
+}
+
+.car-model,
+.screen-label {
+  letter-spacing: -0.01em;
+}
+
+.connection {
+  align-self: flex-start;
+  gap: 6px;
+  margin-bottom: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.75rem;
+  color: var(--text-2);
+}
+
+.vin {
+  color: var(--muted);
+}
+
+.connection-details {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.btn,
+.pid-filter,
+.agent-small-btn {
+  border-radius: 999px;
+}
+
+.btn {
+  height: var(--control);
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 700;
+}
+
+.btn.connect {
+  background: var(--accent);
+  color: #06121f;
+}
+
+.btn:disabled {
+  background: var(--surface);
+  color: var(--faint);
+}
+
+#obd-pause,
+#obd-clear {
+  width: 110px;
+}
+
+#log-file-button {
+  width: 150px;
+}
+
+#vin-export,
+#vin-decode-start {
+  width: 140px;
+}
+
+.dropdown-toggle,
+.dropdown-locked-content {
+  min-height: 44px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.dropdown-menu {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.search-container,
+.vin-input,
+.terminal-input {
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.terminal-output,
+.graph-sidebar,
+.graph-card,
+.notification,
+.dtc-row,
+.settings-panel {
+  border-radius: var(--radius);
+}
+
+.settings-columns {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.settings-panel {
+  flex: 1;
+  align-self: stretch;
+  padding: 16px;
+  background: var(--surface);
+}
+
+.settings-panel .screen-label {
+  font-size: 1rem;
+}
+
+.settings-panel .switch {
+  margin-bottom: 14px;
+}
+
+.settings-label {
+  color: var(--text-2);
+}
+
+/* Room for the switch drawn over the start of its label. */
+.settings-panel .switch .settings-label {
+  margin-left: 52px;
+}
+
+.slider {
+  background: var(--line);
+}
+
+.switch input:checked + .slider {
+  background: var(--accent);
+}
+
+#engine-displacement {
+  width: 90px;
+  height: var(--control);
+  margin-top: 6px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+}
+
+.log-file-path {
+  display: block;
+  margin: 4px 0 8px;
+  font-size: 0.7rem;
+  overflow-wrap: anywhere;
+}
+
+.unit-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.unit-grid .dropdown {
+  width: 150px;
+}
+
+/* A wide window has room for the cluster beside the readings. */
+@media (min-width: 1000px) {
+  #dashboard-cards:has(.cluster) {
+    display: grid;
+    grid-template-columns: 340px minmax(0, 1fr);
+    align-content: start;
+    align-items: start;
+  }
+
+  #dashboard-cards > .cluster {
+    grid-row: span 3;
+  }
+
+  #dashboard-cards > .reading-group {
+    grid-column: 2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

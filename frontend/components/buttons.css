@@ -10,7 +10,7 @@
   align-items: center;
   justify-content: center;
   border: none;
-  color: #f7f3ff;
+  color: var(--text);
   width: 120px;
   height: 30px;
   margin-top: 10px;
@@ -19,28 +19,27 @@
   border-radius: 4px;
   cursor: pointer;
   transition: background 0.2s;
-  text-transform: uppercase;
   vertical-align: middle;
   overflow: hidden;
   user-select: none;
 }
 
 .btn.connect {
-  background-color: #2a2a2a;
+  background-color: var(--line);
 }
 
 .btn.disconnect {
-  background-color: #202020;
+  background-color: var(--surface-2);
   width: 162px;
 }
 
 .btn:hover {
-  background-color: #1d1d1d;
+  background-color: var(--surface);
 }
 
 .btn:disabled {
-  background-color: #252525;
-  color: #aaa;
+  background-color: var(--surface-2);
+  color: var(--text-2);
   cursor: not-allowed;
   opacity: 0.6;
 }
@@ -50,7 +49,7 @@
   top: 0;
   left: 0;
   height: 100%;
-  background-color: #363636;
+  background-color: var(--line);
   width: 0%;
   transition: width 0s;
 }
@@ -79,8 +78,7 @@
   margin-left: 1.5px;
   font-size: 18px;
   font-weight: 700;
-  text-transform: uppercase;
-  color: #f3f3f2;
+  color: var(--text);
   margin-bottom: 5px;
   display: block;
 }
@@ -90,9 +88,9 @@
   width: 100%;
   padding-top: 10px;
   padding-left: 11px;
-  background-color: #151515;
+  background-color: var(--surface);
   border: none;
-  color: #49454f;
+  color: var(--faint);
   font-weight: 600;
   font-size: 14px;
   cursor: pointer;
@@ -106,9 +104,9 @@
   padding-top: 10px;
   padding-left: 11px;
   padding-bottom: 9px;
-  background-color: #151515;
+  background-color: var(--surface);
   border: none;
-  color: #49454f;
+  color: var(--faint);
   font-weight: 600;
   font-size: 14px;
   cursor: not-allowed;
@@ -129,7 +127,7 @@
   margin: 5px 0 0 0;
   position: absolute;
   width: 100%;
-  background-color: #151515;
+  background-color: var(--surface);
   border-radius: 0 0 5px 5px;
   display: none;
   z-index: 100;
@@ -141,12 +139,12 @@
   font-weight: 600;
   font-size: 14px;
   cursor: pointer;
-  color: #615c68;
+  color: var(--faint);
   border-radius: 0 0 5px 5px;
 }
 
 .dropdown-menu li:hover {
-  background-color: #0f0f0f;
+  background-color: var(--bg);
 }
 
 .arrow-icon {
@@ -186,7 +184,7 @@
 }
 
 .settings-label {
-  color: #49454f;
+  color: var(--faint);
   font-weight: 600;
   font-size: 1rem;
   display: flex;
@@ -200,7 +198,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  background-color: #2b2b2b;
+  background-color: var(--line);
   transition: 0.4s;
   border-radius: 34px;
 }
@@ -212,13 +210,13 @@
   width: 15px;
   left: 3px;
   bottom: 3px;
-  background-color: #f3f3f2;
+  background-color: var(--text);
   transition: 0.4s;
   border-radius: 50%;
 }
 
 input:checked + .slider {
-  background-color: #1a69ae;
+  background-color: var(--accent);
 }
 
 input:checked + .slider::before {
@@ -226,18 +224,19 @@ input:checked + .slider::before {
 }
 
 input:disabled + .slider {
-  background-color: #2b2b2b;
+  background-color: var(--line);
   cursor: not-allowed;
   opacity: 0.6;
 }
 
 input:disabled + .slider::before {
-  background-color: #424242;
+  background-color: var(--line);
 }
 
 /* Serial port list: every port carries a tag saying how its check went */
 
 .dropdown-menu li.port-elm,
+.dropdown-menu li.port-wifi,
 .dropdown-menu li.port-no-reply,
 .dropdown-menu li.port-checking {
   display: flex;
@@ -246,6 +245,7 @@ input:disabled + .slider::before {
 }
 
 .dropdown-menu li.port-elm::after,
+.dropdown-menu li.port-wifi::after,
 .dropdown-menu li.port-no-reply::after,
 .dropdown-menu li.port-checking::after {
   margin-right: 6px;
@@ -254,22 +254,27 @@ input:disabled + .slider::before {
 }
 
 .dropdown-menu li.port-elm {
-  color: #f3f3f2;
+  color: var(--text);
 }
 
 .dropdown-menu li.port-elm::after {
   content: "ELM327";
-  color: #6fcf97;
+  color: var(--ok);
+}
+
+.dropdown-menu li.port-wifi::after {
+  content: "WI-FI";
+  color: var(--text-2);
 }
 
 .dropdown-menu li.port-no-reply::after {
   content: "NO REPLY";
-  color: #49454f;
+  color: var(--faint);
 }
 
 .dropdown-menu li.port-checking::after {
   content: "CHECKING...";
-  color: #49454f;
+  color: var(--faint);
 }
 
 /* Last entry of the port list. It reads as one more entry ("OTHER PORT...")
@@ -282,9 +287,9 @@ input:disabled + .slider::before {
   align-items: center;
   /* Set apart from the ports above: it is an action, not a port */
   margin-top: 4px;
-  border-top: 1px solid #262626;
+  border-top: 1px solid var(--surface-2);
   border-radius: 0 0 5px 5px;
-  color: #c9c3d1;
+  color: var(--text-2);
 }
 
 .dropdown-menu li.port-other span::before {
@@ -304,16 +309,16 @@ input:disabled + .slider::before {
   padding: 0 0 2px 0;
   background-color: transparent;
   border: none;
-  border-bottom: 2px solid #494949;
+  border-bottom: 2px solid var(--line);
   outline: none;
-  color: #f7f3ff;
+  color: var(--text);
   font-family: "Montserrat", sans-serif;
   font-weight: 600;
   font-size: 14px;
 }
 
 .dropdown-menu li.port-other input::placeholder {
-  color: #49454f;
+  color: var(--faint);
   opacity: 1;
 }
 
@@ -339,5 +344,5 @@ input:disabled + .slider::before {
   margin-right: 6px;
   font-size: 11px;
   font-weight: 700;
-  color: #49454f;
+  color: var(--faint);
 }

@@ -69,7 +69,7 @@ try {
 }
 
 const vehicleKey = () =>
-  vehicle ? `${vehicle.year}|${vehicle.make}|${vehicle.model}`.toUpperCase() : "UNKNOWN";
+  vehicle ? `${vehicle.year}|${vehicle.make}|${vehicle.model}`.toUpperCase() : "Unknown";
 const explanationFor = (code) => saved[`${vehicleKey()}|${code}`];
 
 function storeExplanation(shown) {
@@ -289,7 +289,7 @@ function freezeFrameFor(dtc) {
 function createFreezeFrame(snapshot) {
   const box = el("section", "dtc-freeze");
   box.append(
-    el("div", "dtc-section-title", "WHEN THIS CODE WAS SET"),
+    el("div", "dtc-section-title", "When this code was set"),
     el(
       "p",
       "dtc-freeze-note",
@@ -339,7 +339,7 @@ function createExplanationArea(dtc) {
   }
 
   const row = el("div", "dtc-explain-row");
-  row.append(button("btn dtc-primary", "EXPLAIN", () => explain(code)));
+  row.append(button("btn dtc-primary", "Explain", () => explain(code)));
   const car = carName();
   const provider = currentProvider();
   row.append(
@@ -432,7 +432,7 @@ function createKeySetup(code) {
     node.append(el("span", "dtc-key-label", label), control);
     return node;
   };
-  fields.append(field("AI SERVICE", providerDropdown(provider, chooseProvider)));
+  fields.append(field("AI service", providerDropdown(provider, chooseProvider)));
 
   if (provider.kind === "api") {
     const input = el("input", "ai-key-input");
@@ -449,14 +449,14 @@ function createKeySetup(code) {
     input.addEventListener("keydown", (event) => {
       if (event.key === "Enter") saveKey();
     });
-    fields.append(field("API KEY", input, "grow"));
+    fields.append(field("API key", input, "grow"));
     setTimeout(() => input.focus(), 0);
 
     text = `You only do this once. Each explanation costs a few cents on your ${provider.name} account, and the key is stored in your system keychain.`;
     // Opens the key page in the user's browser, not the app window.
     actions.push(
-      button("btn", "GET A KEY", () => window.__TAURI__.shell?.open(provider.keyUrl)),
-      button("btn", "SAVE AND EXPLAIN", saveKey),
+      button("btn", "Get a key", () => window.__TAURI__.shell?.open(provider.keyUrl)),
+      button("btn", "Save and explain", saveKey),
     );
   } else if (provider.needsSignIn) {
     // Installed but signed out: one click opens the app's own sign-in page
@@ -466,7 +466,7 @@ function createKeySetup(code) {
     } else {
       text = `${provider.name} is installed but not signed in. Sign in once in your browser and OBDium will explain ${code} straight away.`;
       actions.push(
-        button("btn", "SIGN IN AND EXPLAIN", () => {
+        button("btn", "Sign in and explain", () => {
           errors.delete(code);
           explainAfterKey = code;
           signingIn = provider.id;
@@ -477,10 +477,10 @@ function createKeySetup(code) {
     }
   } else if (provider.ready) {
     text = `${provider.name} is installed. OBDium runs it in the background with your existing sign-in, in an empty folder with no access to your files.`;
-    actions.push(button("btn", "EXPLAIN", () => explain(code)));
+    actions.push(button("btn", "Explain", () => explain(code)));
   } else {
     text = `${provider.name} isn't installed on this computer. Install it and sign in, then check again.`;
-    actions.push(button("btn", "CHECK AGAIN", () => emit("get-ai-status")));
+    actions.push(button("btn", "Check again", () => emit("get-ai-status")));
   }
 
   box.append(fields, el("p", "dtc-key-text", text));
@@ -493,7 +493,7 @@ function createKeySetup(code) {
   const foot = el("div", "dtc-key-footer");
   foot.append(
     el("div", "dtc-key-hint", showError ? error : ""),
-    button("btn", "CANCEL", closeSetup),
+    button("btn", "Cancel", closeSetup),
     ...actions,
   );
   box.append(foot);
@@ -519,7 +519,7 @@ function createExplanation(dtc, shown, writing = false) {
   const e = shown.explanation;
   const box = el("div", "dtc-answer");
 
-  box.append(section("WHAT IT MEANS", el("p", null, e.summary)));
+  box.append(section("What it means", el("p", null, e.summary)));
 
   // The severity is one word; wait for all of it.
   const severity = SEVERITY[e.severity];
@@ -527,7 +527,7 @@ function createExplanation(dtc, shown, writing = false) {
     const drive = el("p");
     if (severity) drive.append(el("span", `dtc-severity sev-${e.severity}`, severity));
     if (e.drive_advice) drive.append(" ", e.drive_advice);
-    box.append(section("SAFE TO DRIVE?", drive));
+    box.append(section("Safe to drive?", drive));
   }
 
   const causes = (e.likely_causes || []).filter((c) => c && c.cause);
@@ -541,19 +541,19 @@ function createExplanation(dtc, shown, writing = false) {
       li.append(el("span", "dtc-cause", cause), " ", el("span", null, c.detail || ""));
       ol.append(li);
     }
-    box.append(section("LIKELY CAUSES", ol));
+    box.append(section("Likely causes", ol));
   }
 
   const checks = (e.checks || []).filter((check) => typeof check === "string" && check);
   if (checks.length) {
     const ol = el("ol", "dtc-list-numbered");
     for (const check of checks) ol.append(el("li", null, check));
-    box.append(section("CHECK FIRST", ol));
+    box.append(section("Check first", ol));
   }
 
   if (e.vehicle_notes && e.vehicle_notes.trim()) {
     const car = carName();
-    box.append(section(car ? `ON THE ${car.toUpperCase()}` : "ON THIS CAR", el("p", null, e.vehicle_notes)));
+    box.append(section(car ? `ON THE ${car.toUpperCase()}` : "On this car", el("p", null, e.vehicle_notes)));
   }
 
   if (e.confidence === "low") {
@@ -585,7 +585,7 @@ function createExplanation(dtc, shown, writing = false) {
       null,
       `${by}${car ? ` for your ${car}` : ""}. Check before replacing parts.`,
     ),
-    button("dtc-small-btn", "EXPLAIN AGAIN", () => explain(dtc.name, true)),
+    button("dtc-small-btn", "Explain again", () => explain(dtc.name, true)),
   );
   box.append(foot);
   return box;
@@ -638,7 +638,7 @@ listen("dtc-explanation", (event) => {
   render();
 
   if (shown.source === "agent" && !window.hideAi) {
-    addNotification("CODE EXPLAINED", `Your agent explained ${shown.code}.`);
+    addNotification("Code explained", `Your agent explained ${shown.code}.`);
   }
 });
 
@@ -670,11 +670,11 @@ function render() {
 
   list.replaceChildren(...visible.map(createRow));
 
-  header.textContent = `DIAGNOSTIC TROUBLE CODES (${codes.length})`;
+  header.textContent = `Diagnostic trouble codes (${codes.length})`;
   if (!scanned) {
-    summary.textContent = "SCAN FOR CODES, SEE WHAT THEY MEAN, CLEAR THEM, OR EXPORT TO FILE";
+    summary.textContent = "Scan for codes, see what they mean, clear them, or export to file";
   } else if (codes.length === 0) {
-    summary.textContent = "NO TROUBLE CODES FOUND";
+    summary.textContent = "No trouble codes found";
   } else {
     summary.textContent = STATUSES.map((s) => `${counts[s]} ${STATUS_LABELS[s]}`).join(" | ");
   }
@@ -682,8 +682,8 @@ function render() {
   emptyMessage.style.display = codes.length ? "none" : "block";
   emptyMessage.classList.toggle("all-clear", scanned && codes.length === 0);
   emptyMessage.textContent = !scanned
-    ? "CONNECT TO A VEHICLE AND PRESS SCAN TO READ ITS TROUBLE CODES."
-    : "NO STORED, PENDING OR PERMANENT CODES. NOTHING TO FIX RIGHT NOW.";
+    ? "Connect to a vehicle and press scan to read its trouble codes."
+    : "No stored, pending or permanent codes. Nothing to fix right now.";
 
   exportButton.disabled = codes.length === 0;
   renderSetupPopup();
@@ -707,7 +707,7 @@ listen("update-dtcs", (event) => {
   scanned = true;
   scannedAt = new Date();
   scanButton.disabled = false;
-  scanButton.textContent = "SCAN";
+  scanButton.textContent = "Scan";
 
   // Open the only code straight away; it's what the user wants to read.
   if (codes.length === 1) openRows.add(`${codes[0].name}|${codes[0].status}`);
@@ -741,27 +741,27 @@ listen("connection-status", (event) => {
 
 scanButton.addEventListener("click", () => {
   if (!window.connected) {
-    addNotification("TROUBLE CODES", "Connect to a vehicle first.");
+    addNotification("Trouble codes", "Connect to a vehicle first.");
     return;
   }
   scanButton.disabled = true;
   scanButton.textContent = "SCANNING…";
   freezeFrame = null;
-  emit("get-dtcs");
+  emit("get-dtcs", { allModules: Boolean(window.scanAllModules) });
 });
 
 export function clearDtcs() {
   if (!window.connected) {
-    addNotification("TROUBLE CODES", "Connect to a vehicle first.");
+    addNotification("Trouble codes", "Connect to a vehicle first.");
     return;
   }
   emit("clear-dtcs");
   addNotification(
-    "TROUBLE CODES",
+    "Trouble codes",
     "Asked the car to clear its codes. Permanent codes stay until the car re-tests and passes.",
   );
   // Read back what is left (permanent codes, or anything that returned).
-  setTimeout(() => emit("get-dtcs"), 1500);
+  setTimeout(() => emit("get-dtcs", { allModules: Boolean(window.scanAllModules) }), 1500);
 }
 
 btnHoldToActivate(clearButton, document.getElementById("btn-hold-fill"), clearDtcs);
@@ -882,9 +882,9 @@ export async function exportDtcs(autoSave) {
   const json = /\.json$/i.test(path);
   try {
     await writeText(path, json ? JSON.stringify(exportRows(), null, 2) : textReport());
-    addNotification("TROUBLE CODES", json ? "Saved the codes as JSON." : "Saved the trouble code report.");
+    addNotification("Trouble codes", json ? "Saved the codes as JSON." : "Saved the trouble code report.");
   } catch (error) {
-    addNotification("TROUBLE CODES", `Could not save the file: ${error}`);
+    addNotification("Trouble codes", `Could not save the file: ${error}`);
   }
 }
 

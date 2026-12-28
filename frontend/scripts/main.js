@@ -1,3 +1,8 @@
+// Lets the styles leave out what does not work on a phone.
+if (/Android/i.test(navigator.userAgent)) {
+  document.documentElement.classList.add("android");
+}
+
 const { listen, emit } = window.__TAURI__.event;
 const { save } = window.__TAURI__.dialog;
 const { writeFile, removeFile } = window.__TAURI__.fs;
@@ -84,9 +89,9 @@ clearObdButton.addEventListener("click", clearObdView);
 pauseObdButton.addEventListener("click", () => {
   window.obdViewPaused = !window.obdViewPaused;
   if (obdViewPaused) {
-    pauseObdButton.textContent = "RESUME";
+    pauseObdButton.textContent = "Resume";
   } else {
-    pauseObdButton.textContent = "PAUSE";
+    pauseObdButton.textContent = "Pause";
   }
 });
 

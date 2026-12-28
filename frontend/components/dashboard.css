@@ -1,0 +1,125 @@
+#dashboard-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-bottom: 12px;
+}
+
+#dashboard-cards > * {
+  flex-shrink: 0;
+}
+
+#dashboard-cards:empty::after {
+  content: "No live data yet. Connect to your car from the Connect screen.";
+  padding: 36px 20px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.6;
+  text-align: center;
+}
+
+/* The cluster: speed inside the rev counter, as on the instrument panel. */
+.cluster {
+  display: flex;
+  justify-content: center;
+  padding: 16px 16px 4px;
+  border-radius: var(--radius);
+  background: radial-gradient(120% 90% at 50% 0%, var(--surface-2), var(--surface) 70%);
+}
+
+.cluster svg {
+  width: 100%;
+  max-width: 300px;
+}
+
+.cluster path {
+  fill: none;
+  stroke-width: 12;
+  stroke-linecap: round;
+}
+
+.cluster .track {
+  stroke: var(--line);
+}
+
+.cluster .redline {
+  stroke: var(--danger);
+  opacity: 0.45;
+  stroke-linecap: butt;
+}
+
+.cluster .revs {
+  stroke: var(--accent);
+  transition: stroke-dasharray 0.3s linear;
+}
+
+.cluster.high .revs {
+  stroke: var(--danger);
+}
+
+.cluster text {
+  fill: var(--muted);
+  font: 500 11px "Montserrat", sans-serif;
+  text-anchor: middle;
+}
+
+.cluster .speed {
+  fill: var(--text);
+  font-size: 56px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.cluster .rpm {
+  fill: var(--text-2);
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.reading-group h2 {
+  margin-bottom: 8px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+/* A group with nothing to show takes no room. */
+.reading-group:not(:has(.card:not(.no-data, [style*="none"]))) {
+  display: none;
+}
+
+.reading-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+#dashboard-cards .card.no-data {
+  display: none;
+}
+
+/* Where a reading sits in its range. */
+.meter {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.meter span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s linear;
+}
+
+.meter[data-state="ok"] span {
+  background: var(--ok);
+}
+
+.meter[data-state="warn"] span {
+  background: var(--warn);
+}

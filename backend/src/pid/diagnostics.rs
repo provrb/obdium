@@ -606,6 +606,74 @@ impl OBD {
         OBD::decode_trouble_codes(&raw, 0x43, false)
     }
 
+    /// The protocol the adapter is actually using (`ATDPN`), e.g. 6 for
+    /// ISO 15765-4 CAN 11 bit @500k. After an automatic search the ELM327
+    /// prefixes it with `A` (`A6`). `None` if the adapter did not say.
+    pub fn active_protocol_number(&mut self) -> Option<u8> {
+        let raw = self.request_raw("ATDPN");
+        let reply = raw.trim().trim_start_matches(['A', 'a']);
+        let digit = reply.chars().next()?;
+        digit.to_digit(16).map(|d| d as u8)
+    }
+
+    /// Reads the codes of every module that answers UDS (ISO 14229)
+    /// service 19 sub-function 02, "report DTCs by status mask".
+    ///
+    /// Unlike services 03/07/0A, which only cover emissions codes, this
+    /// also reaches modules such as ABS, airbag, body or transmission on
+    /// cars that speak UDS. It is sent to the functional (broadcast)
+    /// address, so every such module answers on its own.
+    ///
+    /// UDS only exists on CAN (protocols 6 to 9, and the user CAN
+    /// protocols B and C). On older cars (J1850, ISO 9141-2, KWP2000) the
+    /// request is not sent at all and [`ModuleScanError::NotCan`] is
+    /// returned. Read-only: nothing on the car is changed.
+    pub fn get_module_trouble_codes(&mut self) -> Result<Vec<ModuleTroubleCode>, ModuleScanError> {
+        match self.active_protocol_number() {
+            Some(6..=9 | 0xB | 0xC) => {}
+            other => return Err(ModuleScanError::NotCan(other)),
+        }
+        let raw = self.request_raw("1902FF");
+        Ok(OBD::decode_uds_dtc_report(&raw))
+    }
+
+    /// Decodes replies to UDS `19 02 <mask>` into per-module codes.
+    ///
+    /// Positive reply: `59 02 <availability mask>` followed by one 4 byte
+    /// record per code: `<DTC high> <DTC low> <failure type> <status>`.
+    /// The first two bytes are the familiar SAE code (`01 71` = P0171); the
+    /// failure type byte refines it (`P0171-00`). Negative replies
+    /// (`7F 19 <reason>`) and records with no status bit set are skipped.
+    pub fn decode_uds_dtc_report(raw: &str) -> Vec<ModuleTroubleCode> {
+        let mut codes: Vec<ModuleTroubleCode> = Vec::new();
+        for (ecu, payload, _) in reassemble_iso_tp(raw) {
+            let [0x59, 0x02, _availability, records @ ..] = &payload[..] else {
+                continue;
+            };
+            for record in records.chunks_exact(4) {
+                let (failure_type, status) = (record[2], record[3]);
+                if status == 0 {
+                    continue;
+                }
+                let Some(code) = TroubleCode::from_bytes(record[0], record[1], false) else {
+                    continue;
+                };
+                let duplicate = codes.iter().any(|c| {
+                    c.ecu == ecu && c.code.dtc == code.dtc && c.failure_type == failure_type
+                });
+                if !duplicate {
+                    codes.push(ModuleTroubleCode {
+                        ecu: ecu.clone(),
+                        code,
+                        failure_type,
+                        status,
+                    });
+                }
+            }
+        }
+        codes
+    }
+
     /// Decodes an ELM327 reply to service 03, 07 or 0A into trouble codes.
     ///
     /// `reply_service` is the positive reply byte (0x43, 0x47 or 0x4A).
@@ -737,6 +805,69 @@ impl TroubleCode {
     }
 }
 
+/// A code read from one module over UDS (see
+/// [`OBD::get_module_trouble_codes`]).
+#[derive(Debug, Clone)]
+pub struct ModuleTroubleCode {
+    /// The module's CAN response address (`7E9`, or `10` in a 29 bit
+    /// `18 DA F1 10` header). Empty if the adapter printed no headers.
+    pub ecu: String,
+    pub code: TroubleCode,
+    /// ISO 14229 failure type byte: `00` = no detail, otherwise what kind
+    /// of fault (e.g. `1C` = circuit voltage out of range).
+    pub failure_type: u8,
+    /// ISO 14229 DTC status byte.
+    pub status: u8,
+}
+
+impl ModuleTroubleCode {
+    /// Status bit 0: the last test of this fault failed.
+    pub fn test_failed(&self) -> bool {
+        self.status & 0x01 != 0
+    }
+    /// Status bit 2: failed this or the last operation cycle, not yet
+    /// confirmed. The UDS counterpart of a service 07 pending code.
+    pub fn pending(&self) -> bool {
+        self.status & 0x04 != 0
+    }
+    /// Status bit 3: confirmed and stored. The UDS counterpart of a
+    /// service 03 stored code.
+    pub fn confirmed(&self) -> bool {
+        self.status & 0x08 != 0
+    }
+    /// Status bit 7: the module asks for a warning light.
+    pub fn warning_light(&self) -> bool {
+        self.status & 0x80 != 0
+    }
+    /// `P0171-00` style: the SAE code plus the failure type byte.
+    pub fn full_code(&self) -> String {
+        format!("{}-{:02X}", self.code.dtc, self.failure_type)
+    }
+}
+
+/// Why [`OBD::get_module_trouble_codes`] did not scan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModuleScanError {
+    /// The vehicle does not talk CAN, so it has no UDS. Holds the protocol
+    /// number the adapter reported, if any.
+    NotCan(Option<u8>),
+}
+
+impl fmt::Display for ModuleScanError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ModuleScanError::NotCan(Some(p)) => write!(
+                f,
+                "this vehicle uses OBD protocol {p:X}, not CAN, so it has no UDS module scan; only emissions codes can be read"
+            ),
+            ModuleScanError::NotCan(None) => write!(
+                f,
+                "the adapter did not report a CAN protocol, so the UDS module scan was skipped"
+            ),
+        }
+    }
+}
+
 /// Response headers of the pre-CAN protocols, as the ELM327 prints them:
 /// J1850 PWM `41 6B xx`, J1850 VPW / ISO 9141-2 `48 6B xx`,
 /// ISO 14230 KWP `8x F1 xx` (x = length). None of these first bytes is an
@@ -747,6 +878,88 @@ fn is_legacy_header(first: &str, second: &str) -> bool {
         "F1" => first.len() == 2 && first.starts_with('8'),
         _ => false,
     }
+}
+
+/// Whether a legacy message (header, data, check byte) arrived whole.
+/// ISO 9141-2 and KWP end with the sum of all bytes, J1850 with a CRC-8.
+fn legacy_check_ok(bytes: &[u8]) -> bool {
+    let Some((check, message)) = bytes.split_last() else {
+        return false;
+    };
+    let sum = message.iter().fold(0u8, |sum, b| sum.wrapping_add(*b));
+    sum == *check || j1850_crc(message) == *check
+}
+
+fn j1850_crc(message: &[u8]) -> u8 {
+    !message.iter().fold(0xFFu8, |crc, byte| {
+        (0..8).fold(crc ^ byte, |crc, _| {
+            if crc & 0x80 != 0 {
+                (crc << 1) ^ 0x1D
+            } else {
+                crc << 1
+            }
+        })
+    })
+}
+
+/// Splits a reply into lines of tokens. Some ELM327 clones break a legacy
+/// message over two lines (`48 6B 0A 41 05 88` then `8B`); those are joined
+/// again, but only when the check byte proves that they belong together.
+fn reply_lines(raw: &str) -> Vec<Vec<&str>> {
+    let lines: Vec<Vec<&str>> = raw
+        .split(['\r', '\n'])
+        .map(|line| line.split_whitespace().collect::<Vec<_>>())
+        .filter(|tokens| !tokens.is_empty())
+        .collect();
+    let has_header = |t: &[&str]| t.len() >= 2 && is_legacy_header(t[0], t[1]);
+    let is_whole = |t: &[&str]| parse_hex_tokens(t).is_some_and(|b| legacy_check_ok(&b));
+
+    let mut result = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let mut line = lines[i].clone();
+        i += 1;
+        if has_header(&line) && !is_whole(&line) {
+            let mut joined = line.clone();
+            for (offset, next) in lines[i..].iter().enumerate() {
+                if has_header(next) || parse_hex_tokens(next).is_none() {
+                    break;
+                }
+                joined.extend(next);
+                if is_whole(&joined) {
+                    line = joined;
+                    i += offset + 1;
+                    break;
+                }
+            }
+        }
+        result.push(line);
+    }
+    result
+}
+
+/// The messages of a J1850 / ISO 9141-2 / KWP reply as `(ecu, payload)`,
+/// without header and check byte. Damaged messages are left out. `None` if
+/// the reply has no such header at all, i.e. it is CAN or adapter text.
+pub(crate) fn legacy_messages(raw: &str) -> Option<Vec<(String, Vec<u8>)>> {
+    let raw = raw.replace("SEARCHING...", "");
+    let lines: Vec<_> = reply_lines(&raw)
+        .into_iter()
+        .filter(|t| t.len() >= 2 && is_legacy_header(t[0], t[1]))
+        .collect();
+    if lines.is_empty() {
+        return None;
+    }
+    Some(
+        lines
+            .iter()
+            .filter_map(|tokens| {
+                let bytes = parse_hex_tokens(tokens)?;
+                (bytes.len() >= 5 && legacy_check_ok(&bytes))
+                    .then(|| (tokens[2].to_string(), bytes[3..bytes.len() - 1].to_vec()))
+            })
+            .collect(),
+    )
 }
 
 /// How a reassembled message was framed on the wire.
@@ -804,11 +1017,8 @@ pub(crate) fn reassemble_iso_tp(raw: &str) -> Vec<(String, Vec<u8>, Framing)> {
         }
     };
 
-    for line in raw.replace("SEARCHING...", "").split(['\r', '\n']) {
-        let tokens: Vec<&str> = line.split_whitespace().collect();
-        if tokens.is_empty() {
-            continue;
-        }
+    let raw = raw.replace("SEARCHING...", "");
+    for tokens in reply_lines(&raw) {
 
         // Headers off, multi-frame: "00A" then "0: 43 ..." "1: ..."
         if tokens.len() == 1 && tokens[0].len() == 3 {
@@ -886,6 +1096,125 @@ pub(crate) fn reassemble_iso_tp(raw: &str) -> Vec<(String, Vec<u8>, Framing)> {
     // Keep whatever arrived of messages that were cut short.
     done.extend(partial.into_iter().map(|(e, _, b)| (e, b, Framing::IsoTp)));
     done
+}
+
+/// Replies recorded from a 2003 Honda CR-V (ISO 9141-2) with an ELM327 v1.5
+/// Wi-Fi clone.
+#[cfg(test)]
+mod legacy_reply_tests {
+    use super::*;
+    use crate::Response;
+
+    fn parse(raw: &str) -> Response {
+        OBD::new().parse_pid_response(raw).unwrap()
+    }
+
+    #[test]
+    fn reads_live_values() {
+        let rpm = parse("48 6B 0A 41 0C 0B 1B 30 \r\r");
+        assert_eq!((rpm.a_value(), rpm.b_value()), (11.0, 27.0));
+        assert_eq!(parse("BUS INIT: OK\r48 6B 0A 41 05 85 88 \r\r").a_value(), 133.0);
+        assert_eq!(parse("48 6B 0A 41 0D 00 0B \r\r").get_payload_size(), &3);
+    }
+
+    #[test]
+    fn joins_a_message_split_over_two_lines() {
+        assert_eq!(parse("48 6B 0A 41 05 88 \r8B \r").a_value(), 136.0);
+        // Leftovers of another reply after a whole message are ignored.
+        let timing = parse("48 6B 0A 41 0E 90 9C \rA0 00 74 \r\r");
+        assert_eq!(timing.get_payload().as_deref(), Some("41 0E 90"));
+        // Also for trouble codes.
+        let codes = OBD::decode_trouble_codes("48 6B 0A 43 12 14 00 00 00 00 \r26 \r", 0x43, false);
+        assert_eq!(codes.len(), 1);
+        assert_eq!(codes[0].dtc, "P1214");
+    }
+
+    #[test]
+    fn damaged_or_refused_replies_are_no_data() {
+        for raw in ["48 6B 0A 41 0C 0B 1B \r", "83 F1 11 7F 01 12 17 \r"] {
+            assert_eq!(parse(raw).get_payload_size(), &0, "{raw}");
+        }
+    }
+
+    #[test]
+    fn supported_pids_leave_out_the_check_byte() {
+        let response = parse("48 6B 0A 41 00 98 3E A0 00 74 \r\r");
+        let pids = OBD::new().parse_supported_pids(&response, "4100", 0);
+        assert_eq!(
+            pids["0A"],
+            ["01", "04", "05", "0B", "0C", "0D", "0E", "0F", "11", "13"]
+        );
+    }
+
+    #[test]
+    fn j1850_crc_matches_the_standard_check_value() {
+        assert_eq!(j1850_crc(b"123456789"), 0x4B);
+    }
+}
+
+#[cfg(test)]
+mod uds_module_tests {
+    use super::*;
+
+    fn summary(codes: &[ModuleTroubleCode]) -> Vec<(String, String, u8)> {
+        codes
+            .iter()
+            .map(|c| (c.ecu.clone(), c.full_code(), c.status))
+            .collect()
+    }
+
+    #[test]
+    fn single_frame_from_one_module() {
+        // Engine: P0171-00, confirmed + test failed + warning light.
+        let raw = "7E8 07 59 02 FF 01 71 00 89 \r";
+        let codes = OBD::decode_uds_dtc_report(raw);
+        assert_eq!(summary(&codes), [("7E8".into(), "P0171-00".into(), 0x89)]);
+        assert!(codes[0].confirmed() && codes[0].test_failed() && codes[0].warning_light());
+        assert!(!codes[0].pending());
+    }
+
+    #[test]
+    fn several_modules_multi_frame_and_a_refusal() {
+        // Module 7E9: 3 codes (15 bytes) over ISO-TP multi-frame, while
+        // module 7EA refuses (7F 19 11 = service not supported).
+        let raw = "7E9 10 0F 59 02 FF 41 21 1C \r\
+                   7EA 03 7F 19 11 \r\
+                   7E9 21 08 50 16 00 04 D0 01 \r\
+                   7E9 22 13 09 00 00 00 00 00 \r";
+        let codes = OBD::decode_uds_dtc_report(raw);
+        assert_eq!(
+            summary(&codes),
+            [
+                ("7E9".into(), "C0121-1C".into(), 0x08),
+                ("7E9".into(), "C1016-00".into(), 0x04),
+                ("7E9".into(), "U1001-13".into(), 0x09),
+            ]
+        );
+        assert!(codes[0].confirmed());
+        assert!(codes[1].pending() && !codes[1].confirmed());
+    }
+
+    #[test]
+    fn twenty_nine_bit_headers() {
+        let raw = "18 DA F1 10 07 59 02 FF 07 30 00 08 \r";
+        assert_eq!(
+            summary(&OBD::decode_uds_dtc_report(raw)),
+            [("10".into(), "P0730-00".into(), 0x08)]
+        );
+    }
+
+    #[test]
+    fn no_codes_and_adapter_text_give_nothing() {
+        for raw in ["7E8 03 59 02 FF \r", "NO DATA\r", "CAN ERROR\r", "7E8 03 7F 19 31 \r", ""] {
+            assert!(OBD::decode_uds_dtc_report(raw).is_empty(), "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn records_without_status_or_padding_are_skipped() {
+        let raw = "7E8 0B 59 02 FF 01 71 00 00 00 00 00 08 \r";
+        assert!(OBD::decode_uds_dtc_report(raw).is_empty());
+    }
 }
 
 #[cfg(test)]

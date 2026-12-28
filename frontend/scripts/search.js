@@ -53,9 +53,9 @@ function run() {
   if (text === "" || typeof matches !== "number") {
     countLabel.textContent = "";
   } else if (matches === 0) {
-    countLabel.textContent = "NO MATCHES";
+    countLabel.textContent = "No matches";
   } else {
-    countLabel.textContent = `${matches} ${matches === 1 ? "MATCH" : "MATCHES"}`;
+    countLabel.textContent = `${matches} ${matches === 1 ? "Match" : "Matches"}`;
   }
 }
 
@@ -125,7 +125,7 @@ function filterElements(elements, text, textOf) {
 const dashboard = document.getElementById("dashboard-cards");
 
 registerSearch("dashboard", {
-  placeholder: "SEARCH READINGS",
+  placeholder: "Search readings",
   apply: (text) =>
     filterElements(
       dashboard.querySelectorAll(".card"),
@@ -138,10 +138,10 @@ registerSearch("dashboard", {
 new MutationObserver((changes) => {
   if (activeScreen !== "dashboard" || query() === "") return;
   if (changes.some((change) => change.addedNodes.length > 0)) run();
-}).observe(dashboard, { childList: true });
+}).observe(dashboard, { childList: true, subtree: true });
 
 registerSearch("view-dtcs", {
-  placeholder: "SEARCH TROUBLE CODES",
+  placeholder: "Search trouble codes",
   apply: (text) =>
     filterElements(
       document.querySelectorAll("#dtc-list .dtc-row"),
@@ -151,7 +151,7 @@ registerSearch("view-dtcs", {
 });
 
 registerSearch("vin", {
-  placeholder: "SEARCH VEHICLE DETAILS",
+  placeholder: "Search vehicle details",
   apply: (text) =>
     filterElements(
       document.querySelectorAll("#vin-container .card"),

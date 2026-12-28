@@ -5,7 +5,8 @@
 /// to perform actions
 ///
 use super::{
-    ConnectPaylod, ConnectionStatus, Dtc, Setting, VehicleInfo, VehicleInfoExtended, ACTIVE_OBD,
+    ConnectPaylod, ConnectionStatus, Dtc, FrontendNotification, Setting, VehicleInfo,
+    VehicleInfoExtended, ACTIVE_OBD,
 };
 use crate::bridge::{for_connection, unlisten_events, CustomPid, CUSTOM_PIDS_TRACKED};
 use crate::{connect_obd, track_data, OBD};
@@ -346,9 +347,12 @@ pub fn listen_connect_elm(window: &Arc<WebviewWindow>) {
 
             {
                 let obd = obd.lock().unwrap();
-                let band = obd.serial_port_baud_rate().unwrap_or_default();
                 let port = obd.serial_port_name().unwrap_or_default();
-                let message = format!("Connected to port {port} on {band} baud");
+                let message = match obd.serial_port_baud_rate() {
+                    Some(baud) => format!("Connected to port {port} on {baud} baud"),
+                    // Wi-Fi adapters are reached over TCP and have no baud rate.
+                    None => format!("Connected to Wi-Fi adapter {port}"),
+                };
                 do_send_connection_status(&window_arc, &obd, message, true);
             }
 
@@ -456,16 +460,42 @@ pub fn listen_change_obd_settings(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<O
 pub fn listen_send_dtcs(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
     let obd_arc = Arc::clone(obd);
     let window_arc = Arc::clone(window);
-    for_connection(window.listen("get-dtcs", move |_| {
+    for_connection(window.listen("get-dtcs", move |event| {
+        // `{"allModules": true}` adds a UDS scan of every module (opt-in,
+        // see the "Scan all modules" setting). Older callers send nothing.
+        let all_modules = serde_json::from_str::<serde_json::Value>(event.payload())
+            .ok()
+            .and_then(|payload| payload.get("allModules")?.as_bool())
+            .unwrap_or(false);
+
         let mut obd = obd_arc.lock().unwrap();
         std::thread::sleep(Duration::from_secs(1));
 
         let check_engine_light = obd.has_check_engine_light();
-        let groups = [
+        let mut groups = [
             ("STORED", obd.get_trouble_codes()),
             ("PENDING", obd.get_pending_trouble_codes()),
             ("PERMANENT", obd.get_permanant_trouble_codes()),
         ];
+
+        if all_modules {
+            match obd.get_module_trouble_codes() {
+                Ok(module_codes) => {
+                    println!("uds module codes: {module_codes:?}");
+                    merge_module_codes(&mut groups, module_codes);
+                }
+                Err(err) => {
+                    println!("uds module scan skipped: {err}");
+                    let _ = window_arc.emit(
+                        "display-notification",
+                        FrontendNotification {
+                            title: "SCAN ALL MODULES",
+                            description: "Skipped: this vehicle does not use CAN, so it has no UDS module scan. Only emissions codes were read.",
+                        },
+                    );
+                }
+            }
+        }
         println!("codes: {:?}", groups);
 
         // Remember the scan so a code can be explained without asking the
@@ -508,6 +538,35 @@ pub fn listen_send_dtcs(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {
 
         let _ = window_arc.emit("update-dtcs", serialized);
     }));
+}
+
+/// Adds codes from the UDS module scan to the stored/pending groups.
+///
+/// A confirmed code is listed as stored, anything else (pending, or failed
+/// its last test) as pending. A code the emissions services already listed
+/// in that group is not repeated. The description says which module
+/// reported it and the full UDS code, e.g. `(module 7E9, C0121-1C)`.
+fn merge_module_codes(
+    groups: &mut [(&'static str, Vec<obdium::diagnostics::TroubleCode>); 3],
+    module_codes: Vec<obdium::diagnostics::ModuleTroubleCode>,
+) {
+    for module_code in module_codes {
+        let status = if module_code.confirmed() { "STORED" } else { "PENDING" };
+        let Some((_, codes)) = groups.iter_mut().find(|(s, _)| *s == status) else {
+            continue;
+        };
+        if codes.iter().any(|c| c.dtc == module_code.code.dtc) {
+            continue;
+        }
+        let mut code = module_code.code.clone();
+        let module = if module_code.ecu.is_empty() {
+            String::new()
+        } else {
+            format!("module {}, ", module_code.ecu)
+        };
+        code.description = format!("{} ({module}{})", code.description, module_code.full_code());
+        codes.push(code);
+    }
 }
 
 pub fn listen_clear_dtcs(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>>) {

@@ -112,6 +112,7 @@ For a full user manual, view the docs [here.](https://provrb.github.io/obdium/)
 4. Navigate to the **Connection** panel:
    - Select your serial port. Ports that answered as an adapter are marked `ELM327` and listed first. You can click the refresh button to reload and rediscover serial ports
    - If your adapter's port is marked `NO REPLY`, you can still select it and choose its `Baud Rate` yourself. If the port is not listed at all, choose `Other Port` at the bottom of the list and type its name
+   - **Wi-Fi adapters:** join the adapter's Wi-Fi network first, then pick the `tcp://192.168.0.10:35000` entry marked `WI-FI` (the address almost every Wi-Fi ELM327 uses). If yours uses another address, choose `Other Port` and type it as `IP:PORT` (for example `192.168.4.1:35000`, or `tcp://...`). OBDium talks to it directly over TCP, so no virtual serial port (socat, com0com) is needed and the `Baud Rate` setting is ignored
    - Optionally change or leave the `OBD-II Protocol` and `Baud Rate` settings as is
 5. Click **Connect** and wait for the notification telling you the connection was established
 
@@ -121,6 +122,7 @@ For a full user manual, view the docs [here.](https://provrb.github.io/obdium/)
 - Scan for, read, clear and export trouble codes in the **Trouble Codes** panel.
   - Click a code to open it. Stored codes show the freeze frame the car saved with them.
   - **Export** saves a text report (or JSON, picked in the save dialog).
+  - Turn on **Scan all modules (CAN)** in Settings to also read codes from modules outside emissions (ABS, airbag, body, transmission) over UDS service 19. This only works on CAN vehicles (most cars from 2008 on) and is skipped on older protocols such as ISO 9141-2 and KWP2000. Clearing still uses the standard emissions clear (service 04).
 - View graphs for live data in the **Graphs** panel.
   - Click a reading in the list to graph it, and click it again to close its graph. Up to four graphs can be open at once.
   - Drag a reading onto a graph to replace what it shows.

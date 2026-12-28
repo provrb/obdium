@@ -4,7 +4,10 @@ const { emit } = window.__TAURI__.event;
 const defaultUserSettings = {
       saveDtcs: false,
       autoCheckCodes: false,
+      scanAllModules: false,
       autoConnect: false,
+      autoRecord: true,
+      engineDisplacement: 2.0,
       hideNotifications: false,
       connectionConfig: {
         protocol: 0,
@@ -46,13 +49,21 @@ function importSettings() {
   window.hideVin = settings.showPartialVin;
   window.deleteLogsOnExit = settings.deleteLogsOnExit;
   window.autoCheckCodes = settings.autoCheckCodes;
+  window.scanAllModules = Boolean(settings.scanAllModules);
   window.autoSaveCodes = settings.saveDtcs;
+  const displacement = settings.engineDisplacement ?? 2.0;
+  document.getElementById("engine-displacement").value = displacement;
+  emit("set-engine-displacement", displacement);
+  const autoRecord = settings.autoRecord ?? true;
+  document.getElementById("auto-record").checked = autoRecord;
+  emit("set-auto-record", autoRecord);
   window.unitPreferences = settings.unitPreferences;
   window.hideNotifications = settings.hideNotifications;
 
   // show buttons depending on which are toggled
   document.getElementById("save-dtcs").checked = settings.saveDtcs;
   document.getElementById("auto-check-codes").checked = settings.autoCheckCodes;
+  document.getElementById("scan-all-modules").checked = Boolean(settings.scanAllModules);
   document.getElementById("hide-notifications").checked = settings.hideNotifications;
   document.getElementById("auto-connect").checked = settings.autoConnect;
   document.getElementById("hide-vin").checked = settings.showPartialVin;
@@ -139,11 +150,27 @@ async function settingChange(event) {
   const checked = event.target.checked;
 
   switch (tId) {
+    case "engine-displacement": {
+      const litres = Number.parseFloat(event.target.value);
+      if (!(litres >= 0.5 && litres <= 10)) return;
+      settings.engineDisplacement = litres;
+      emit("set-engine-displacement", litres);
+      break;
+    }
     case "save-dtcs":
       settings.saveDtcs = checked;
       break;
     case "auto-check-codes":
       settings.autoCheckCodes = checked;
+      break;
+    case "scan-all-modules":
+      // UDS service 19 scan of every module; CAN vehicles only.
+      settings.scanAllModules = checked;
+      window.scanAllModules = checked;
+      break;
+    case "auto-record":
+      settings.autoRecord = event.target.checked;
+      emit("set-auto-record", settings.autoRecord);
       break;
     case "auto-connect":
       // save connection config
@@ -210,7 +237,16 @@ window.addEventListener("DOMContentLoaded", async () => {
     .getElementById("auto-check-codes")
     .addEventListener("change", settingChange);
   document
+    .getElementById("scan-all-modules")
+    .addEventListener("change", settingChange);
+  document
     .getElementById("auto-connect")
+    .addEventListener("change", settingChange);
+  document
+    .getElementById("auto-record")
+    .addEventListener("change", settingChange);
+  document
+    .getElementById("engine-displacement")
     .addEventListener("change", settingChange);
   document.getElementById("hide-vin").addEventListener("change", settingChange);
   document.getElementById("del-logs").addEventListener("change", settingChange);

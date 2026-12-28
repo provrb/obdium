@@ -43,7 +43,7 @@ function serverUrl() {
 // The backend chooses the port, so starting needs nothing from the user.
 function startServer() {
   startButton.disabled = true;
-  statusLine.textContent = "STARTING SERVER...";
+  statusLine.textContent = "Starting server...";
   emit("mcp-start", { allowWrites: allowWrites.checked });
 }
 
@@ -104,11 +104,11 @@ function showRow(parts) {
   parts.name.textContent = client.name;
 
   if (busy) {
-    parts.note.textContent = "WORKING...";
+    parts.note.textContent = "Working...";
   } else if (missing) {
-    parts.note.textContent = "NOT INSTALLED";
+    parts.note.textContent = "Not installed";
   } else {
-    parts.note.textContent = client.enabled ? "CONNECTED" : "";
+    parts.note.textContent = client.enabled ? "Connected" : "";
   }
 
   // While busy the switch keeps the position the user just put it in.
@@ -135,19 +135,19 @@ function showClients(clients) {
   // Agents OBDium cannot set up itself just need the server address.
   if (!clientRows.has("other") && clients.length > 0) {
     const parts = createRow();
-    parts.name.textContent = "ANY OTHER AGENT";
+    parts.name.textContent = "Any other agent";
 
     const button = document.createElement("button");
     button.className = "agent-small-btn";
-    button.textContent = "COPY URL";
+    button.textContent = "Copy url";
     button.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(serverUrl());
-        button.textContent = "COPIED";
+        button.textContent = "Copied";
       } catch {
-        button.textContent = "COPY FAILED";
+        button.textContent = "Copy failed";
       }
-      setTimeout(() => (button.textContent = "COPY URL"), 1200);
+      setTimeout(() => (button.textContent = "Copy url"), 1200);
     });
 
     parts.row.appendChild(button);
@@ -247,7 +247,7 @@ function updateEntry(parts, activity) {
   parts.entry.classList.toggle("failed", finished && activity.ok === false);
 
   if (!finished) {
-    parts.state.textContent = "RUNNING";
+    parts.state.textContent = "Running";
   } else if (activity.ok) {
     parts.state.textContent = `OK ${activity.durationMs} MS`;
   } else {

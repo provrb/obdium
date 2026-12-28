@@ -111,7 +111,7 @@ function addReading(name) {
 
 // The header's search box filters the list of readings.
 registerSearch("graphs", {
-  placeholder: "SEARCH LIVE DATA",
+  placeholder: "Search live data",
   apply: (query) => {
     let matches = 0;
     for (const reading of readings.values()) {
@@ -127,11 +127,11 @@ function showHint(message) {
   if (message) {
     readingHint.textContent = message;
   } else if (readings.size === 0) {
-    readingHint.textContent = "CONNECT TO A VEHICLE TO SEE ITS LIVE DATA";
+    readingHint.textContent = "Connect to a vehicle to see its live data";
   } else if (graphs.length >= MAX_GRAPHS) {
-    readingHint.textContent = "DRAG A READING ONTO A GRAPH TO REPLACE IT";
+    readingHint.textContent = "Drag a reading onto a graph to replace it";
   } else {
-    readingHint.textContent = "CLICK A READING TO GRAPH IT";
+    readingHint.textContent = "Click a reading to graph it";
   }
 }
 
@@ -437,7 +437,7 @@ function startPress(pressEvent, reading) {
       );
     } else if (overArea && !graphOf(reading)) {
       // Dropped on empty space: open it as a new graph if there is room.
-      if (!openGraph(reading)) showHint("FOUR GRAPHS ARE OPEN. DROP IT ON ONE TO REPLACE IT");
+      if (!openGraph(reading)) showHint("Four graphs are open. Drop it on one to replace it");
     }
   };
 
@@ -451,7 +451,7 @@ function toggleReading(reading) {
   if (graph) {
     closeGraph(graph);
   } else if (!openGraph(reading)) {
-    showHint("FOUR GRAPHS ARE OPEN. CLOSE ONE, OR DRAG THIS ONTO ONE");
+    showHint("Four graphs are open. Close one, or drag this onto one");
   }
 }
 

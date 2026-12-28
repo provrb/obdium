@@ -1,44 +1,38 @@
-/*
-    "Card" that holds OBD information:
-    A label, value and unit
-*/
+/* A reading: label, value and unit. The dashboard arranges them under a
+   gauge cluster; the VIN screen uses the same tile. */
 
 .card {
-  background-color: #151515;
-  border-radius: 12px;
-  padding: 28px 25px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
   user-select: none;
 }
 
-.card:hover {
-  background-color: #1d1d1d;
-}
-
 .card h3 {
-  font-size: 0.97rem;
+  font-size: 0.8rem;
   font-weight: 500;
-  text-transform: uppercase;
-  margin: 0;
-  line-height: 1;
-  color: #d4dadf;
+  line-height: 1.3;
+  color: var(--muted);
 }
 
 .card .value {
-  font-size: 3.4rem;
+  font-size: 2rem;
   font-weight: 700;
-  margin: 0;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
-  color: #f7f3ff;
+  color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .card .unit {
-  font-size: 1.3rem;
-  font-weight: 200;
-  color: #d4dadf;
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--faint);
 }
 
 .card.dimmed * {

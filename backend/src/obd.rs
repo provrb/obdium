@@ -35,6 +35,8 @@ pub enum SensorNumber {
 pub enum Error {
     #[error("Failed to establish connection with adapter")]
     ConnectionFailed,
+    #[error("Could not reach the Wi-Fi adapter at {0}")]
+    WifiConnectionFailed(String),
     #[error("Attempted to perform a read/write action via serial connection, but no serial connection to adapter is active")]
     NoConnection,
 
@@ -270,8 +272,14 @@ pub struct OBD {
     /// `check_vehicle_responding`. Starts true: `connect` only succeeds once
     /// the vehicle has answered.
     vehicle_responding: bool,
+    /// Service 01 PIDs the car listed as supported, on pre-CAN protocols only.
+    legacy_supported_pids: Option<Vec<String>>,
     last_vehicle_probe: Option<std::time::Instant>,
 }
+
+/// Protocols tried one by one when the adapter's automatic search fails:
+/// ISO 9141-2 and KWP (older cars) first, then CAN.
+const FALLBACK_PROTOCOLS: [u8; 7] = [3, 4, 5, 6, 7, 8, 9];
 
 /// True if an ELM327 reply contains at least one line of vehicle data
 /// (e.g. `7E8 03 41 0C 1A F8` or `41 0C 1A F8`), as opposed to adapter text
@@ -319,60 +327,109 @@ impl OBD {
         if self.connection.is_some() {
             return Ok(());
         }
+        self.legacy_supported_pids = None;
 
-        self.connection = serialport::new(port, baud_rate)
-            .timeout(Duration::from_secs(1))
-            .open()
-            .ok();
+        // A Wi-Fi adapter is named by its address (`192.168.0.10:35000`,
+        // `tcp://...`) and reached over TCP; anything else is a serial port.
+        if let Some(address) = crate::tcp::parse_tcp_address(port) {
+            match crate::tcp::TcpSerialPort::connect(&address, Duration::from_secs(1)) {
+                Ok(stream) => self.connection = Some(Box::new(stream)),
+                Err(err) => {
+                    return Err(Error::WifiConnectionFailed(format!(
+                        "{address}: {err}. Join the adapter's Wi-Fi network first (often named OBDII or WiFi_OBDII) and check its address"
+                    )))
+                }
+            }
+        } else {
+            self.connection = serialport::new(port, baud_rate)
+                .timeout(Duration::from_secs(1))
+                .open()
+                .ok();
+        }
 
         if self.is_connected() {
-            let initialized = self.init();
-            let mut command = match protocol {
-                0 => Command::new_at(b"ATSP0"),
-                1 => Command::new_at(b"ATSP1"),
-                2 => Command::new_at(b"ATSP2"),
-                3 => Command::new_at(b"ATSP3"),
-                4 => Command::new_at(b"ATSP4"),
-                5 => Command::new_at(b"ATSP5"),
-                6 => Command::new_at(b"ATSP6"),
-                7 => Command::new_at(b"ATSP7"),
-                8 => Command::new_at(b"ATSP8"),
-                9 => Command::new_at(b"ATSP9"),
-                _ => return Err(Error::InvalidProtocol(protocol)),
-            };
-
-            initialized?;
-
-            self.send_command(&mut command)?;
-            // Consume the "OK>" so it does not leak into the next response.
-            let _ = self.get_at_response();
-            self.protocol = protocol;
+            if protocol > 9 {
+                return Err(Error::InvalidProtocol(protocol));
+            }
+            self.init()?;
 
             // Make sure the vehicle actually answers before reporting success.
             // This also lets the ELM finish its protocol search once, up front,
             // instead of during the first live-data polls.
-            self.verify_vehicle_responds()
+            let reply = match self.try_protocol(protocol)? {
+                None => return Ok(()),
+                Some(reply) => reply,
+            };
+
+            // The adapter's own search misses the protocol of some cars (seen
+            // on ISO 9141-2 with an ELM327 v1.5 clone), so try them by hand.
+            if protocol == 0 {
+                for candidate in FALLBACK_PROTOCOLS {
+                    println!("automatic search failed, trying protocol {candidate}");
+                    if self.try_protocol(candidate)?.is_none() {
+                        return Ok(());
+                    }
+                }
+                self.protocol = 0;
+            }
+
+            Err(self.vehicle_not_responding(&reply))
         } else {
             Err(Error::ConnectionFailed)
         }
     }
 
-    /// Sends `0100` and checks that an ECU replied. On failure, the error
-    /// includes the voltage the adapter measures on OBD pin 16, which tells
-    /// apart "adapter not powered by the car" from "car not answering".
-    fn verify_vehicle_responds(&mut self) -> Result<(), Error> {
+    /// Selects an OBD-II protocol (0 is the adapter's automatic search) and
+    /// sends `0100` over it. Returns `None` if an ECU answered, otherwise
+    /// what the adapter said instead.
+    fn try_protocol(&mut self, protocol: u8) -> Result<Option<String>, Error> {
+        let select: &'static [u8] = match protocol {
+            0 => b"ATSP0",
+            1 => b"ATSP1",
+            2 => b"ATSP2",
+            3 => b"ATSP3",
+            4 => b"ATSP4",
+            5 => b"ATSP5",
+            6 => b"ATSP6",
+            7 => b"ATSP7",
+            8 => b"ATSP8",
+            9 => b"ATSP9",
+            _ => return Err(Error::InvalidProtocol(protocol)),
+        };
+        // If the previous request is still running, the first command only
+        // interrupts it (`STOPPED`) and has to be sent again.
+        for _ in 0..3 {
+            self.send_command(&mut Command::new_at(select))?;
+            // Also consumes the "OK>" so it does not leak into the next response.
+            let reply = self.get_at_response();
+            if !self.is_connected() {
+                return Err(Error::NoConnection);
+            }
+            if reply.is_ok_and(|r| r.formatted_response.is_some_and(|r| r.contains("OK"))) {
+                break;
+            }
+        }
+        self.protocol = protocol;
+
         self.send_command(&mut Command::new_pid(b"0100"))?;
-        let reply = self
-            .read_until(b'>')
-            .unwrap_or_else(|_| "UNABLE TO CONNECT".into());
-        let reply = reply.replace("SEARCHING...", "").replace('\r', " ");
+        let reply = self.read_until(b'>');
+        if !self.is_connected() {
+            return Err(Error::NoConnection);
+        }
+        let reply = reply
+            .unwrap_or_else(|_| "UNABLE TO CONNECT".into())
+            .replace("SEARCHING...", "")
+            .replace('\r', " ");
         let reply = reply.trim().to_string();
 
         let ecu_answered = reply.split_whitespace().any(|t| t == "41");
-        if ecu_answered {
-            return Ok(());
-        }
+        Ok((!ecu_answered).then_some(reply))
+    }
 
+    /// Closes the connection and explains why the vehicle did not answer. The
+    /// error includes the voltage the adapter measures on OBD pin 16, which
+    /// tells apart "adapter not powered by the car" from "car not answering".
+    fn vehicle_not_responding(&mut self, reply: &str) -> Error {
         let voltage = self
             .send_command(&mut Command::new_at(b"ATRV"))
             .and_then(|_| self.get_at_response())
@@ -384,14 +441,16 @@ impl OBD {
         let volts: Option<f32> = voltage.trim_end_matches(['V', 'v']).trim().parse().ok();
         let hint = if volts.is_some_and(|v| v < 9.0) {
             "the adapter sees no power from the OBD port. Check it is fully seated in the car and the car's OBD/12V fuse is good"
+        } else if self.protocol == 0 {
+            "turn the ignition ON (or start the engine) and try again. Automatic also tried protocols 3 to 9 one by one"
         } else {
-            "turn the ignition ON (or start the engine) and try protocol 6 (ISO 15765-4 CAN 11 bit @500k)"
+            "turn the ignition ON (or start the engine) and set the OBD-II protocol to Automatic"
         };
 
         self.connection = None;
-        Err(Error::VehicleNotResponding(format!(
+        Error::VehicleNotResponding(format!(
             "adapter replied '{reply}', voltage {voltage}: {hint}"
-        )))
+        ))
     }
 
     /// Whether the vehicle was answering at the last check. The adapter can
@@ -710,6 +769,12 @@ impl OBD {
     pub(crate) fn parse_pid_response(&self, raw_response: &str) -> Result<Response, Error> {
         let mut response = raw_response.replace("SEARCHING...", "").replace("\r", "\n");
 
+        // Cars from before CAN frame their replies differently.
+        let legacy = crate::pid::diagnostics::legacy_messages(&response);
+        if legacy.is_some() || (matches!(self.protocol, 1..=5) && has_vehicle_data(&response)) {
+            return Ok(Self::legacy_response(response, legacy.unwrap_or_default()));
+        }
+
         let payload_size = OBD::extract_payload_size(&response);
         let ecu_names = OBD::extract_ecu_names(&response);
         let escaped = response.clone();
@@ -743,6 +808,45 @@ impl OBD {
         Ok(meta_data)
     }
 
+    /// Builds the response for a J1850 / ISO 9141-2 / KWP reply. Damaged and
+    /// negative (`7F`) replies count as no data.
+    fn legacy_response(raw: String, messages: Vec<(String, Vec<u8>)>) -> Response {
+        let messages: Vec<_> = messages
+            .into_iter()
+            .filter(|(_, payload)| payload[0] != 0x7F)
+            .collect();
+        let mut response = Response::no_data();
+        response.raw_response = Some(raw);
+
+        if let Some((_, first)) = messages.first() {
+            let hex: Vec<String> = messages
+                .iter()
+                .flat_map(|(_, payload)| payload.iter().map(|b| format!("{b:02X}")))
+                .collect();
+            response.payload_size = first.len();
+            response.service = [hex[0].as_bytes()[0], hex[0].as_bytes()[1]];
+            response.formatted_response = Some(hex.join(" "));
+            response.payload = response.formatted_response.clone();
+            response.responding_ecus = messages.into_iter().map(|(ecu, _)| ecu).collect();
+        }
+        response
+    }
+
+    /// Whether to skip a live data request because the car said it does not
+    /// have it. Only on the slow pre-CAN protocols, where asking anyway takes
+    /// most of the time and leaves little for the readings that do exist.
+    fn skip_unsupported(&self, request: &Command) -> bool {
+        let pid = request.get_pid();
+        *request.command_type() == CommandType::PIDCommand
+            && pid.starts_with(b"01")
+            // 00, 20, 40...: the lists of supported PIDs themselves
+            && !(pid[3] == b'0' && matches!(pid[2], b'0' | b'2' | b'4' | b'6' | b'8' | b'A' | b'C'))
+            && self
+                .legacy_supported_pids
+                .as_ref()
+                .is_some_and(|supported| !supported.iter().any(|p| p.as_bytes() == &pid[2..]))
+    }
+
     pub fn get_service_supported_pids(&mut self, service: &str) -> HashMap<String, Vec<String>> {
         // Service must be 2 characters long
         // An example of a service would be
@@ -762,6 +866,7 @@ impl OBD {
         // The pids to request service 'service' to get a list of
         // supported pids by the car for that service
         let mut requests = Vec::new();
+        let mut legacy = false;
 
         if service == "01" {
             requests = vec!["00", "20", "40", "60", "80", "A0", "C0"];
@@ -778,6 +883,10 @@ impl OBD {
                 request_pid_bytes[1],
             ];
             let response = self.query(Command::new_pid(&command));
+            legacy |= response
+                .raw_response
+                .as_deref()
+                .is_some_and(|raw| crate::pid::diagnostics::legacy_messages(raw).is_some());
 
             let split = format!("41{}", request_pid);
 
@@ -793,6 +902,11 @@ impl OBD {
                     .and_modify(|existing| existing.extend(pids.clone()))
                     .or_insert(pids.to_vec());
             }
+        }
+
+        if service == "01" && !self.replay_requests {
+            let all: Vec<String> = supported_pids.values().flatten().cloned().collect();
+            self.legacy_supported_pids = (legacy && !all.is_empty()).then_some(all);
         }
         supported_pids
     }
@@ -1066,6 +1180,10 @@ impl OBD {
             if pid.starts_with(b"01") {
                 request.set_pid(&[b'0', b'2', pid[2], pid[3]]);
             }
+        }
+
+        if !self.replay_requests && self.skip_unsupported(&request) {
+            return Response::no_data();
         }
 
         match self.send_command(&mut request) {

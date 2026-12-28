@@ -1,0 +1,284 @@
+/* Phones. The desktop window is never narrower than 1025px, so none of this
+   applies there. */
+
+@media (max-width: 700px) {
+  body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto auto auto;
+    height: 100dvh;
+  }
+
+  .main {
+    grid-column: 1;
+    grid-row: 1;
+    padding: 12px 14px 0;
+  }
+
+  /* Four tabs and "More". The other screens sit in a sheet above the bar. */
+  .sidebar {
+    position: relative;
+    grid-column: 1;
+    grid-row: 2;
+    width: 100%;
+    flex-direction: row;
+    justify-content: space-around;
+    gap: 0;
+    padding: 6px 6px 8px;
+    border-right: none;
+    border-top: 1px solid var(--line);
+  }
+
+  .sidebar > :not(.sidebar-button, .nav-more) {
+    display: none;
+  }
+
+  .sidebar-button,
+  .nav-more {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
+
+  .nav-more {
+    display: flex;
+    order: 5;
+  }
+
+  .sidebar-button[data-screen="dashboard"] { order: 1; }
+  .sidebar-button[data-screen="view-dtcs"] { order: 2; }
+  .sidebar-button[data-screen="graphs"] { order: 3; }
+  .sidebar-button[data-screen="connect-settings"] { order: 4; }
+
+  .sidebar-button.nav-secondary {
+    display: none;
+  }
+
+  body.nav-open .sidebar {
+    flex-wrap: wrap;
+  }
+
+  body.nav-open .sidebar-button.nav-secondary {
+    display: flex;
+    order: 0;
+    flex: 0 0 25%;
+    margin-bottom: 8px;
+  }
+
+  /* Forces the four tabs onto the row under the sheet. */
+  body.nav-open .sidebar::after {
+    content: "";
+    order: 0;
+    flex-basis: 100%;
+    height: 1px;
+    margin-bottom: 6px;
+    background: var(--line);
+  }
+
+  body.nav-open .nav-more {
+    color: var(--accent);
+  }
+
+  #demo-status {
+    grid-row: 4;
+  }
+
+  #notification-container {
+    grid-column: 1;
+    justify-self: center;
+    margin: 0 10px 10px;
+  }
+
+  .notification {
+    width: calc(100vw - 20px);
+  }
+
+  .header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .header .search-container {
+    width: 100%;
+    flex: none;
+  }
+
+  .car-model {
+    font-size: 1.15rem;
+  }
+
+  .vin {
+    font-size: 0.72rem;
+  }
+
+  .cluster svg {
+    max-width: 250px;
+  }
+
+  .reading-tiles {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  }
+
+  #connect-settings,
+  #settings,
+  #vin {
+    overflow-y: auto;
+  }
+
+  #connect-settings .dropdown {
+    width: 100%;
+  }
+
+  #connect-settings .button-row .btn {
+    flex: 1;
+  }
+
+  .label-row {
+    justify-content: space-between;
+  }
+
+  .pid-toolbar,
+  .pid-filters,
+  .button-row {
+    flex-wrap: wrap;
+  }
+
+  .pid-filters {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  #view-dtcs .dtc-toolbar .btn {
+    width: auto;
+    flex: 1 1 0;
+  }
+
+  .dtc-row-head {
+    gap: 10px;
+    padding: 10px;
+  }
+
+  .vin-input-container,
+  #vin .vin-input {
+    width: 100%;
+  }
+
+  .graphs {
+    flex-direction: column;
+    gap: 8px;
+    padding-bottom: 8px;
+  }
+
+  .graph-sidebar {
+    flex: 0 0 35% !important;
+  }
+
+  .graph-resizer {
+    display: none;
+  }
+
+  .graph-area[data-count] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-auto-rows: minmax(160px, 1fr);
+    overflow-y: auto;
+  }
+
+  .graph-area[data-count="3"] .graph-card:nth-child(2) {
+    grid-row: auto;
+  }
+
+  .settings-columns {
+    flex-direction: column;
+  }
+
+  .unit-grid .dropdown {
+    width: calc(50% - 6px);
+  }
+
+  #settings > * {
+    flex-shrink: 0;
+  }
+}
+
+/* The MCP server is for agents on the same computer, and the VIN database is
+   left out of the Android build. */
+html.android .sidebar-button[data-screen="agent"],
+html.android .sidebar-button[data-screen="vin"] {
+  display: none !important;
+}
+
+/* A phone turned sideways, as in a dashboard holder: keep the rail, but
+   compact, and give the height to the readings. */
+@media (max-height: 500px) and (min-width: 701px) {
+  body {
+    height: 100dvh;
+    grid-template-columns: 68px minmax(0, 1fr);
+  }
+
+  .sidebar {
+    width: 68px;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 4px 0;
+    gap: 2px;
+  }
+
+  .sidebar > * {
+    flex-shrink: 0;
+  }
+
+  .sidebar > :not(.sidebar-button) {
+    display: none;
+  }
+
+  .sidebar-button {
+    width: 60px;
+    min-height: 44px;
+  }
+
+  .main {
+    padding: 8px 10px 0;
+  }
+
+  .header {
+    margin-bottom: 8px;
+  }
+
+  #dashboard-cards:has(.cluster) {
+    display: grid;
+    grid-template-columns: 240px minmax(0, 1fr);
+    align-content: start;
+    align-items: start;
+  }
+
+  #dashboard-cards > .cluster {
+    grid-row: span 3;
+    position: sticky;
+    top: 0;
+    padding: 6px;
+  }
+
+  #dashboard-cards > .reading-group {
+    grid-column: 2;
+  }
+
+  #connect-settings,
+  #settings,
+  #vin {
+    overflow-y: auto;
+  }
+
+  .settings-columns {
+    flex-wrap: wrap;
+  }
+
+  .settings-panel {
+    flex: 1 1 290px;
+  }
+
+  #settings > * {
+    flex-shrink: 0;
+  }
+}

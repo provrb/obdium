@@ -19,7 +19,7 @@ const exportButton = document.getElementById("readiness-test-export");
 let tests = [];
 let connectionActive = false;
 
-const DEFAULT_EMPTY_MESSAGE = "CONNECT TO A VEHICLE FIRST, THEN REFRESH.";
+const DEFAULT_EMPTY_MESSAGE = "Connect to a vehicle first, then refresh.";
 
 function clearReadinessTests() {
   tests = [];
@@ -35,9 +35,9 @@ function statusOf(test) {
 }
 
 const STATUS_LABELS = {
-  ready: "READY",
-  "not-ready": "NOT READY",
-  unsupported: "NOT SUPPORTED",
+  ready: "Ready",
+  "not-ready": "Not ready",
+  unsupported: "Not supported",
 };
 
 function createRow(test) {
@@ -76,12 +76,12 @@ function render() {
 
   if (tests.length === 0) {
     progressFill.style.width = "0%";
-    summary.textContent = "VIEW STATUS OF INSPECTION/MAINTENANCE TESTS";
+    summary.textContent = "View status of inspection/maintenance tests";
     return;
   }
 
   if (supported.length === 0) {
-    summary.textContent = "THIS VEHICLE DID NOT REPORT ANY SUPPORTED MONITORS";
+    summary.textContent = "This vehicle did not report any supported monitors";
     return;
   }
 
@@ -94,7 +94,7 @@ function render() {
 
 // The header's search box filters the monitors by name.
 registerSearch("readiness-tests", {
-  placeholder: "SEARCH MONITORS",
+  placeholder: "Search monitors",
   apply: (query) => {
     let matches = 0;
     for (const row of list.children) {
@@ -122,7 +122,7 @@ listen("update-readiness-tests", (event) => {
   // no answer; those are not tests.
   tests = (event.payload ?? []).filter((test) => test.name && test.name !== "Unknown");
 
-  addNotification("READINESS TESTS", "Updated I/M readiness test information.");
+  addNotification("Readiness tests", "Updated I/M readiness test information.");
   render();
 });
 
@@ -151,9 +151,9 @@ exportButton.addEventListener("click", async () => {
 
   try {
     await writeFile(path, new TextEncoder().encode(JSON.stringify(report, null, 2)));
-    addNotification("READINESS TESTS", "Saved the readiness tests.");
+    addNotification("Readiness tests", "Saved the readiness tests.");
   } catch (error) {
-    addNotification("READINESS TESTS", `Could not save the file: ${error}`);
+    addNotification("Readiness tests", `Could not save the file: ${error}`);
   }
 });
 
