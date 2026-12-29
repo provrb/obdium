@@ -59,13 +59,15 @@ pub struct MakerSource {
 const MAKER_SERVICES: [&str; 2] = ["21", "22"];
 /// Other requests that only read, whole: who a computer is, and its faults
 /// (`idents.rs`). Their readings are texts, with a length of 0.
-const MAKER_TEXTS: [&str; 6] = [
+const MAKER_TEXTS: [&str; 8] = [
     crate::idents::KWP_WHO,
     crate::idents::KWP_FAULTS,
     crate::idents::UDS_FAULTS,
     crate::idents::UDS_PART,
     crate::idents::UDS_VERSION,
     crate::idents::UDS_NAME,
+    crate::idents::HONDA_PART,
+    crate::idents::HONDA_FAULTS,
 ];
 
 impl MakerSource {

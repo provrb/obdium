@@ -22,6 +22,13 @@ pub const UDS_PART: &str = "22F187";
 pub const UDS_VERSION: &str = "22F189";
 pub const UDS_NAME: &str = "22F197";
 pub const UDS_FAULTS: &str = "1902FF";
+/// What Hondas give their part numbers to (github.com/commaai/opendbc, car/honda).
+pub const HONDA_PART: &str = "22F181";
+/// Only the faults that are shown (`SHOWN`). All of them can be more than an ELM327 holds.
+pub const HONDA_FAULTS: &str = "19022D";
+/// Failed now, pending, confirmed or failed since cleared. The rest are tests that
+/// haven't run, not faults.
+const SHOWN: u8 = 0x2D;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Text {
@@ -33,6 +40,8 @@ pub enum Text {
     KwpFaults,
     /// The faults in a UDS reply: a mask, then four bytes each
     UdsFaults,
+    /// The same, written Honda's way
+    HondaFaults,
 }
 
 pub fn decode(text: Text, data: &[u8]) -> Option<String> {
@@ -40,7 +49,8 @@ pub fn decode(text: Text, data: &[u8]) -> Option<String> {
         Text::Letters { first, length } => letters(slice(data, first, length)?),
         Text::Part { first, length } => letters(slice(data, first, length)?).map(|part| part_number(&part)),
         Text::KwpFaults => kwp_faults(data),
-        Text::UdsFaults => uds_faults(data),
+        Text::UdsFaults => uds_faults(data, false),
+        Text::HondaFaults => uds_faults(data, true),
     }
 }
 
@@ -152,27 +162,28 @@ fn uds_code(high: u8, middle: u8, low: u8) -> String {
     format!("{letter}{:01X}{:03X} {low:02X}", (high >> 4) & 3, u16::from_be_bytes([high & 0x0F, middle]))
 }
 
-fn uds_faults(data: &[u8]) -> Option<String> {
+fn uds_faults(data: &[u8], honda: bool) -> Option<String> {
     let (_, records) = data.split_first()?;
     if records.len() % 4 != 0 {
         return None;
     }
     let lines: Vec<String> = records
         .chunks(4)
-        // Failed now, pending, confirmed or failed since cleared: the rest
-        // are tests that haven't run, not faults.
-        .filter(|record| record[3] & 0x2D != 0)
+        .filter(|record| record[3] & SHOWN != 0)
         .map(|record| {
             let code = uds_code(record[0], record[1], record[2]);
             let state = record[3];
             let number = u32::from_be_bytes([0, record[0], record[1], record[2]]);
-            let mut parts = vec![code.clone(), meaning(&code[..5]).unwrap_or_else(|| MAKERS_OWN.into())];
+            let shown = if honda { code.replace(' ', "-") } else { code.clone() };
+            let mut parts = vec![shown, meaning(&code[..5]).unwrap_or_else(|| MAKERS_OWN.into())];
             parts.push(if state & 0x01 != 0 { "present".into() } else if state & 0x04 != 0 { "pending".into() } else { "stored".into() });
             if state & 0x80 != 0 {
                 parts.push("warning light on".into());
             }
-            // The number VCDS shows it by, to look it up
-            parts.push(format!("{number}"));
+            if !honda {
+                // The number VCDS shows it by, to look it up
+                parts.push(format!("{number}"));
+            }
             parts.join(" · ")
         })
         .collect();
@@ -227,5 +238,9 @@ mod tests {
         assert_eq!(faults, "U1111 00 · The maker's own code · stored · 13701376");
         assert_eq!(decode(Text::UdsFaults, &[0xFF]).as_deref(), Some("None stored"));
         assert_eq!(decode(Text::UdsFaults, &[0xFF, 1, 2]), None);
+        // B2A60-99, as Honda writes it
+        let faults = decode(Text::HondaFaults, &[0xFF, 0xAA, 0x60, 0x99, 0x09]).unwrap();
+        assert_eq!(faults, "B2A60-99 · The maker's own code · present");
+        assert_eq!(decode(Text::Letters { first: 0, length: 0 }, b"39990-TVA-A150\0\0").as_deref(), Some("39990-TVA-A150"));
     }
 }

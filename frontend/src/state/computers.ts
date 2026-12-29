@@ -39,7 +39,34 @@ const NAMES: Record<string, string> = {
   "773": "Radio",
 };
 
-export const computerName = (address: string): string | null => NAMES[address] ?? null;
+/** Honda's and Acura's, by the two digits that change in "18DA28F1". Other makes give some
+ *  of these to other computers. */
+const HONDA: Record<string, string> = {
+  "0B": "Shifter",
+  "0E": "Engine",
+  "10": "Engine",
+  "11": "Engine",
+  "1D": "Transmission",
+  "1E": "Transmission",
+  "26": "Tyre pressure",
+  "28": "Brakes & stability",
+  "2A": "Brake booster",
+  "2B": "Brake booster",
+  "30": "Steering",
+  "53": "Airbag",
+  "60": "Instruments",
+  "61": "Head-up display",
+  "B0": "Radar",
+  "B5": "Front camera",
+  "EF": "Gateway",
+};
+
+export const isHonda = (make?: string) => make === "Honda" || make === "Acura";
+
+export function computerName(address: string, make?: string): string | null {
+  const wide = isHonda(make) ? /^18DA(..)F1$/.exec(address) : null;
+  return (wide ? HONDA[wide[1]] : NAMES[address]) ?? null;
+}
 
 const addressOf = (reading: MakerReading) => reading.technical.trim().split(/\s+/)[0].split("-")[0];
 
@@ -65,7 +92,7 @@ export function computersOf(car: CarReadings | null, answered: Set<string> | nul
   const byKey = new Map<string, { known: boolean; computer: Computer }>();
   for (const reading of car.readings) {
     const address = addressOf(reading);
-    const name = NAMES[address];
+    const name = computerName(address, car.make);
     const key = name ? `name:${name}` : `addr:${address}`;
     let entry = byKey.get(key);
     if (!entry) {

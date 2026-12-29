@@ -613,7 +613,7 @@ pub fn do_send_vehicle_details(window: &Arc<WebviewWindow>, obd: &Arc<Mutex<OBD>
         std::thread::sleep(Duration::from_millis(4000));
         // One frame lost on the way loses the whole VIN, so ask again.
         let mut vin = None;
-        for _ in 0..3 {
+        for _ in 0..2 {
             let _pause = PausePolling::new();
             let mut obd = obd.lock().unwrap_or_else(|p| p.into_inner());
             if !obd.is_connected() {

@@ -7,6 +7,7 @@ pub mod ai_providers;
 pub mod dicts;
 pub mod equation;
 pub mod explain;
+pub mod honda;
 pub mod idents;
 pub mod link;
 pub mod logs;

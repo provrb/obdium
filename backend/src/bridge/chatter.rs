@@ -7,8 +7,8 @@ use obdium::maker::CarReadings;
 use serde::Serialize;
 
 /// The requests that ask a computer who it is. Never the VIN (1A 90, F190).
-const WHO: [&str; 4] = [idents::KWP_WHO, idents::UDS_PART, idents::UDS_VERSION, idents::UDS_NAME];
-const FAULTS: [&str; 2] = [idents::KWP_FAULTS, idents::UDS_FAULTS];
+const WHO: [&str; 5] = [idents::KWP_WHO, idents::UDS_PART, idents::UDS_VERSION, idents::UDS_NAME, idents::HONDA_PART];
+const FAULTS: [&str; 3] = [idents::KWP_FAULTS, idents::UDS_FAULTS, idents::HONDA_FAULTS];
 const CODES: usize = 2;
 
 #[derive(Serialize, Clone, Debug, PartialEq)]

@@ -49,7 +49,7 @@ impl OBD {
         let map = self.intake_manifold_abs_pressure();
         let baro = self.abs_barometric_pressure();
 
-        // Both are always kPa, so this can't fail.
+        // No data when the car leaves out either of them.
         (map - baro).convert(Unit::PSI).unwrap_or(Scalar::no_data())
     }
 
@@ -78,5 +78,27 @@ impl OBD {
     // TODO
     pub fn exhaust_gas_temp(&self) -> Scalar {
         Scalar::no_data()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::diagnostics::dtc_rigorous_tests::fake_obd;
+    use crate::scalar::{Unit, UnitPreferences};
+
+    #[test]
+    fn boost_needs_both_pressures() {
+        let boost = |baro, pressure: Unit| {
+            let mut preferences = serde_json::to_value(UnitPreferences::default()).unwrap();
+            preferences["pressure"] = serde_json::to_value(pressure).unwrap();
+            let (mut obd, _) = fake_obd(&[("010B", "7E8 03 41 0B C8 \r\r"), ("0133", baro)]);
+            obd.set_unit_preferences(serde_json::from_value(preferences).unwrap());
+            obd.boost_guage_pressure()
+        };
+        for unit in [Unit::KiloPascal, Unit::PSI] {
+            let read = boost("7E8 03 41 33 64 \r\r", unit);
+            assert!(read.unit == Unit::PSI && (read.value - 14.5).abs() < 0.05, "{}", read.value);
+            assert!(boost("NO DATA\r\r", unit).unit == Unit::NoData);
+        }
     }
 }

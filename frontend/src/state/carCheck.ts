@@ -7,7 +7,7 @@ import { changesSince, carCheckReport, type CarCheckResult, type CheckValue, typ
 import { saveFile } from "../lib/saveFile";
 import { createStore, type Store } from "../lib/store";
 import { emit, listen } from "../tauri";
-import { computerName } from "./computers";
+import { computerName, isHonda } from "./computers";
 import { connection, vehicle } from "./connection";
 import { byStatusThenCode, carName, codeTitle, dtcs, scan } from "./dtcs";
 import { maker } from "./maker";
@@ -190,7 +190,7 @@ async function readReadings(mine: number): Promise<Read | null> {
   const { demo } = connection.get();
   // The VIN says which maker's readings to ask for. It comes a few seconds
   // after connecting, and some cars have none.
-  if (!demo) await until([vehicle], () => vehicle.get().details !== null, 8_000);
+  if (!demo) await until([vehicle], () => vehicle.get().details !== null, 12_000);
   if (!answering() || carCheck.get().running?.stopping) return null;
   reply.set({ read: undefined });
   emit("car-check", { run: mine, maker: !demo && vehicle.get().details !== null });
@@ -202,8 +202,9 @@ async function readReadings(mine: number): Promise<Read | null> {
 // Which computer an address is only holds for the group whose list it is.
 const VW_GROUP = /volkswagen|audi|seat|skoda|škoda|cupra|bentley/i;
 function nameOf(address: string) {
-  const known = address === "7E0" || address === "7E1" || VW_GROUP.test(maker.get().car?.make ?? "");
-  return (known && computerName(address)) || `Module ${address}`;
+  const make = maker.get().car?.make;
+  const known = address === "7E0" || address === "7E1" || isHonda(make) || VW_GROUP.test(make ?? "");
+  return (known && computerName(address, make)) || `Module ${address}`;
 }
 
 const CODE = /\b[PCBU][0-3][0-9A-F]{3}\b/;

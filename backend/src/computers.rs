@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use crate::diagnostics::whole_messages;
 use crate::maker::Request;
+use crate::response::answers;
 use crate::OBD;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -50,6 +51,9 @@ pub(crate) struct Aim {
     /// everyone, then show only the first reply. Which computer that is can
     /// be chosen with a filter. None until it was found out.
     to_everyone: Option<bool>,
+    /// On cars with 29 bit addresses: whether a computer only answers what is sent to
+    /// everyone (true), or what is sent to it alone. Empty until the engine's was tried.
+    only_everyone: BTreeMap<String, bool>,
 }
 
 #[derive(Clone, Debug, Default, serde::Serialize)]
@@ -58,6 +62,17 @@ pub struct AimTest {
     pub works: bool,
     pub to_everyone: bool,
     pub steps: Vec<String>,
+}
+
+/// The standard request every engine computer answers.
+const ENGINE_TEST: &str = "0100";
+/// The VIN, asked the way makers do (UDS) rather than the standard one.
+const VIN_UDS: &str = "22F190";
+
+/// The VIN in an answer: the only 17 letters and digits in it.
+pub(crate) fn vin_in(data: &[u8]) -> Option<String> {
+    let vin: String = data.iter().filter(|b| b.is_ascii_alphanumeric()).map(|b| *b as char).collect();
+    (vin.len() == 17).then_some(vin)
 }
 
 /// 11 bit and 29 bit ids at the same speed are separate adapter protocols.
@@ -100,6 +115,15 @@ fn settings(request: &Request, protocol: char) -> Option<BTreeMap<Setting, Strin
         set.insert(FlowMode, "ATFCSM1".into());
     }
     Some(set)
+}
+
+/// Whether this is a 29 bit address that also hears what is sent to everyone.
+fn is_wide(request: &Request) -> bool {
+    request.to.len() == 8
+        && request.to.starts_with("18DA")
+        && request.to.ends_with("F1")
+        && request.extended.is_empty()
+        && matches!(request.tester.as_str(), "" | "F1")
 }
 
 fn read_reply(raw: &str, request: &Request) -> Reply {
@@ -158,8 +182,8 @@ impl OBD {
         for (setting, undo) in [
             (FlowMode, "ATFCSM0".to_string()),
             // ATAR alone doesn't undo these on every adapter.
-            (Filter, "ATCF7E8".into()),
-            (Mask, "ATCM7F8".into()),
+            (Filter, if wide { "ATCF18DAF100" } else { "ATCF7E8" }.into()),
+            (Mask, if wide { "ATCM1FFFFF00" } else { "ATCM7F8" }.into()),
             (Extended, "ATCEA".into()),
             (Tester, "ATTAF1".into()),
             (Receive, "ATAR".into()),
@@ -189,15 +213,17 @@ impl OBD {
         last.filter(|c| ('6'..='9').contains(c))
     }
 
-    fn aim_at(&mut self, request: &Request) -> bool {
+    /// `everyone`: send it to all of them, and listen only to this one.
+    fn aim_at(&mut self, request: &Request, everyone: bool) -> bool {
         let Some(mut wanted) = self.can_protocol().and_then(|protocol| settings(request, protocol))
         else {
             return false;
         };
-        if self.sends_to_everyone() {
+        if everyone || self.sends_to_everyone() {
+            let mask = if request.from.len() == 8 { "ATCM1FFFFFFF" } else { "ATCM7FF" };
             wanted = BTreeMap::from([
                 (Setting::Filter, format!("ATCF{}", request.from)),
-                (Setting::Mask, "ATCM7FF".into()),
+                (Setting::Mask, mask.into()),
             ]);
         }
         // Anything set that this one doesn't set would still apply to it.
@@ -264,7 +290,29 @@ impl OBD {
         if self.sends_to_everyone() && !hears_everyone {
             return (Reply::OutOfReach, String::new());
         }
-        if !self.aim_at(request) {
+        if !is_wide(request) || !matches!(self.can_protocol(), Some('7' | '9')) {
+            return self.ask_aimed(request, line, false);
+        }
+        self.try_the_engine();
+        if let Some(&everyone) = self.aim.only_everyone.get(&request.to) {
+            return self.ask_aimed(request, line, everyone);
+        }
+        let alone = self.ask_aimed(request, line, false);
+        let answered = |reply: &Reply| matches!(reply, Reply::Data(_) | Reply::Refused);
+        // Where the engine's answers when asked alone, silence is only silence.
+        if answered(&alone.0) || !self.aim.only_everyone.values().any(|everyone| *everyone) {
+            return alone;
+        }
+        let everyone = self.ask_aimed(request, line, true);
+        if !answered(&everyone.0) {
+            return alone;
+        }
+        self.aim.only_everyone.insert(request.to.clone(), true);
+        everyone
+    }
+
+    fn ask_aimed(&mut self, request: &Request, line: &str, everyone: bool) -> (Reply, String) {
+        if !self.aim_at(request, everyone) {
             return (Reply::Impossible, String::new());
         }
         for attempt in 0..2 {
@@ -282,6 +330,67 @@ impl OBD {
             return (reply, raw);
         }
         (Reply::Silent, String::new())
+    }
+
+    /// The engine's computer: on a car with 29 bit addresses, the first to answer a
+    /// standard request. None if it's quiet, or isn't CAN.
+    fn engine(&mut self) -> Option<Request> {
+        match self.can_protocol()? {
+            '6' | '8' => Some(Request {
+                to: "7E0".into(),
+                from: "7E8".into(),
+                extended: String::new(),
+                tester: String::new(),
+                code: ENGINE_TEST.into(),
+            }),
+            _ => {
+                self.aim_at_everyone();
+                let raw = self.exchange(ENGINE_TEST);
+                let (address, _) = answers(ENGINE_TEST, &raw).into_iter().find(|(address, _)| address.len() == 2)?;
+                Some(Request::wide(&address, ENGINE_TEST))
+            }
+        }
+    }
+
+    /// Finds out whether the engine's computer answers what is sent to it alone. A 2015
+    /// Accord was seen to answer only what was sent to everyone
+    /// (github.com/huhwhatbruh/HondaDiagnosticSuite). Tried once for each connection.
+    fn try_the_engine(&mut self) {
+        if !self.aim.only_everyone.is_empty() {
+            return;
+        }
+        let Some(engine) = self.engine() else { return };
+        // It may hear these and have no answer to the first, so both, and one again.
+        for code in [ENGINE_TEST, VIN_UDS, ENGINE_TEST] {
+            let request = Request { code: code.into(), ..engine.clone() };
+            if matches!(self.ask_aimed(&request, code, false).0, Reply::Data(_) | Reply::Refused) {
+                self.aim.only_everyone.insert(engine.to, false);
+                return;
+            }
+        }
+        // Unless the car has gone quiet since.
+        if matches!(self.ask_aimed(&engine, ENGINE_TEST, true).0, Reply::Data(_)) {
+            self.aim.only_everyone.insert(engine.to, true);
+        }
+    }
+
+    /// The VIN, for a car that doesn't give it in the usual way: the maker's request for
+    /// it, then both to the engine's computer alone. They only read.
+    pub(crate) fn vin_another_way(&mut self) -> Option<String> {
+        if self.replay_requests || self.can_protocol().is_none() {
+            return None;
+        }
+        let raw = self.request_raw(VIN_UDS);
+        if let Some(vin) = answers(VIN_UDS, &raw).iter().find_map(|(_, data)| vin_in(data)) {
+            return Some(vin);
+        }
+        let engine = self.engine()?;
+        ["0902", VIN_UDS].into_iter().find_map(|code| {
+            match self.ask_computer(&Request { code: code.into(), ..engine.clone() }) {
+                Reply::Data(data) => vin_in(&data),
+                _ => None,
+            }
+        })
     }
 
     fn exchange(&mut self, line: &str) -> String {
@@ -332,21 +441,22 @@ impl OBD {
     pub fn test_aim(&mut self) -> AimTest {
         self.aim_at_everyone();
         self.aim.to_everyone = None;
+        self.aim.only_everyone.clear();
         let mut steps: Vec<String> = ["ATI", "ATDPN", "0100"]
             .into_iter()
             .map(|line| format!("{line}: {}", tidy(&self.exchange(line))))
             .collect();
-        let to_everyone = self.sends_to_everyone();
+        let mut to_everyone = self.sends_to_everyone();
         steps.push(format!("sends to everyone: {:?}", self.aim.to_everyone));
-        let standard = Request {
-            to: "7E0".into(),
-            from: "7E8".into(),
-            extended: String::new(),
-            tester: String::new(),
-            code: "0100".into(),
+        let Some(engine) = self.engine() else {
+            return AimTest { works: false, to_everyone, steps };
         };
-        let (reply, raw) = self.ask_computer_raw(&standard);
-        steps.push(format!("7E0 0100: {}", tidy(&raw)));
+        let (reply, raw) = self.ask_computer_raw(&engine);
+        steps.push(format!("{}: {}", engine.key(), tidy(&raw)));
+        if let Some(&only) = self.aim.only_everyone.get(&engine.to) {
+            steps.push(format!("only answers everyone: {only}"));
+            to_everyone = only;
+        }
         AimTest { works: matches!(reply, Reply::Data(_)), to_everyone, steps }
     }
 }
@@ -538,5 +648,139 @@ mod tests {
         let (mut obd, _) = fake_obd(&script);
         assert!(!obd.sends_to_everyone());
         assert_eq!(obd.aim.to_everyone, None);
+    }
+
+    const QUIET: &str = "NO DATA\r\r";
+    const ENGINE_0E: &str = "18 DA F1 0E 06 41 00 BE 3F A8 13 \r\r";
+
+    /// A Honda whose engine is at 0E, and what it says besides.
+    fn honda(more: &[(&str, &str)]) -> (OBD, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        let mut script = vec![("ATDPN", "A7\r\r"), ("0100", ENGINE_0E)];
+        for command in [
+            "ATCP18", "ATAR", "ATSHDB33F1", "ATFCSM0", "ATFCSM1", "ATCF18DAF100", "ATCM1FFFFF00", "ATCM1FFFFFFF",
+            "ATSHDA0EF1", "ATCRA18DAF10E", "ATFCSH18DA0EF1", "ATCF18DAF10E",
+            "ATSHDA60F1", "ATCRA18DAF160", "ATFCSH18DA60F1", "ATCF18DAF160",
+            "ATSHDA53F1", "ATCRA18DAF153", "ATFCSH18DA53F1", "ATCF18DAF153", "ATFCSD300000",
+        ] {
+            script.push((command, "OK\r\r"));
+        }
+        script.extend(more);
+        fake_obd(&script)
+    }
+
+    fn sent(log: &std::sync::Mutex<Vec<String>>) -> Vec<String> {
+        log.lock().unwrap().iter().filter(|line| !line.starts_with("AT")).cloned().collect()
+    }
+
+    const VIN: &str = "1HGCR2F3XEA000000";
+    const VIN_USUAL: &str = "18 DA F1 0E 10 14 49 02 01 31 48 47 \r18 DA F1 0E 21 43 52 32 46 33 58 45 \r18 DA F1 0E 22 41 30 30 30 30 30 30 \r\r";
+    const VIN_MAKERS: &str = "18 DA F1 0E 10 14 62 F1 90 31 48 47 \r18 DA F1 0E 21 43 52 32 46 33 58 45 \r18 DA F1 0E 22 41 30 30 30 30 30 30 \r\r";
+
+    #[test]
+    fn a_vin_is_asked_another_way_only_when_the_usual_one_fails() {
+        // Cut short, as when the engine never hears that it may send the rest
+        let cut = "18 DA F1 0E 10 14 49 02 01 31 48 47 \r\r";
+        for (more, asked) in [
+            (&[("0902", VIN_USUAL)][..], &["0902"][..]),
+            (&[("0902", cut), ("22F190", VIN_MAKERS)], &["0902", "22F190"]),
+            (
+                &[("0902", QUIET), ("22F190", QUIET), ("DA0EF1>0100", ENGINE_0E), ("DA0EF1>0902", VIN_USUAL)],
+                &["0902", "22F190", "0100", "0100", "0100", "0902"],
+            ),
+            (
+                &[("0902", QUIET), ("22F190", QUIET), ("DA0EF1>0902", QUIET), ("DA0EF1>22F190", VIN_MAKERS)],
+                &["0902", "22F190", "0100", "0100", "0100", "0902", "22F190"],
+            ),
+        ] {
+            let (mut obd, log) = honda(more);
+            let vin = obd.get_vin().map(|vin| vin.get_vin().to_string());
+            assert_eq!(vin.as_deref(), Some(VIN), "{more:?}");
+            assert_eq!(sent(&log), asked, "{more:?}");
+        }
+    }
+
+    #[test]
+    fn a_car_with_no_vin_is_left_as_it_was() {
+        let (mut obd, log) = honda(&[("0902", QUIET), ("22F190", QUIET), ("010C", "18 DA F1 0E 04 41 0C 1A F8 \r\r")]);
+        assert!(obd.get_vin().is_none());
+        assert!(sent(&log).len() < 10, "{:?}", sent(&log));
+        assert_eq!(obd.rpm().value, 1726.0);
+        assert!(!obd.is_aimed());
+        let log = log.lock().unwrap();
+        assert_eq!(log.iter().rfind(|line| line.starts_with("ATSH")).unwrap(), "ATSHDB33F1");
+
+        // Cars from before CAN are only asked the usual way.
+        let (mut obd, log) = fake_obd(&[("ATDPN", "A5\r\r"), ("0902", QUIET)]);
+        assert!(obd.get_vin().is_none());
+        assert_eq!(sent(&log), ["0902"]);
+    }
+
+    #[test]
+    fn a_vin_from_a_car_with_short_addresses() {
+        let vin = VIN_USUAL.replace("18 DA F1 0E", "7E8");
+        let mut script = TAKES.to_vec();
+        script.extend([
+            ("0100", "7E8 06 41 00 BE 3F A8 13 \r\r"), ("0902", QUIET), ("22F190", QUIET), ("ATSH7E7", "OK\r\r"),
+            ("7E7>0100", QUIET), ("7E0>0902", vin.as_str()),
+        ]);
+        let (mut obd, _) = fake_obd(&script);
+        assert_eq!(obd.get_vin().map(|vin| vin.get_vin().to_string()).as_deref(), Some(VIN));
+        assert_eq!(obd.rpm().value, 1726.0);
+    }
+
+    /// A 2015 Accord: the engine's computer ignores what is sent to it alone.
+    #[test]
+    fn an_engine_that_only_answers_everyone() {
+        let (mut obd, log) = honda(&[
+            ("DA0EF1>0100", QUIET), ("DA0EF1>22F190", QUIET), ("DA0EF1>222660", QUIET),
+            ("222660", "18 DA F1 0E 05 62 26 60 01 02 \r\r"),
+            ("DA60F1>227028", "18 DA F1 60 04 62 70 28 50 \r\r"),
+            ("19022D", QUIET),
+            ("010C", "18 DA F1 0E 04 41 0C 1A F8 \r\r"),
+        ]);
+        let engine = Request::wide("0E", "222660");
+        assert_eq!(obd.ask_computer(&engine), Reply::Data(vec![1, 2]));
+        let before = log.lock().unwrap().len();
+        // Known now, so it costs one request.
+        assert_eq!(obd.ask_computer(&engine), Reply::Data(vec![1, 2]));
+        assert_eq!(log.lock().unwrap()[before..], ["222660"]);
+        // The dashboard answers when asked alone, and isn't asked any other way.
+        let dashboard = Request::wide("60", "227028");
+        assert_eq!(obd.ask_computer(&dashboard), Reply::Data(vec![0x50]));
+        assert_eq!(obd.ask_computer(&dashboard), Reply::Data(vec![0x50]));
+        // One that isn't there is tried both ways.
+        assert_eq!(obd.ask_computer(&Request::wide("53", "19022D")), Reply::Silent);
+        assert_eq!(obd.rpm().value, 1726.0);
+        let log = log.lock().unwrap();
+        assert!(log.contains(&"ATCF18DAF100".to_string()) && log.contains(&"ATCM1FFFFF00".to_string()));
+        assert_eq!(log.iter().filter(|line| *line == "227028").count(), 2);
+        assert_eq!(log.iter().filter(|line| *line == "19022D").count(), 2);
+    }
+
+    #[test]
+    fn where_the_engine_answers_alone_nobody_is_asked_twice() {
+        // It has nothing to say to 0100, but refusing shows that it hears.
+        for engine in [("DA0EF1>0100", ENGINE_0E), ("DA0EF1>22F190", "18 DA F1 0E 03 7F 22 31 \r\r")] {
+            let (mut obd, log) = honda(&[("DA0EF1>0100", QUIET), engine, ("19022D", QUIET)]);
+            assert_eq!(obd.ask_computer(&Request::wide("53", "19022D")), Reply::Silent);
+            assert_eq!(sent(&log).iter().filter(|line| *line == "19022D").count(), 1);
+            assert!(!log.lock().unwrap().iter().any(|line| line.starts_with("ATCF")));
+        }
+        // A car that is quiet shows nothing, so it's tried again later.
+        let (mut obd, _) = honda(&[("0100", QUIET), ("19022D", QUIET)]);
+        assert_eq!(obd.ask_computer(&Request::wide("53", "19022D")), Reply::Silent);
+        assert!(obd.aim.only_everyone.is_empty());
+    }
+
+    #[test]
+    fn the_test_of_a_honda_says_where_its_engine_is() {
+        let (mut obd, _) = honda(&[("ATI", "ELM327 v1.5\r\r")]);
+        let test = obd.test_aim();
+        assert!(test.works && !test.to_everyone, "{test:?}");
+        assert!(test.steps.iter().any(|step| step.starts_with("18DA0EF1 0100: 18 DA F1 0E")), "{test:?}");
+        let (mut obd, _) = honda(&[("DA0EF1>0100", QUIET), ("DA0EF1>22F190", QUIET)]);
+        let test = obd.test_aim();
+        assert!(test.works && test.to_everyone, "{test:?}");
+        assert!(!test.steps.concat().contains("22F190"));
     }
 }

@@ -33,3 +33,16 @@ it("groups readings by the computer that answers them, and merges the two ways t
 it("has no computers without a car", () => {
   expect(computersOf(null, null)).toEqual([]);
 });
+
+it("names a Honda's computers, and only a Honda's", () => {
+  const readings = [
+    reading("a", "18DA0EF1 22 2610", "Engine"),
+    reading("b", "18DA10F1 22 2610", "Engine"),
+    reading("c", "18DA30F1 19 02 2D", "Faults"),
+    reading("d", "18DA30F1 22 F1 81", "Identification"),
+  ];
+  const named = (make: string) => computersOf({ ...car(readings), make }, new Set(["c"])).map((c) => [c.name, c.readings.length]);
+  expect(named("Honda")).toEqual([["Steering", 2], ["Engine", 2]]);
+  expect(named("Acura")).toEqual(named("Honda"));
+  expect(named("Jeep").map(([name]) => name)).not.toContain("Steering");
+});

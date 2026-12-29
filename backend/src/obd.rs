@@ -963,7 +963,7 @@ impl OBD {
 
     pub fn get_vin(&mut self) -> Option<VIN> {
         let raw = self.request_raw("0902");
-        let vin = read_vin(&raw)?;
+        let vin = read_vin(&raw).or_else(|| self.vin_another_way())?;
         VIN::new(&vin)
             .inspect_err(|err| println!("error when getting vin {vin}. {err}"))
             .ok()

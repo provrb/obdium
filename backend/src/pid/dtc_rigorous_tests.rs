@@ -476,10 +476,12 @@ fn new_decoder_vs_old_on_app_format() {
 
 /// Answers scripted requests a few bytes at a time with read timeouts in between, like a
 /// slow real adapter. A reply scripted as `"n:REQUEST"` is given only on protocol n,
-/// before one scripted for any protocol. A [`PAUSE`] byte holds a reply up for a moment.
+/// before one scripted for any protocol, and as `"DA10F1>REQUEST"` only after that
+/// header. A [`PAUSE`] byte holds a reply up for a moment.
 struct FakeElm {
     replies: Script,
     protocol: String,
+    header: String,
     written: Vec<u8>,
     pending: VecDeque<u8>,
     tick: u32,
@@ -517,9 +519,13 @@ impl Write for FakeElm {
                 if let Some(protocol) = set_protocol {
                     self.protocol = protocol.to_string();
                 }
+                if let Some(header) = cmd.strip_prefix("ATSH") {
+                    self.header = header.to_string();
+                }
                 let replies = self.replies.lock().unwrap();
                 let reply = replies
                     .get(&format!("{}:{cmd}", self.protocol))
+                    .or_else(|| replies.get(&format!("{}>{cmd}", self.header)))
                     .or_else(|| replies.get(&cmd))
                     .cloned()
                     .unwrap_or_else(|| if set_protocol.is_some() { "OK\r" } else { "?\r\r" }.into());
@@ -644,6 +650,7 @@ fn scripted_obd(
     let port = FakeElm {
         replies: script.clone(),
         protocol: "0".into(),
+        header: String::new(),
         written: Vec::new(),
         pending: VecDeque::new(),
         tick: 0,

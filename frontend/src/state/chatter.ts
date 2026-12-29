@@ -50,9 +50,9 @@ const midSentence = (words: string) => (/^[A-Z][a-z]/.test(words) ? words[0].toL
  *  as on the Computers screen. */
 let names: { car: CarReadings | null; byAddress: Map<string, string> } = { car: null, byAddress: new Map() };
 function nameOf(address: string): string {
-  const known = computerName(address);
-  if (known) return known;
   const { car } = maker.get();
+  const known = computerName(address, car?.make);
+  if (known) return known;
   if (names.car !== car) {
     const byAddress = new Map(computersOf(car, null).flatMap((computer) => computer.addresses.map((one) => [one, computer.name] as const)));
     names = { car, byAddress };

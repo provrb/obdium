@@ -13,6 +13,7 @@ use std::str::FromStr;
 
 use crate::blocks::{self, Field};
 use crate::common::{self, Candidate, Filling};
+use crate::honda;
 use crate::idents::{self, Text};
 use crate::polling::{Pace, Place, Wanted};
 use crate::scalar::{Scalar, Unit, UnitPreferences};
@@ -40,6 +41,18 @@ pub struct Request {
 }
 
 impl Request {
+    /// To a computer whose 29 bit address has these two digits in it, as ISO 15765-2 has
+    /// them.
+    pub fn wide(address: &str, code: &str) -> Self {
+        Request {
+            to: format!("18DA{address}F1"),
+            from: format!("18DAF1{address}"),
+            extended: String::new(),
+            tester: String::new(),
+            code: code.into(),
+        }
+    }
+
     /// What tells it from every other request: "7E0 221940".
     pub fn key(&self) -> String {
         // All of these are sent to the same id.
@@ -472,6 +485,7 @@ pub fn find(make: &str, model: &str, year: Option<i32>) -> sqlite::Result<Option
             None => found.readings.push(reading),
         }
     }
+    let copies = if honda::makes(&found.make) { found.add_honda() } else { Vec::new() };
     found.add_identities();
     if blocks::may_have(&found.make, year) {
         found.add_blocks();
@@ -502,7 +516,12 @@ pub fn find(make: &str, model: &str, year: Option<i32>) -> sqlite::Result<Option
         let states = rows
             .read::<Option<String>, _>("states")?
             .and_then(|states| serde_json::from_str(&states).ok());
-        ranked.entry(common.id).or_default().push((rows.read("rank")?, Candidate { reading, states }));
+        let rank = rows.read("rank")?;
+        let list = ranked.entry(common.id).or_default();
+        for (_, copy) in copies.iter().filter(|(original, _)| *original == reading) {
+            list.push((rank, Candidate { reading: *copy, states: states.clone() }));
+        }
+        list.push((rank, Candidate { reading, states }));
     }
     for (id, mut list) in ranked {
         list.sort_by_key(|(rank, one)| {
@@ -525,6 +544,8 @@ const KWP_WHO: [(&str, &str, Text); 3] = [
 const UDS_PART: [(&str, &str, Text); 1] = [("Part number", "Identification", Text::Part { first: 0, length: 0 })];
 const UDS_VERSION: [(&str, &str, Text); 1] = [("Software version", "Identification", Text::Letters { first: 0, length: 0 })];
 const UDS_NAME: [(&str, &str, Text); 1] = [("Component", "Identification", Text::Letters { first: 0, length: 0 })];
+const HONDA_PART: [(&str, &str, Text); 1] = [("Part number", "Identification", Text::Letters { first: 0, length: 0 })];
+const HONDA_FAULTS: [(&str, &str, Text); 1] = [("Stored faults", "Faults", Text::HondaFaults)];
 const FAULTS: [(&str, &str, Text); 2] = [("Stored faults", "Faults", Text::KwpFaults), ("Stored faults", "Faults", Text::UdsFaults)];
 
 /// "F187" as "F1 87".
@@ -570,6 +591,45 @@ impl CarReadings {
         }
     }
 
+    /// What each engine address is known to answer, at the others too: which one this car
+    /// has isn't known until it answers. And every computer's part number and faults.
+    /// Gives the readings copied, and where each copy is.
+    fn add_honda(&mut self) -> Vec<(usize, usize)> {
+        let mut copies = Vec::new();
+        for original in 0..self.readings.len() {
+            let request = self.requests[self.readings[original].request].clone();
+            let Some(at) = honda::engine(&request) else { continue };
+            for address in honda::ENGINES.into_iter().filter(|address| *address != at) {
+                let there = Request::wide(address, &request.code);
+                let mut reading = self.readings[original].clone();
+                reading.id = format!(
+                    "mfr.{}-{}.{}.{}-{}",
+                    there.to, there.from, there.code, reading.bits.first, reading.bits.length
+                );
+                if self.readings.iter().any(|known| known.id == reading.id) {
+                    continue;
+                }
+                let (service, pid) = there.code.split_at(2);
+                reading.technical = format!("{} {service} {pid}", there.to);
+                reading.confidence = reading.confidence.max(Confidence::OtherModel);
+                reading.borrowed = true;
+                reading.request = self.requests.iter().position(|known| *known == there).unwrap_or_else(|| {
+                    self.requests.push(there);
+                    self.requests.len() - 1
+                });
+                copies.push((original, self.readings.len()));
+                self.readings.push(reading);
+            }
+        }
+        for address in honda::computers() {
+            let part = Request::wide(address, idents::HONDA_PART);
+            self.add_texts(&part, &part.to, false, &HONDA_PART);
+            let faults = Request::wide(address, idents::HONDA_FAULTS);
+            self.add_texts(&faults, &faults.to, false, &HONDA_FAULTS);
+        }
+        copies
+    }
+
     fn add_identities(&mut self) {
         let mut computers: Vec<Request> = Vec::new();
         for request in &self.requests {
@@ -591,7 +651,7 @@ impl CarReadings {
         for (name, system, text) in texts {
             let first = match text {
                 Text::Letters { first, .. } | Text::Part { first, .. } => *first,
-                Text::KwpFaults | Text::UdsFaults => 0,
+                Text::KwpFaults | Text::UdsFaults | Text::HondaFaults => 0,
             };
             self.readings.push(Reading {
                 id: format!("mfr.{}-{}.{}.{}-0", request.to, request.from, request.code, first * 8),
@@ -790,7 +850,7 @@ mod tests {
                 checked += 1;
             }
             for r in &car.requests {
-                let text = [idents::KWP_WHO, idents::KWP_FAULTS, idents::UDS_FAULTS].contains(&r.code.as_str());
+                let text = [idents::KWP_WHO, idents::KWP_FAULTS, idents::UDS_FAULTS, idents::HONDA_FAULTS].contains(&r.code.as_str());
                 assert!(text || r.code.starts_with("21") || r.code.starts_with("22"), "{r:?}");
                 assert!(r.code.len() <= 8 && r.code.bytes().all(|b| b.is_ascii_hexdigit()));
                 // Never the VIN
@@ -905,9 +965,78 @@ mod tests {
         }
     }
 
+    /// Copying a reading to another engine address is only right while Honda lays them out
+    /// the same.
+    #[test]
+    fn honda_engines_answer_alike_wherever_they_are() {
+        let db = open().unwrap();
+        let mut rows = db
+            .prepare(
+                "SELECT DISTINCT r.to_id, r.code, s.first, s.length, s.signed, s.little, s.mul / s.div AS scale, s.plus
+                 FROM car_signal c JOIN signal s ON s.id = c.signal JOIN request r ON r.id = s.request
+                 JOIN car ON car.id = c.car WHERE car.make IN ('Honda', 'Acura') AND c.status = 0",
+            )
+            .unwrap();
+        let mut known = HashMap::new();
+        let mut shared = HashSet::new();
+        while let State::Row = rows.next().unwrap() {
+            let to: String = rows.read("to_id").unwrap();
+            if !honda::ENGINES.iter().any(|address| to == Request::wide(address, "").to) {
+                continue;
+            }
+            let number = |column| rows.read::<i64, _>(column).unwrap();
+            let place = (rows.read::<String, _>("code").unwrap(), number("first"), number("length"));
+            let scale: f64 = rows.read("scale").unwrap();
+            let rest = (rows.read::<f64, _>("plus").unwrap(), number("signed"), number("little"));
+            if let Some((other, others)) = known.insert(place.clone(), (scale, rest)) {
+                assert!((scale / other - 1.0f64).abs() < 0.01, "{place:?} {scale} {other}");
+                assert_eq!(rest, others, "{place:?}");
+                shared.insert(place);
+            }
+        }
+        assert!(shared.len() > 20, "{}", shared.len());
+    }
+
+    #[test]
+    fn an_accord_is_asked_wherever_its_engine_is() {
+        let car = find("HONDA", "Accord", Some(2014)).unwrap().unwrap();
+        let named = |technical: &str| car.readings.iter().filter(|r| r.technical == technical).collect::<Vec<_>>();
+        for address in honda::ENGINES {
+            let misfires = named(&format!("18DA{address}F1 22 2663"));
+            assert!(misfires.len() >= 4, "{address}");
+            assert!(!named(&format!("18DA{address}F1 22 2660")).is_empty(), "{address}");
+        }
+        // Its own stay as sure as they were.
+        assert!(named("18DA10F1 22 2660").iter().all(|r| r.confidence == Confidence::Confirmed && !r.borrowed));
+        assert!(named("18DA0EF1 22 2660").iter().all(|r| r.confidence == Confidence::OtherModel));
+        for address in honda::computers() {
+            assert_eq!(named(&format!("18DA{address}F1 19 02 2D")).len(), 1, "{address}");
+            assert_eq!(named(&format!("18DA{address}F1 22 F1 81")).len(), 1, "{address}");
+        }
+        // A plain reading can be filled from any of them.
+        let from: HashSet<&str> = car
+            .common
+            .values()
+            .flatten()
+            .filter_map(|one| honda::engine(&car.requests[car.readings[one.reading].request]))
+            .collect();
+        assert_eq!(from.len(), honda::ENGINES.len(), "{from:?}");
+        for make in cars().unwrap().iter().filter(|make| honda::makes(&make.make)) {
+            for model in &make.models {
+                let car = find(&make.make, model, Some(2014)).unwrap().unwrap();
+                let ids: HashSet<&str> = car.readings.iter().map(|r| r.id.as_str()).collect();
+                let names: HashSet<String> = car.readings.iter().map(|r| r.name.to_lowercase()).collect();
+                assert_eq!((ids.len(), names.len()), (car.readings.len(), car.readings.len()), "{model}");
+            }
+        }
+        // Nobody else gets any of it.
+        let other = find("Toyota", "Camry", Some(2014)).unwrap().unwrap();
+        assert!(!other.requests.iter().any(|r| [idents::HONDA_PART, idents::HONDA_FAULTS].contains(&r.code.as_str())));
+    }
+
     #[test]
     fn plain_readings_take_nothing_away() {
-        for (make, model) in [("Buick", "Encore"), ("Volkswagen", "Golf"), ("Toyota", "Camry")] {
+        for (make, model) in [("Buick", "Encore"), ("Volkswagen", "Golf"), ("Toyota", "Camry"), ("Honda", "Accord")] {
             let car = find(make, model, Some(2018)).unwrap().unwrap();
             let db = open().unwrap();
             let mut rows = db

@@ -138,6 +138,9 @@ impl Sub for Scalar {
     type Output = Scalar;
 
     fn sub(self, other: Self) -> Self::Output {
+        if Unit::NoData == self.unit || Unit::NoData == other.unit {
+            return Scalar::no_data();
+        }
         Scalar::new(self.value - other.value, self.unit, None)
     }
 }
@@ -146,6 +149,9 @@ impl Add for Scalar {
     type Output = Scalar;
 
     fn add(self, other: Self) -> Self::Output {
+        if Unit::NoData == self.unit || Unit::NoData == other.unit {
+            return Scalar::no_data();
+        }
         Scalar::new(self.value + other.value, self.unit, None)
     }
 }

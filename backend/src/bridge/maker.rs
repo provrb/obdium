@@ -3,6 +3,7 @@
 
 use obdium::common;
 use obdium::computers::{AimTest, Reply};
+use obdium::honda;
 use obdium::logs;
 use obdium::maker::{self, CarReadings, Value};
 use obdium::polling::PausePolling;
@@ -175,8 +176,8 @@ fn check(window: &WebviewWindow, obd: &Mutex<OBD>, car: &CarReadings, mut before
     let mut any = false;
     let mut common: BTreeMap<&str, (usize, Value)> = BTreeMap::new();
     let mut aim: Option<AimTest> = None;
-    // Other cars' engine computers have other addresses.
-    if car.requests.iter().any(|request| request.to == "7E0") {
+    // The others have no engine computer that a standard request reaches.
+    if car.requests.iter().any(|request| request.to == "7E0" || honda::engine(request).is_some()) {
         let mut obd = obd.lock().unwrap_or_else(|p| p.into_inner());
         if obd.is_connected() {
             aim = Some(obd.test_aim());
