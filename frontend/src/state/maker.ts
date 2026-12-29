@@ -42,6 +42,9 @@ export interface MakerValue {
 
 export interface CarReadings extends WhichCar {
   readings: MakerReading[];
+  /** Honda and Acura readings kept aside until the car answers them (backend/src/maker.rs),
+   *  like the blocks the window rebuilds itself. */
+  hidden?: MakerReading[];
   /** The readings every car shares ("car.gear") that this make can fill, and
    *  from which of `readings`, best first (backend/src/common.rs). */
   common?: Record<string, number[]>;
@@ -232,7 +235,9 @@ listen<CarReadings | null>("update-maker-readings", (listed) => {
   const saved = restoring;
   restoring = null;
   const blocks = blockReadings(Object.keys(saved?.units ?? {}), (id) => saved!.units![id]);
-  const car = listed && { ...listed, readings: [...listed.readings, ...blocks] };
+  const wasAnswered = new Set(saved?.answered ?? []);
+  const honda = (listed?.hidden ?? []).filter((reading) => wasAnswered.has(reading.id));
+  const car = listed && { ...listed, readings: [...listed.readings, ...blocks, ...honda] };
   const known = new Set(car?.readings.map((reading) => reading.id));
   const still = (ids: string[]) => ids.filter((id) => known.has(id));
   maker.set({
@@ -312,7 +317,12 @@ listen<Progress>("maker-check", ({ done, total, first = 0, answers, finished, st
   // Those in blocks are only known once they answered.
   const was_units = new Map(was.car?.readings.map((reading) => [reading.id, reading.unit]));
   const blocks = blockReadings(nothing ? [] : answered, (id) => values.get(id)?.unit ?? was_units.get(id) ?? "");
-  const withBlocks = was.car && { ...was.car, readings: [...was.car.readings.filter((reading) => !isBlock(reading.id)), ...blocks] };
+  const hiddenIds = new Set((was.car?.hidden ?? []).map((reading) => reading.id));
+  const honda = nothing ? [] : (was.car?.hidden ?? []).filter((reading) => answered.has(reading.id));
+  const withBlocks = was.car && {
+    ...was.car,
+    readings: [...was.car.readings.filter((reading) => !isBlock(reading.id) && !hiddenIds.has(reading.id)), ...blocks, ...honda],
+  };
   maker.set({
     car: withBlocks,
     live: was.live.filter((id) => !isBlock(id) || answered.has(id)),

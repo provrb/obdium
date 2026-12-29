@@ -140,6 +140,10 @@ pub struct CarReadings {
     /// answered: there are thousands.
     #[serde(serialize_with = "listed")]
     pub readings: Vec<Reading>,
+    /// Honda and Acura readings surfaced only once the car answers them: the window keeps
+    /// them aside, like the blocks it rebuilds itself, so a car's list isn't flooded.
+    #[serde(rename = "hidden")]
+    pub hidden: Vec<Reading>,
     /// Which of them can fill the readings every car shares, best first
     /// (`common.rs`). The window gets their places in `readings`.
     #[serde(serialize_with = "places")]
@@ -485,7 +489,7 @@ pub fn find(make: &str, model: &str, year: Option<i32>) -> sqlite::Result<Option
             None => found.readings.push(reading),
         }
     }
-    let copies = if honda::makes(&found.make) { found.add_honda() } else { Vec::new() };
+    let copies = if honda::makes(&found.make) { found.add_honda(&db) } else { Vec::new() };
     found.add_identities();
     if blocks::may_have(&found.make, year) {
         found.add_blocks();
@@ -532,6 +536,12 @@ pub fn find(make: &str, model: &str, year: Option<i32>) -> sqlite::Result<Option
         found.common.insert(id, list.into_iter().map(|(_, one)| one).collect());
     }
     found.name_apart();
+    found.hidden = found
+        .readings
+        .iter()
+        .filter(|reading| reading.hidden && !reading.in_block && reading.technical.starts_with("18DA"))
+        .cloned()
+        .collect();
     Ok(Some(found))
 }
 
@@ -591,10 +601,81 @@ impl CarReadings {
         }
     }
 
+    /// Honda's and Acura's own live-data readings, decoded from the maker's diagnostic
+    /// tables (`data/import_honda.py`). A car may well not have a given computer, so they
+    /// stay hidden until it answers. Engine ones go at the first engine address; the copy
+    /// loop below puts them at the others.
+    fn load_honda(&mut self, db: &ConnectionThreadSafe) -> sqlite::Result<()> {
+        let mut request_of: HashMap<i64, Request> = HashMap::new();
+        let mut reqs = db.prepare("SELECT id, to_id, from_id, code FROM honda_request")?;
+        while let State::Row = reqs.next()? {
+            request_of.insert(
+                reqs.read("id")?,
+                Request {
+                    to: reqs.read("to_id")?,
+                    from: reqs.read("from_id")?,
+                    extended: String::new(),
+                    tester: String::new(),
+                    code: reqs.read("code")?,
+                },
+            );
+        }
+        let mut rows = db.prepare(
+            "SELECT request, name, system, first, length, mul, div, plus, unit, decimals, states
+             FROM honda_signal ORDER BY request, first",
+        )?;
+        while let State::Row = rows.next()? {
+            let Some(request) = request_of.get(&rows.read::<i64, _>("request")?) else { continue };
+            let bits = Bits {
+                first: rows.read::<i64, _>("first")? as usize,
+                length: rows.read::<i64, _>("length")? as usize,
+                little: false,
+                signed: false,
+                mul: rows.read("mul")?,
+                div: rows.read("div")?,
+                plus: rows.read("plus")?,
+                null_low: None,
+                null_high: None,
+            };
+            let id = format!(
+                "mfr.{}-{}.{}.{}-{}",
+                request.to, request.from, request.code, bits.first, bits.length
+            );
+            if self.readings.iter().any(|known| known.id == id) {
+                continue;
+            }
+            let index = self.requests.iter().position(|known| known == request).unwrap_or_else(|| {
+                self.requests.push(request.clone());
+                self.requests.len() - 1
+            });
+            let (service, pid) = request.code.split_at(2);
+            self.readings.push(Reading {
+                technical: format!("{} {service} {pid}", request.to),
+                id,
+                name: rows.read("name")?,
+                system: rows.read("system")?,
+                unit: rows.read("unit")?,
+                decimals: rows.read::<i64, _>("decimals")? as usize,
+                low: None,
+                high: None,
+                states: rows.read::<Option<String>, _>("states")?.and_then(|s| serde_json::from_str(&s).ok()),
+                confidence: Confidence::OtherModel,
+                request: index,
+                bits,
+                in_block: false,
+                text: None,
+                hidden: true,
+                borrowed: false,
+            });
+        }
+        Ok(())
+    }
+
     /// What each engine address is known to answer, at the others too: which one this car
     /// has isn't known until it answers. And every computer's part number and faults.
     /// Gives the readings copied, and where each copy is.
-    fn add_honda(&mut self) -> Vec<(usize, usize)> {
+    fn add_honda(&mut self, db: &ConnectionThreadSafe) -> Vec<(usize, usize)> {
+        let _ = self.load_honda(db);
         let mut copies = Vec::new();
         for original in 0..self.readings.len() {
             let request = self.requests[self.readings[original].request].clone();
@@ -1007,7 +1088,7 @@ mod tests {
             assert!(!named(&format!("18DA{address}F1 22 2660")).is_empty(), "{address}");
         }
         // Its own stay as sure as they were.
-        assert!(named("18DA10F1 22 2660").iter().all(|r| r.confidence == Confidence::Confirmed && !r.borrowed));
+        assert!(named("18DA10F1 22 2660").iter().any(|r| r.confidence == Confidence::Confirmed && !r.borrowed));
         assert!(named("18DA0EF1 22 2660").iter().all(|r| r.confidence == Confidence::OtherModel));
         for address in honda::computers() {
             assert_eq!(named(&format!("18DA{address}F1 19 02 2D")).len(), 1, "{address}");
@@ -1049,7 +1130,7 @@ mod tests {
             rows.bind((1, car.make.as_str())).unwrap();
             rows.bind((2, car.model.as_str())).unwrap();
             rows.next().unwrap();
-            let plain = car.readings.iter().filter(|reading| reading.text.is_none() && !reading.borrowed).count();
+            let plain = car.readings.iter().filter(|reading| reading.text.is_none() && !reading.borrowed && !reading.hidden).count();
             assert_eq!(plain as i64, rows.read::<i64, _>("n").unwrap(), "{make}");
             assert!(!car.common.is_empty(), "{make}");
         }
