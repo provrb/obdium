@@ -259,4 +259,4 @@ To work on the code, read [CONTRIBUTING](CONTRIBUTING.md).
 ## License
 This project is licensed under GPL-3.0. See [`LICENSE`](LICENSE) for details.
 
-Maker reading definitions come from [OBDb](https://github.com/OBDb), under CC BY-SA 4.0. The formulas for Volkswagen's value blocks are the ones collected at [blafusel.de](https://www.blafusel.de/obd/obd2_kw1281.html). Honda and Acura reading definitions are decoded from the Honda diagnostic tables published in [HondaDiagnosticSuite](https://github.com/huhwhatbruh/HondaDiagnosticSuite) (GPL-3.0); see `backend/data/import_honda.py`.
+Maker reading definitions come from [OBDb](https://github.com/OBDb), under CC BY-SA 4.0. The formulas for Volkswagen's value blocks are the ones collected at [blafusel.de](https://www.blafusel.de/obd/obd2_kw1281.html). Honda reading definitions are decoded from the diagnostic tables published in [HondaDiagnosticSuite](https://github.com/huhwhatbruh/HondaDiagnosticSuite).

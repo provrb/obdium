@@ -602,7 +602,7 @@ impl CarReadings {
     }
 
     /// Honda's and Acura's own live-data readings, decoded from the maker's diagnostic
-    /// tables (`data/import_honda.py`). A car may well not have a given computer, so they
+    /// tables into their own tables. A car may well not have a given computer, so they
     /// stay hidden until it answers. Engine ones go at the first engine address; the copy
     /// loop below puts them at the others.
     fn load_honda(&mut self, db: &ConnectionThreadSafe) -> sqlite::Result<()> {
