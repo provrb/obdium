@@ -286,6 +286,28 @@ pub(crate) fn has_vehicle_data(reply: &str) -> bool {
     })
 }
 
+// An ELM with headers enabled prints the CAN ID and single-frame length
+// before the service byte. A 7F anywhere else can be ordinary sensor data.
+fn is_negative_pid_reply(line: &str) -> bool {
+    let mut fields = line.split_ascii_whitespace();
+    let Some(first) = fields.next() else {
+        return false;
+    };
+    if first.eq_ignore_ascii_case("7F") {
+        return true; // Headers off
+    }
+
+    let length = match first {
+        "18" => fields.nth(3), // 29-bit ID printed as four bytes
+        id if matches!(id.len(), 3 | 8) => fields.next(),
+        _ => return false,
+    };
+    length == Some("03")
+        && fields
+            .next()
+            .is_some_and(|sid| sid.eq_ignore_ascii_case("7F"))
+}
+
 impl OBD {
     /// Test hook: an `OBD` that talks to the given (fake) serial port.
     #[cfg(test)]
@@ -708,11 +730,20 @@ impl OBD {
     }
 
     pub(crate) fn parse_pid_response(&self, raw_response: &str) -> Result<Response, Error> {
-        let mut response = raw_response.replace("SEARCHING...", "").replace("\r", "\n");
+        let escaped = raw_response.replace("SEARCHING...", "").replace("\r", "\n");
+        // One ECU can reject a request that another answers. Discard only the
+        // negative frames before deriving the payload size and responding ECUs.
+        let mut response = escaped
+            .lines()
+            .filter(|line| !is_negative_pid_reply(line))
+            .collect::<Vec<_>>()
+            .join("\n");
+        if response.trim().is_empty() && !escaped.trim().is_empty() {
+            return Err(Error::NoData);
+        }
 
         let payload_size = OBD::extract_payload_size(&response);
         let ecu_names = OBD::extract_ecu_names(&response);
-        let escaped = response.clone();
 
         response = response.replace(" ", "").replace("\n", "").replacen(
             format!("{:02X}", payload_size).as_str(),
@@ -1397,5 +1428,61 @@ mod vehicle_reply_tests {
         ] {
             assert!(!has_vehicle_data(reply), "{reply:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod pid_reply_tests {
+    use super::*;
+
+    #[test]
+    fn negative_replies_have_no_sensor_data() {
+        let obd = OBD::new();
+        for reply in [
+            "7E8 03 7F 01 12\r\r",
+            "7E8 03 7F 22 31",
+            "7E8 03 7F 22 12\r768 03 7F 22 31",
+            "7F 22 12",
+            "18 DA F1 10 03 7F 01 12",
+        ] {
+            assert!(
+                matches!(obd.parse_pid_response(reply), Err(Error::NoData)),
+                "{reply}"
+            );
+        }
+    }
+
+    #[test]
+    fn keeps_positive_replies_from_other_ecus_in_either_order() {
+        let obd = OBD::new();
+        for reply in [
+            "7E8 03 7F 01 12\r7E9 04 41 0C 0B 6F",
+            "7E9 04 41 0C 0B 6F\r7E8 03 7F 01 12",
+        ] {
+            let response = obd.parse_pid_response(reply).unwrap();
+            assert_eq!(response.responding_ecus, ["7E9"]);
+            assert_eq!(response.get_payload(), Some("41 0C 0B 6F".into()));
+            assert_eq!(*response.get_payload_size(), 4);
+        }
+    }
+
+    #[test]
+    fn keeps_the_final_reply_after_response_pending() {
+        let obd = OBD::new();
+        let reply = "7E8 03 7F 01 78\r7E8 03 41 11 2E";
+        let response = obd.parse_pid_response(reply).unwrap();
+        assert_eq!(response.get_payload().as_deref(), Some("41 11 2E"));
+        assert_eq!(response.responding_ecus, ["7E8"]);
+        assert_eq!(response.raw_response(), Some(reply.replace('\r', "\n")));
+    }
+
+    #[test]
+    fn keeps_7f_inside_positive_payloads() {
+        let obd = OBD::new();
+        let response = obd.parse_pid_response("768 05 62 32 01 7F CF").unwrap();
+        assert_eq!(response.a_value(), 127.0);
+        assert_eq!(response.b_value(), 207.0);
+        let response = obd.parse_pid_response("7E8 03 41 06 7F").unwrap();
+        assert_eq!(response.a_value(), 127.0);
     }
 }
